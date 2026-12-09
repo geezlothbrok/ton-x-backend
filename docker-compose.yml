@@ -1,0 +1,42 @@
+# Local development infrastructure for the TON X API.
+#   docker compose up -d        start PostgreSQL+PostGIS and Redis
+#   docker compose down         stop (data is kept in named volumes)
+#   docker compose down -v      stop AND delete all local data
+# Credentials here are for local development only. Never reuse them anywhere else.
+name: tonx
+
+services:
+  postgres:
+    build: ./docker/postgres
+    image: tonx-postgres:17-postgis
+    environment:
+      POSTGRES_USER: tonx
+      POSTGRES_PASSWORD: tonx_local_dev
+      POSTGRES_DB: tonx
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U tonx -d tonx']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      # Host port 6380: this Mac already runs its own Redis on 6379.
+      - '127.0.0.1:6380:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:

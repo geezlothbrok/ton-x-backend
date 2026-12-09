@@ -1,0 +1,4 @@
+# Dependency install-script policy (pnpm 11 blocks scripts unless allowed).
+allowBuilds:
+  # Analytics-only postinstall pulled in by swagger-ui-dist. Not needed; keep disabled.
+  '@scarf/scarf': false
