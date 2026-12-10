@@ -45,8 +45,6 @@ export const nearbyQuery = z.object({
 
 export const assignBody = z.object({
   driverId: z.uuid(),
-  /** Booking for a caller (D-040); not used until the admin "New booking" form exists. */
-  callerPhone: z.string().max(20).optional(),
 });
 export type AssignBody = z.infer<typeof assignBody>;
 

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { apiError } from '../common/api-error.js';
@@ -107,6 +107,39 @@ export class QuotesService {
           },
         ]),
       ),
+    };
+  }
+
+  /**
+   * One truck type's price on a route, for staff booking for a caller (D-040). Nothing is
+   * saved: the booking works the price out again and compares `priceVersion`, which
+   * changes when any price used here is saved. Null when the type cannot be booked.
+   */
+  async priceFor(points: LatLng[], typeId: string, helpers: number) {
+    const route = await this.routeFor(points);
+    const distanceKm = Math.max(1, Math.round(route.distanceM / 1000));
+    const durationMin = Math.max(5, Math.round(route.durationS / 60));
+    const { rules, types } = await this.pricing.forQuotes();
+    const t = types.find((x) => x.id === typeId);
+    if (!t) return null;
+    const helpersP = rules.helperEachP * helpers;
+    const distanceP = t.perKmP * distanceKm;
+    const priceVersion = createHash('sha256')
+      .update([t.baseP, t.perKmP, rules.helperEachP, rules.feeBasisPoints].join(':'))
+      .digest('hex')
+      .slice(0, 16);
+    return {
+      distanceKm,
+      durationMin,
+      estimate: route.estimate,
+      baseP: t.baseP,
+      perKmP: t.perKmP,
+      distanceP,
+      helperEachP: rules.helperEachP,
+      helpersP,
+      totalP: wholeCedis(t.baseP + distanceP + helpersP),
+      feeBasisPoints: rules.feeBasisPoints,
+      priceVersion,
     };
   }
 

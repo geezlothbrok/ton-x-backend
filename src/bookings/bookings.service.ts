@@ -34,7 +34,7 @@ const LATER_DAYS = 2;
 /** Bookings per customer per hour. */
 const BOOKINGS_PER_HOUR = 20;
 
-const DB_GOODS: Record<CreateBookingBody['goods']['kind'], GoodsKind> = {
+export const DB_GOODS: Record<CreateBookingBody['goods']['kind'], GoodsKind> = {
   'spare-parts': 'spare_parts',
   furniture: 'furniture',
   food: 'food',
@@ -42,7 +42,7 @@ const DB_GOODS: Record<CreateBookingBody['goods']['kind'], GoodsKind> = {
   vehicle: 'vehicle',
   container: 'container',
 };
-const DB_WEIGHT: Record<CreateBookingBody['goods']['weight'], WeightBand> = {
+export const DB_WEIGHT: Record<CreateBookingBody['goods']['weight'], WeightBand> = {
   'under-1t': 'under_1t',
   '1-5t': 'one_to_5t',
   'over-5t': 'over_5t',
@@ -587,6 +587,9 @@ export class BookingsService {
     };
     const p = b.driver?.presence;
     const { pickup, dropoff } = this.ends(b.stops);
+    const made = b.events.find((e) => e.kind === 'created');
+    const bookedBy =
+      made?.actorType === 'admin' && made.actorId ? names.staff.get(made.actorId) : undefined;
     // Promos are paid by TON X: the driver's share is worked out on the fare before the
     // promo, and the discount comes off what the driver owes (D-050, for the owner).
     const feeP = Math.round((b.subtotalP * b.feeBasisPoints) / 10_000);
@@ -637,6 +640,7 @@ export class BookingsService {
       ...(waiting && { waitingSince: b.searchStartedAt.toISOString() }),
       ...(b.pickupAt && { pickupAt: b.pickupAt.toISOString() }),
       ...(b.note && { note: b.note }),
+      ...(bookedBy && { bookedBy }),
     };
   }
 
@@ -851,6 +855,11 @@ function eventWords(
       : '';
   switch (kind) {
     case 'created':
+      // Staff booking for someone on the phone (D-040).
+      if (e.actorType === 'admin')
+        return pickupAt
+          ? `Booked for later by ${staff} for a caller`
+          : `Booked by ${staff} for a caller`;
       return pickupAt ? 'Booked for later by the customer' : 'Booked by the customer';
     case 'search_started':
       return 'Looking for a driver again';

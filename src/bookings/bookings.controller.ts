@@ -36,6 +36,15 @@ import {
 } from './bookings.schemas.js';
 import { BookingsService } from './bookings.service.js';
 import {
+  bookableTruck,
+  staffBookingBody,
+  staffQuote,
+  staffQuoteBody,
+  type StaffBookingBody,
+  type StaffQuoteBody,
+} from './staff-bookings.schemas.js';
+import { StaffBookingsService } from './staff-bookings.service.js';
+import {
   adminBooking,
   adminBookingList,
   bookingCreated,
@@ -199,6 +208,7 @@ export class BookingsController {
 export class AdminBookingsController {
   constructor(
     private readonly bookings: BookingsService,
+    private readonly staffBookings: StaffBookingsService,
     private readonly dispatch: DispatchService,
     private readonly views: DispatchViews,
   ) {}
@@ -220,6 +230,69 @@ export class AdminBookingsController {
     @Query(new ZodPipe(adminBookingsQuery)) q: AdminBookingsQuery,
   ): Promise<z.infer<typeof adminBookingList>> {
     return this.bookings.adminList(q);
+  }
+
+  // New booking for a caller (D-040). These come before ':id' so they are not read as one.
+
+  @Get('truck-types')
+  @RequirePermission('bookings.create')
+  @ApiOperation({ summary: 'Truck types that can be booked for a caller: shown and priced' })
+  @Returns(z.array(bookableTruck))
+  trucks(): Promise<z.infer<typeof bookableTruck>[]> {
+    return this.staffBookings.trucks();
+  }
+
+  @Post('quote')
+  @HttpCode(200)
+  @RequirePermission('bookings.create')
+  @ApiOperation({
+    summary: 'The price of one truck type on a route, line by line, and whether it can go',
+    description:
+      'From the saved prices and a road route, as for the customer app. Nothing is kept: the booking works the price out again and compares `priceVersion` and `total`.',
+  })
+  @ApiBody({ schema: apiSchema(staffQuoteBody) })
+  @ApiResponse({ status: 422, description: '`SAME_PLACE`, `NO_TRUCK`' })
+  @Returns(staffQuote)
+  quote(
+    @Body(new ZodPipe(staffQuoteBody)) body: StaffQuoteBody,
+  ): Promise<z.infer<typeof staffQuote>> {
+    return this.staffBookings.quote(body);
+  }
+
+  @Post()
+  @RequirePermission('bookings.create')
+  @ApiOperation({
+    summary: 'Book a truck for a caller',
+    description:
+      "Finds the caller's account by phone or makes one (the number is checked by code when they first sign in), checks the price and the journey (Spec §18), then nearby drivers get the offer, or with `findDriver: manual` a load for now waits for staff to give it to a driver. The caller gets a text with the trip. Sending the same request again with the same `Idempotency-Key` gives back the same booking.",
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: '8–64 letters, digits, - or _',
+  })
+  @ApiBody({ schema: apiSchema(staffBookingBody) })
+  @ApiResponse({ status: 400, description: '`IDEMPOTENCY_KEY_NEEDED`' })
+  @ApiResponse({
+    status: 409,
+    description: '`CUSTOMER_BLOCKED`, `PRICE_CHANGED` with `total`, `NOT_ELIGIBLE` with `reason`',
+  })
+  @ApiResponse({
+    status: 422,
+    description:
+      '`SAME_PLACE`, `NO_TRUCK`, `INVALID` with `field` (pickupAt, customerName), `IDEMPOTENCY_KEY_REUSED`',
+  })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_BOOKINGS`' })
+  @Returns(adminBooking, 201)
+  create(
+    @CurrentStaff() auth: StaffWithSession,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body(new ZodPipe(staffBookingBody)) body: StaffBookingBody,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof adminBooking>> {
+    const k = idempotencyKey.safeParse(key);
+    if (!k.success) throw apiError(400, 'IDEMPOTENCY_KEY_NEEDED');
+    return this.staffBookings.create(auth.staff, k.data, body, client);
   }
 
   @Get(':id')

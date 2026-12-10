@@ -92,6 +92,36 @@ export class AdminCustomersService {
     };
   }
 
+  /** New booking (D-040): the customer behind a phone number, with finished trips and any block. */
+  async lookup(phone: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { phone },
+      include: {
+        customer: true,
+        blocks: { where: activeBlock(), orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+    });
+    // A driver's number with no customer profile yet is "new" here: the booking adds one.
+    if (!user?.customer || user.deletedAt) return { customer: null };
+    const trips = await this.prisma.booking.count({
+      where: { customerId: user.id, status: { in: ['delivered', 'completed'] } },
+    });
+    const [block] = user.blocks;
+    return {
+      customer: {
+        id: user.id,
+        name: user.customer.fullName ?? 'No name yet',
+        trips,
+        ...(block && {
+          blocked: {
+            ...(block.until && { until: block.until.toISOString() }),
+            reason: block.reason,
+          },
+        }),
+      },
+    };
+  }
+
   async detail(id: string) {
     const c = await this.prisma.customerProfile.findFirst({
       where: { userId: id, user: { deletedAt: null } },

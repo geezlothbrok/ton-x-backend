@@ -10,6 +10,7 @@ import { ZodPipe } from '../common/zod.pipe.js';
 import { AdminCustomersService } from './admin-customers.service.js';
 import { Returns } from '../common/api-schema.js';
 import { customerDetail, customerList } from './admin-customers.views.js';
+import { customerLookup, lookupQuery } from '../bookings/staff-bookings.schemas.js';
 
 const listQuery = z.object({
   filter: z.enum(['all', 'person', 'business', 'blocked']).default('all'),
@@ -39,6 +40,21 @@ export class AdminCustomersController {
     @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>,
   ): Promise<z.infer<typeof customerList>> {
     return this.customers.list(q.filter, q.q, q.limit);
+  }
+
+  // Before ':id', so "lookup" is not read as one.
+  @Get('lookup')
+  @RequirePermission('bookings.create')
+  @ApiOperation({
+    summary: 'Who a phone number belongs to, for New booking (D-040)',
+    description: 'Null when the number is not a customer yet; the booking then makes the account.',
+  })
+  @ApiQuery({ name: 'phone', description: '+233 followed by 9 digits' })
+  @Returns(customerLookup)
+  lookup(
+    @Query(new ZodPipe(lookupQuery)) q: z.infer<typeof lookupQuery>,
+  ): Promise<z.infer<typeof customerLookup>> {
+    return this.customers.lookup(q.phone);
   }
 
   @Get(':id')

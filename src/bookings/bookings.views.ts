@@ -126,4 +126,6 @@ export const adminBooking = z.object({
   waitingSince: z.iso.datetime().optional(),
   pickupAt: z.iso.datetime().optional(),
   note: z.string().optional(),
+  /** Staff who booked it for a caller (D-040); absent for app bookings. */
+  bookedBy: z.string().optional(),
 });
