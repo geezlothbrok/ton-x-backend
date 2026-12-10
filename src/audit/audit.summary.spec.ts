@@ -26,6 +26,31 @@ describe('audit summaries (D-035)', () => {
     expect(summaryOf({ ...base, action: 'customer.profile_changed', actorId: 'cust-1' })).toBe(
       'Changed their profile',
     );
+    expect(
+      summaryOf({
+        ...base,
+        action: 'driver.renewal_checked',
+        resourceType: 'driver',
+        resourceName: 'Kofi Boateng',
+        changes: [
+          {
+            field: 'insurance',
+            label: 'Insurance',
+            before: 'New photo waiting',
+            after: 'Looks right',
+          },
+        ],
+      }),
+    ).toBe('Marked the new insurance of Kofi Boateng: Looks right');
+    expect(
+      summaryOf({
+        ...base,
+        action: 'driver.paper_renewed',
+        changes: [
+          { field: 'licence', label: 'Driver licence', before: null, after: 'x', personal: true },
+        ],
+      }),
+    ).toBe('Sent a new driver licence for checking');
   });
 
   it('never puts a phone number or email in the line every viewer sees', () => {

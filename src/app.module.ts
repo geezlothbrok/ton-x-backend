@@ -19,6 +19,7 @@ import { RedisModule } from './redis/redis.module.js';
 import { SmsModule } from './sms/sms.module.js';
 import { ApprovalsModule } from './approvals/approvals.module.js';
 import { RegistrationModule } from './registration/registration.module.js';
+import { RenewalsModule } from './renewals/renewals.module.js';
 import { TrucksModule } from './trucks/trucks.module.js';
 import { TeamModule } from './team/team.module.js';
 
@@ -52,6 +53,8 @@ import { TeamModule } from './team/team.module.js';
     TeamModule,
     TrucksModule,
     RegistrationModule,
+    // Before ApprovalsModule: /admin/approvals/renewals must match before /admin/approvals/:id.
+    RenewalsModule,
     ApprovalsModule,
   ],
 })

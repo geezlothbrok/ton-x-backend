@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { apiError } from '../common/api-error.js';
+import type { PaperKind } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { fromPaperKind, isoDay, PAPER_INFO, paperState } from './papers.js';
 
@@ -20,15 +21,30 @@ export class DriverPapersService {
   async papers(userId: string) {
     const profile = await this.prisma.driverProfile.findUnique({
       where: { userId },
-      include: { papers: true },
+      include: {
+        papers: true,
+        // The latest renewal of each paper decides what My documents shows (D-047).
+        renewals: { orderBy: { sentAt: 'desc' }, take: 30 },
+      },
     });
     if (!profile) throw apiError(401, 'NOT_SIGNED_IN');
     const approved = profile.approval === 'approved';
+    const renewalOf = (paper: PaperKind) => {
+      const r = profile.renewals.find((x) => x.paper === paper);
+      if (!r || r.status === 'accepted') return undefined;
+      return {
+        state: r.status === 'waiting' ? ('checking' as const) : ('fix' as const),
+        endsOn: isoDay(r.endsOn)!,
+        sentAt: r.sentAt.toISOString(),
+        ...(r.status === 'redo' && { message: r.message ?? '' }),
+      };
+    };
     return profile.papers
       .map((p) => ({ ...p, name: fromPaperKind(p.paper) }))
       .filter((p): p is typeof p & { name: ShownPaper } => p.name in TITLES)
       .map((p) => {
         const state = paperState(p.endsOn);
+        const renewal = approved ? renewalOf(p.paper) : undefined;
         return {
           id: p.name,
           title: TITLES[p.name],
@@ -40,6 +56,7 @@ export class DriverPapersService {
               : state === 'ends_soon'
                 ? ('renew' as const)
                 : ('valid' as const),
+          ...(renewal && { renewal }),
         };
       })
       .sort((a, b) => (a.endsOn ?? '9999').localeCompare(b.endsOn ?? '9999'));

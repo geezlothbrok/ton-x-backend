@@ -146,7 +146,8 @@ export class RegistrationService {
       if (paper?.verdict === 'redo') return profile;
       throw apiError(409, 'NOT_ASKED', { paper: paperOfFile(kind) });
     }
-    // Renewing papers after approval needs an admin review place first (D-045, TODO).
+    // After approval the licence, roadworthy and insurance are renewed through
+    // PUT /drivers/me/renewals/:paper (D-047); the other papers go through support.
     throw apiError(409, 'PAPERS_LOCKED', { approval: profile.approval });
   }
 

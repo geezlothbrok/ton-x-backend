@@ -87,6 +87,16 @@ const WORDS: Record<string, Words> = {
       ? `Marked the ${c.label} of ${nameOf(e)}: ${c.after ?? 'not checked'}`
       : `Checked a paper of ${nameOf(e)}`;
   },
+  'driver.paper_renewed': (e) => {
+    const c = e.changes[0];
+    return c ? `Sent a new ${c.label.toLowerCase()} for checking` : 'Sent a renewed paper';
+  },
+  'driver.renewal_checked': (e) => {
+    const c = e.changes[0];
+    return c
+      ? `Marked the new ${c.label.toLowerCase()} of ${nameOf(e)}: ${c.after ?? 'not checked'}`
+      : `Checked a renewed paper of ${nameOf(e)}`;
+  },
   'driver.approved': (e) => `Approved ${nameOf(e)}`,
   'driver.sent_back': (e) => `Sent the registration of ${nameOf(e)} back`,
   // Truck types

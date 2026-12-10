@@ -33,7 +33,19 @@ export const driverPapers = z.array(
     id: z.enum(['ghana-card', 'licence', 'roadworthy', 'insurance', 'registration']),
     title: z.string(),
     endsOn: z.iso.date().nullable(),
+    /** The paper in use. `checking` only before approval. */
     status: z.enum(['valid', 'renew', 'expired', 'checking']),
+    /** A new photo sent after approval (D-047): being checked, or a new one asked for. */
+    renewal: z
+      .object({
+        state: z.enum(['checking', 'fix']),
+        /** The end date typed with the new photo. */
+        endsOn: z.iso.date(),
+        sentAt: z.iso.datetime(),
+        /** `fix` only: the admin's message. */
+        message: z.string().optional(),
+      })
+      .optional(),
   }),
 );
 

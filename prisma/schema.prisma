@@ -196,6 +196,7 @@ model DriverProfile {
   journeys   DriverJourneyPrefs?
   files      DriverFile[]
   papers     DriverPaper[]
+  renewals   PaperRenewal[]
 
   @@index([approval, submittedAt])
   @@map("driver_profiles")
@@ -381,13 +382,53 @@ model DriverPaper {
   checkedById String?      @map("checked_by_id") @db.Uuid
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  driver    DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
-  vehicle   Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
-  checkedBy Staff?        @relation("PaperCheckedBy", fields: [checkedById], references: [id], onDelete: SetNull)
+  driver    DriverProfile  @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+  vehicle   Vehicle?       @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  checkedBy Staff?         @relation("PaperCheckedBy", fields: [checkedById], references: [id], onDelete: SetNull)
+  renewals  PaperRenewal[]
 
   @@id([driverId, paper])
   @@index([endsOn])
   @@map("driver_papers")
+}
+
+enum RenewalStatus {
+  waiting
+  accepted
+  redo
+}
+
+/// A new photo of a dated paper (licence, roadworthy, insurance) from an approved driver
+/// (D-047). The paper in use stays until an admin says "Looks right"; then this photo and
+/// end date replace it. One renewal per paper waits at a time.
+model PaperRenewal {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  driverId    String        @map("driver_id") @db.Uuid
+  paper       PaperKind
+  status      RenewalStatus @default(waiting)
+  /// True while waiting, empty once decided: with the unique index below, one waits per paper.
+  open        Boolean?      @default(true)
+  /// The end date the driver typed.
+  endsOn      DateTime      @map("ends_on") @db.Date
+  /// The new photo in private storage while it waits. Emptied once decided: "Looks right"
+  /// hands it to the paper in use, "Ask for a new photo" deletes it.
+  storageKey  String?       @unique @map("storage_key")
+  contentType String        @map("content_type")
+  sizeBytes   Int           @map("size_bytes")
+  sha256      String
+  sentAt      DateTime      @default(now()) @map("sent_at") @db.Timestamptz(3)
+  decidedAt   DateTime?     @map("decided_at") @db.Timestamptz(3)
+  decidedById String?       @map("decided_by_id") @db.Uuid
+  /// "Ask for a new photo": what the driver reads on My documents.
+  message     String?
+
+  driver    DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+  current   DriverPaper   @relation(fields: [driverId, paper], references: [driverId, paper], onDelete: Cascade)
+  decidedBy Staff?        @relation("RenewalCheckedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([driverId, paper, open])
+  @@index([status, sentAt])
+  @@map("paper_renewals")
 }
 
 enum BlockScope {
@@ -466,6 +507,7 @@ model Staff {
   approvedDrivers DriverProfile[] @relation("DriverApprovedBy")
   sentBackDrivers DriverProfile[] @relation("DriverSentBackBy")
   papersChecked   DriverPaper[]   @relation("PaperCheckedBy")
+  renewalsChecked PaperRenewal[]  @relation("RenewalCheckedBy")
   vehiclesChecked Vehicle[]       @relation("VehicleCapabilitiesVerifiedBy")
   blocksCreated   AccountBlock[]  @relation("BlockCreatedBy")
   blocksLifted    AccountBlock[]  @relation("BlockLiftedBy")

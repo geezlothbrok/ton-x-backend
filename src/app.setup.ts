@@ -24,8 +24,26 @@ export function applyRouting(app: INestApplication): void {
  * and committed as openapi.json, from which the apps' types are generated (@tonx/api-client).
  * The version is left out so the file only changes when the routes change.
  */
+const PARAM_ORDER = ['path', 'query', 'header', 'cookie'];
+
+/**
+ * Path parameters before query ones. Nest lists a route's parameters in the order its
+ * decorators ran, which differs between the TypeScript compiler (the build) and the test
+ * runner's transformer, so openapi.json would depend on which one wrote it.
+ */
+function sortParameters(doc: OpenAPIObject): OpenAPIObject {
+  for (const item of Object.values(doc.paths)) {
+    for (const op of Object.values(item) as { parameters?: { in?: string }[] }[]) {
+      op.parameters?.sort(
+        (a, b) => PARAM_ORDER.indexOf(a.in ?? '') - PARAM_ORDER.indexOf(b.in ?? ''),
+      );
+    }
+  }
+  return doc;
+}
+
 export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
-  return SwaggerModule.createDocument(
+  const doc = SwaggerModule.createDocument(
     app,
     new DocumentBuilder()
       .setTitle('TON X API')
@@ -41,6 +59,7 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
         `${controller.replace(/Controller$/, '')}_${method}`,
     },
   );
+  return sortParameters(doc);
 }
 
 export function configureApp(app: INestApplication): void {

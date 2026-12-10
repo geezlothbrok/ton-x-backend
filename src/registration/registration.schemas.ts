@@ -68,7 +68,7 @@ export const plateKey = (plate: string) => plate.replace(/[\s-]/g, '');
 const day = z.iso.date('Use YYYY-MM-DD');
 
 /** An end date typed from a paper: today or later (an ended paper is renewed first). */
-const endsOn = day.refine((d) => d >= todayInGhana(), 'This paper has ended');
+export const paperEndsOn = day.refine((d) => d >= todayInGhana(), 'This paper has ended');
 
 const distance = z.union([z.literal(50), z.literal(100), z.literal(300), z.literal(600), z.null()]);
 
@@ -79,7 +79,7 @@ function oldEnough(dateOfBirth: string, now = new Date()): boolean {
 }
 
 export const paperDates = z
-  .object({ licence: endsOn, roadworthy: endsOn, insurance: endsOn })
+  .object({ licence: paperEndsOn, roadworthy: paperEndsOn, insurance: paperEndsOn })
   .partial()
   .default({});
 
