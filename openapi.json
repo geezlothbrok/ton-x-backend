@@ -2164,7 +2164,7 @@
                     "items": {
                       "type": "string",
                       "maxLength": 120,
-                      "pattern": "^[a-z-]+@.{1,80}$"
+                      "pattern": "^[a-z-]+@\\S.{0,79}$"
                     }
                   }
                 },
@@ -3468,6 +3468,975 @@
         "summary": "Lift the block",
         "tags": [
           "admin customers"
+        ]
+      }
+    },
+    "/api/v1/admin/audit": {
+      "get": {
+        "operationId": "Audit_team",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "who": {
+                            "type": "string"
+                          },
+                          "what": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "who",
+                          "what",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "total"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs audit.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Team \"Recent changes\": what staff changed, newest first",
+        "tags": [
+          "admin audit"
+        ]
+      }
+    },
+    "/api/v1/admin/audit/events": {
+      "get": {
+        "operationId": "Audit_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "YYYY-MM-DD (default 6 days ago)",
+            "schema": {}
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "YYYY-MM-DD (default today)",
+            "schema": {}
+          },
+          {
+            "name": "actor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "customer",
+                "driver",
+                "admin",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "authentication",
+                "account",
+                "booking",
+                "trip",
+                "payment",
+                "vehicle",
+                "complaint",
+                "support",
+                "administration",
+                "security",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "success",
+                "failure",
+                "denied",
+                "partial"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Name, action, record or request id",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "actor": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "customer",
+                                  "driver",
+                                  "admin",
+                                  "system"
+                                ]
+                              },
+                              "role": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "type",
+                              "role",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "authentication",
+                              "account",
+                              "booking",
+                              "trip",
+                              "payment",
+                              "vehicle",
+                              "complaint",
+                              "support",
+                              "administration",
+                              "security",
+                              "system"
+                            ]
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "success",
+                              "failure",
+                              "denied",
+                              "partial"
+                            ]
+                          },
+                          "security": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "occurredAt",
+                          "actor",
+                          "action",
+                          "category",
+                          "summary",
+                          "outcome",
+                          "security"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "securityHidden": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "total",
+                    "securityHidden"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs audit.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Audit records, newest first, with filters",
+        "tags": [
+          "admin audit"
+        ]
+      }
+    },
+    "/api/v1/admin/audit/events.csv": {
+      "get": {
+        "operationId": "Audit_csv",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "YYYY-MM-DD (default 6 days ago)",
+            "schema": {}
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "YYYY-MM-DD (default today)",
+            "schema": {}
+          },
+          {
+            "name": "actor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "customer",
+                "driver",
+                "admin",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "authentication",
+                "account",
+                "booking",
+                "trip",
+                "payment",
+                "vehicle",
+                "complaint",
+                "support",
+                "administration",
+                "security",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "success",
+                "failure",
+                "denied",
+                "partial"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Name, action, record or request id",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV text",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs audit.view, audit.export)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Export the filtered records as CSV (at most 10,000)",
+        "tags": [
+          "admin audit"
+        ]
+      }
+    },
+    "/api/v1/admin/audit/events/{id}": {
+      "get": {
+        "operationId": "Audit_event",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "occurredAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "actor": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "customer",
+                            "driver",
+                            "admin",
+                            "system"
+                          ]
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "type",
+                        "role",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "authentication",
+                        "account",
+                        "booking",
+                        "trip",
+                        "payment",
+                        "vehicle",
+                        "complaint",
+                        "support",
+                        "administration",
+                        "security",
+                        "system"
+                      ]
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "success",
+                        "failure",
+                        "denied",
+                        "partial"
+                      ]
+                    },
+                    "security": {
+                      "type": "boolean"
+                    },
+                    "resource": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "changes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "before": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "after": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "personal": {
+                            "type": "boolean"
+                          },
+                          "hidden": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "before",
+                          "after"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "customer-app",
+                        "driver-app",
+                        "admin-dashboard",
+                        "api",
+                        "background-job",
+                        "integration"
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "related": {
+                      "type": "object",
+                      "properties": {
+                        "bookingId": {
+                          "type": "string"
+                        },
+                        "tripId": {
+                          "type": "string"
+                        },
+                        "customerId": {
+                          "type": "string"
+                        },
+                        "driverId": {
+                          "type": "string"
+                        },
+                        "vehicleId": {
+                          "type": "string"
+                        },
+                        "staffId": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "names": {
+                      "type": "object",
+                      "properties": {
+                        "customer": {
+                          "type": "string"
+                        },
+                        "driver": {
+                          "type": "string"
+                        },
+                        "staff": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "ip": {
+                          "type": "string"
+                        },
+                        "device": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ip",
+                        "device"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "networkHidden": {
+                      "type": "boolean"
+                    },
+                    "hash": {
+                      "type": "string"
+                    },
+                    "prevHash": {
+                      "type": "string"
+                    },
+                    "chainOk": {
+                      "type": "boolean"
+                    },
+                    "linked": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "actor": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "customer",
+                                  "driver",
+                                  "admin",
+                                  "system"
+                                ]
+                              },
+                              "role": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "type",
+                              "role",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "authentication",
+                              "account",
+                              "booking",
+                              "trip",
+                              "payment",
+                              "vehicle",
+                              "complaint",
+                              "support",
+                              "administration",
+                              "security",
+                              "system"
+                            ]
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "success",
+                              "failure",
+                              "denied",
+                              "partial"
+                            ]
+                          },
+                          "security": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "occurredAt",
+                          "actor",
+                          "action",
+                          "category",
+                          "summary",
+                          "outcome",
+                          "security"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "occurredAt",
+                    "actor",
+                    "action",
+                    "category",
+                    "summary",
+                    "outcome",
+                    "security",
+                    "resource",
+                    "changes",
+                    "source",
+                    "requestId",
+                    "correlationId",
+                    "related",
+                    "names",
+                    "hash",
+                    "prevHash",
+                    "chainOk",
+                    "linked"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`SECURITY_HIDDEN` (needs audit.view_security)\n\n`NOT_ALLOWED` (needs audit.view)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "One record, with the tamper check and the same operation",
+        "tags": [
+          "admin audit"
+        ]
+      }
+    },
+    "/api/v1/admin/audit/history": {
+      "get": {
+        "operationId": "Audit_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "subject",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "customer",
+                "driver",
+                "booking",
+                "staff",
+                "vehicle"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "driver",
+                        "booking",
+                        "staff",
+                        "vehicle"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "actor": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "customer",
+                                  "driver",
+                                  "admin",
+                                  "system"
+                                ]
+                              },
+                              "role": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "type",
+                              "role",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "authentication",
+                              "account",
+                              "booking",
+                              "trip",
+                              "payment",
+                              "vehicle",
+                              "complaint",
+                              "support",
+                              "administration",
+                              "security",
+                              "system"
+                            ]
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "success",
+                              "failure",
+                              "denied",
+                              "partial"
+                            ]
+                          },
+                          "security": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "occurredAt",
+                          "actor",
+                          "action",
+                          "category",
+                          "summary",
+                          "outcome",
+                          "security"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "securityHidden": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "subject",
+                    "id",
+                    "name",
+                    "rows",
+                    "securityHidden"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs audit.view)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "A customer's, driver's, staff member's, trip's or truck's history",
+        "tags": [
+          "admin audit"
         ]
       }
     },
@@ -5276,7 +6245,8 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z-]+@[\\w.-]+$"
+                      "maxLength": 120,
+                      "pattern": "^[a-z-]+@\\S.{0,79}$"
                     }
                   },
                   "papers": {

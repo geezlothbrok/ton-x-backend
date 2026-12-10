@@ -70,7 +70,12 @@ export async function registrationForm(ctx: Ctx, plate = uniquePlate()) {
         routes: 'Accra to Koforidua',
       },
     },
-    agreed: ['safety@1.0', 'conduct@1.0', 'prohibited-cargo@1.0'],
+    // What the driver app sends before legal approval (version text as shown, D-047).
+    agreed: [
+      'safety@1.0 — Draft for review',
+      'conduct@1.0 — Draft for review',
+      'prohibited-cargo@1.0 · 2027-01-15',
+    ],
     papers: { licence: inDays(900), roadworthy: inDays(160) },
   };
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { policyAgreement } from '../common/policy-agreement.js';
 
 export const LANGUAGES = ['en', 'tw', 'gaa', 'ee', 'ha', 'fr'] as const;
 
@@ -66,15 +67,7 @@ export const placeView = placeBody.extend({ id: z.uuid() });
 
 export const agreementsBody = z.object({
   /** "safety@1.0", one per page agreed to. */
-  documents: z
-    .array(
-      z
-        .string()
-        .max(120)
-        .regex(/^[a-z-]+@.{1,80}$/, 'Use page@version'),
-    )
-    .min(1)
-    .max(20),
+  documents: z.array(policyAgreement).min(1).max(20),
 });
 
 export const customerUser = z.object({

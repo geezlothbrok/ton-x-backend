@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { AdminAuthModule } from './admin-auth/admin-auth.module.js';
 import { AdminCustomersModule } from './admin-customers/admin-customers.module.js';
+import { AuditReadModule } from './audit/audit-read.module.js';
 import { AuditModule } from './audit/audit.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { validateEnv } from './config/env.js';
@@ -47,6 +48,7 @@ import { TeamModule } from './team/team.module.js';
     CustomersModule,
     DriversModule,
     AdminCustomersModule,
+    AuditReadModule,
     TeamModule,
     TrucksModule,
     RegistrationModule,

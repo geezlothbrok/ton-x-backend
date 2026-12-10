@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { policyAgreement } from '../common/policy-agreement.js';
 import { ghanaPhone } from '../auth/auth.schemas.js';
 import { todayInGhana } from './papers.js';
 
@@ -128,7 +129,7 @@ export const registrationBody = z
       }),
     }),
     /** "page@version" for each policy agreed on the last step. */
-    agreed: z.array(z.string().regex(/^[a-z-]+@[\w.-]+$/)).max(20),
+    agreed: z.array(policyAgreement).max(20),
     /** End dates read from the papers, if the app asks for them (D-045). */
     papers: paperDates,
   })
