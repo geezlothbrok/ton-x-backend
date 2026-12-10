@@ -56,6 +56,29 @@ export const envSchema = z
     /** How email is sent (staff invites, password resets). `log`: development only. */
     EMAIL_PROVIDER: z.enum(['log']).default('log'),
 
+    /**
+     * Where drivers send TON X fees (DFees, D-055). Optional: until set, the app says to
+     * call support. Shown to every driver, so only public business details belong here.
+     */
+    FEES_MOMO_NUMBER: z
+      .string()
+      .trim()
+      .max(40)
+      .optional()
+      .transform((v) => v || undefined),
+    FEES_MOMO_NAME: z
+      .string()
+      .trim()
+      .max(80)
+      .optional()
+      .transform((v) => v || undefined),
+    FEES_OFFICE: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .transform((v) => v || undefined),
+
     /** The admin dashboard's address, for links in staff emails. */
     ADMIN_APP_URL: z.url().default('http://localhost:5173'),
 

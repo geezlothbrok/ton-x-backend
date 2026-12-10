@@ -366,7 +366,10 @@ export class DispatchViews {
     // Until the trip starts, the waiting fee is still running.
     const waitingP = b.loadedAt ? b.waitingFeeP : (clock?.waitingP ?? 0);
     const photo = async (key: string | null) => (key ? await this.storage.link(key) : undefined);
-    const loading = b.evidence.filter((e) => e.kind !== 'delivery');
+    // Always "on the truck" then "tied down" (CPhotos), whichever the phone sent first.
+    const loading = b.evidence
+      .filter((e) => e.kind === 'loading_on_truck' || e.kind === 'loading_tied_down')
+      .sort((x, y) => (x.kind === y.kind ? 0 : x.kind === 'loading_on_truck' ? -1 : 1));
     const delivered = b.evidence.find((e) => e.kind === 'delivery');
     const deliveryUrl = await photo(delivered?.storageKey ?? null);
     const near = await this.places.reverse(truckAt);

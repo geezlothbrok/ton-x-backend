@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { staffActor } from '../admin-auth/actor.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
+import { csvText } from '../common/csv.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { AuditEvent as Row, Prisma, Staff } from '../generated/prisma/client.js';
 import { REDIS } from '../redis/redis.module.js';
@@ -53,13 +54,6 @@ const nextDay = (ymd: string) => new Date(dayStart(ymd).getTime() + 86_400_000);
 const changesOf = (r: Row) =>
   Array.isArray(r.changes) ? (r.changes as unknown as AuditChange[]) : [];
 const sourceOf = (r: Row) => r.source.replace(/_/g, '-') as z.infer<typeof auditEvent>['source'];
-
-/** Cells starting with = + - @ get an apostrophe so spreadsheets do not run them. */
-const cell = (v: string | null | undefined) => {
-  const s = v ?? '';
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\n\r]/.test(safe) || safe !== s ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
 
 /**
  * Reads the audit log for the dashboard (Spec §22, D-035). Nothing here changes or deletes a
@@ -313,7 +307,7 @@ export class AuditReadService {
       client,
       related: { staffId: v.staff.id },
     });
-    return [head, ...lines].map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n';
+    return csvText([head, ...lines]);
   }
 
   /** Team "Recent changes": what staff changed (not sign-ins, views, searches or security records). */

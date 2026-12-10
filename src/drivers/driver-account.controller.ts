@@ -68,9 +68,12 @@ export class DriverAccountController {
   @ApiOperation({
     summary: 'Delete the driver account',
     description:
-      'Removes the driver side; a customer account on the same number stays. Loads the driver took go back to other drivers (D-051). Unpaid fees are checked once fees exist (step 4).',
+      'Removes the driver side; a customer account on the same number stays. Loads the driver took go back to other drivers (D-051). TON X fees owed must be paid first (D-055).',
   })
-  @ApiResponse({ status: 409, description: '`ON_TRIP` (after arriving at a pickup, step 4)' })
+  @ApiResponse({
+    status: 409,
+    description: '`ON_TRIP` (after arriving at a pickup), `FEES_OWED` with `amount`',
+  })
   @Returns(okResult)
   async remove(
     @CurrentApp() auth: AppAuthContext,

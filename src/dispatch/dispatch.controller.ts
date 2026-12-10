@@ -60,6 +60,10 @@ export class DrivingController {
       'Only approved, unblocked drivers with a truck and papers in date. The position is checked like every other (D-051).',
   })
   @ApiBody({ schema: apiSchema(onlineBody) })
+  @ApiResponse({
+    status: 402,
+    description: '`FEES_OVERDUE` with `amount`, `dueOn`: TON X fees late (D-055)',
+  })
   @ApiResponse({ status: 403, description: '`NOT_APPROVED`, `BLOCKED` with `reason`, `until`' })
   @ApiResponse({ status: 409, description: '`PAPERS_ENDED` with `papers`, `NO_TRUCK`' })
   @ApiResponse({ status: 422, description: '`POSITION_NEEDED` with `why`' })

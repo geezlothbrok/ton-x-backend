@@ -3,6 +3,9 @@ import type { Redis } from 'ioredis';
 import { apiError } from '../common/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { PlacesProvider } from '../maps/places.js';
+import { FeesLedger } from '../money/fees-ledger.service.js';
+import { keepP, ymd } from '../money/ledger.rules.js';
+import { toCedis } from '../pricing/money.js';
 import { REDIS } from '../redis/redis.module.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { DispatchService } from './dispatch.service.js';
@@ -39,6 +42,7 @@ export class PresenceService {
     private readonly places: PlacesProvider,
     private readonly limits: RateLimitService,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly fees: FeesLedger,
   ) {}
 
   /** DOffline "Go online". The phone's position comes with it. */
@@ -82,6 +86,13 @@ export class PresenceService {
     if (d.papers.length)
       throw apiError(409, 'PAPERS_ENDED', { papers: d.papers.map((p) => p.paper) });
     if (!d.vehicle || d.vehicle.retiredAt) throw apiError(409, 'NO_TRUCK');
+    // Fees late and not reported paid (D-055): the app opens "Pay your fees to go online".
+    const late = await this.prisma.$transaction((tx) => this.fees.late(tx, driverId, now));
+    if (late.length)
+      throw apiError(402, 'FEES_OVERDUE', {
+        amount: toCedis(late.reduce((sum, s) => sum + s.amountP, 0)),
+        dueOn: ymd(late[0].dueOn),
+      });
 
     const last = d.presence?.online ? acceptedOf(d.presence) : null;
     const why = checkPoint(point, last, now);
@@ -244,11 +255,7 @@ export class PresenceService {
       },
       select: { subtotalP: true, feeBasisPoints: true, waitingFeeP: true },
     });
-    return rows.reduce(
-      (sum, b) =>
-        sum + b.subtotalP - Math.round((b.subtotalP * b.feeBasisPoints) / 10_000) + b.waitingFeeP,
-      0,
-    );
+    return rows.reduce((sum, b) => sum + keepP(b), 0);
   }
 
   /**

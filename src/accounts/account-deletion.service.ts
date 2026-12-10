@@ -6,6 +6,8 @@ import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { LATER_CURRENT_MINUTES, SEARCH_SECONDS } from '../dispatch/rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { FeesLedger } from '../money/fees-ledger.service.js';
+import { toCedis } from '../pricing/money.js';
 import { StorageService } from '../storage/storage.service.js';
 import { customerActor, driverActor } from './views.js';
 
@@ -27,6 +29,7 @@ export class AccountDeletionService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly fees: FeesLedger,
   ) {}
 
   async deleteSide(userId: string, app: PhoneApp, client: ClientInfo): Promise<void> {
@@ -71,6 +74,9 @@ export class AccountDeletionService {
         }
         await tx.customerProfile.deleteMany({ where: { userId } });
       } else {
+        // TON X fees must be paid first (D-055); the ones reported paid can wait for staff.
+        const owed = await this.fees.owed(tx, userId);
+        if (owed > 0) throw apiError(409, 'FEES_OWED', { amount: toCedis(owed) });
         await this.releaseLoads(tx, userId);
         const files = await tx.driverFile.findMany({ where: { driverId: userId } });
         photos = files.map((f) => f.storageKey);

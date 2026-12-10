@@ -1,0 +1,111 @@
+import {
+  dueOnFor,
+  feeNumberOf,
+  feeReference,
+  feeStatusOf,
+  isLate,
+  keepP,
+  mondayOf,
+  owedP,
+  paymentStatusOf,
+  ymd,
+} from './ledger.rules.js';
+import { csvCell, csvText } from '../common/csv.js';
+
+const d = (iso: string) => new Date(iso);
+
+describe('weeks (Ghana time = UTC)', () => {
+  it('starts on Monday and is due the Monday after', () => {
+    // 2026-12-10 is a Thursday.
+    expect(ymd(mondayOf(d('2026-12-10T15:00:00Z')))).toBe('2026-12-07');
+    expect(ymd(mondayOf(d('2026-12-07T00:00:00Z')))).toBe('2026-12-07');
+    expect(ymd(mondayOf(d('2026-12-13T23:59:59Z')))).toBe('2026-12-07');
+    expect(ymd(dueOnFor(mondayOf(d('2026-12-10T15:00:00Z'))))).toBe('2026-12-14');
+  });
+});
+
+describe('money per trip', () => {
+  const trip = { subtotalP: 45_000, feeBasisPoints: 1500, discountP: 0, waitingFeeP: 0 };
+
+  it('owes our fee and keeps the rest plus waiting', () => {
+    expect(owedP(trip)).toBe(6750);
+    expect(keepP(trip)).toBe(38_250);
+    expect(keepP({ ...trip, waitingFeeP: 1000 })).toBe(39_250);
+  });
+
+  it('takes the promo off the fee, below zero when it is bigger', () => {
+    expect(owedP({ ...trip, discountP: 5000 })).toBe(1750);
+    expect(owedP({ ...trip, discountP: 10_000 })).toBe(-3250);
+    // The driver keeps the same: TON X pays the promo (D-050).
+    expect(keepP(trip)).toBe(38_250);
+  });
+
+  it('rounds the fee to the pesewa', () => {
+    expect(owedP({ ...trip, subtotalP: 33_333 })).toBe(5000);
+  });
+});
+
+describe('fee status', () => {
+  const s = {
+    dueOn: d('2026-12-14'),
+    reportedAt: null,
+    receivedAt: null,
+    carriedIntoId: null,
+    amountP: 5000,
+  };
+
+  it('is owing up to and on the due Monday, late from the Tuesday', () => {
+    expect(feeStatusOf(s, d('2026-12-14T23:00:00Z'))).toBe('owing');
+    expect(isLate(s, d('2026-12-14T23:00:00Z'))).toBe(false);
+    expect(feeStatusOf(s, d('2026-12-15T00:00:01Z'))).toBe('late');
+    expect(isLate(s, d('2026-12-15T00:00:01Z'))).toBe(true);
+  });
+
+  it('is never late once reported, received, carried or at zero', () => {
+    const tue = d('2026-12-15T09:00:00Z');
+    expect(isLate({ ...s, reportedAt: tue }, tue)).toBe(false);
+    expect(feeStatusOf({ ...s, reportedAt: tue }, tue)).toBe('to_check');
+    expect(isLate({ ...s, receivedAt: tue }, tue)).toBe(false);
+    expect(feeStatusOf({ ...s, reportedAt: tue, receivedAt: tue }, tue)).toBe('received');
+    expect(isLate({ ...s, carriedIntoId: 'x' }, tue)).toBe(false);
+    expect(isLate({ ...s, amountP: 0 }, tue)).toBe(false);
+  });
+
+  it('reads and writes the reference', () => {
+    expect(feeReference(311)).toBe('TXD-0311');
+    expect(feeReference(12345)).toBe('TXD-12345');
+    expect(feeNumberOf('TXD-0311')).toBe(311);
+    expect(feeNumberOf(' txd-7 ')).toBe(7);
+    expect(feeNumberOf('TX-0311')).toBeNull();
+  });
+});
+
+describe('payment status', () => {
+  const at = d('2026-12-10T10:00:00Z');
+  const base = { completedAt: null, customerPaidAt: null, cashCheckedAt: null, noPay: false };
+
+  it('follows who said the cash was paid', () => {
+    expect(paymentStatusOf(base)).toBeNull();
+    expect(paymentStatusOf({ ...base, completedAt: at })).toBe('driver_only');
+    expect(paymentStatusOf({ ...base, completedAt: at, customerPaidAt: at })).toBe('both');
+    expect(paymentStatusOf({ ...base, noPay: true })).toBe('not_paid');
+    expect(paymentStatusOf({ ...base, noPay: true, cashCheckedAt: at })).toBe('checked');
+    expect(paymentStatusOf({ ...base, completedAt: at, cashCheckedAt: at })).toBe('checked');
+  });
+});
+
+describe('CSV', () => {
+  it('quotes formulas, quotes and commas', () => {
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('-5')).toBe(`"'-5"`);
+    expect(csvCell('Kwame, Jr')).toBe('"Kwame, Jr"');
+    expect(csvCell(12.5)).toBe('12.5');
+    expect(csvCell(null)).toBe('');
+    expect(
+      csvText([
+        ['a', 'b'],
+        [1, 2],
+      ]),
+    ).toBe('a,b\r\n1,2\r\n');
+  });
+});

@@ -1,0 +1,264 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import type { z } from 'zod';
+import { staffActor } from '../admin-auth/actor.js';
+import { AuditService } from '../audit/audit.service.js';
+import { apiError } from '../common/api-error.js';
+import type { ClientInfo } from '../common/client-info.js';
+import { PrismaService } from '../database/prisma.service.js';
+import type { Prisma, Staff } from '../generated/prisma/client.js';
+import { toCedis } from '../pricing/money.js';
+import { FeesLedger } from './fees-ledger.service.js';
+import {
+  addDays,
+  feeNumberOf,
+  feeReference,
+  feeStatusOf,
+  mondayOf,
+  ymd,
+  type FeeStatus,
+} from './ledger.rules.js';
+import type { feeListView, FeesQuery, feeView } from './money.schemas.js';
+
+type Fee = z.infer<typeof feeView>;
+
+const include = {
+  driver: { select: { driver: { select: { fullName: true } } } },
+  receivedBy: { select: { fullName: true } },
+} satisfies Prisma.DriverFeeStatementInclude;
+
+type Row = Prisma.DriverFeeStatementGetPayload<{ include: typeof include }>;
+
+const STATUS_WORDS: Record<FeeStatus, string> = {
+  to_check: 'To check',
+  owing: 'Owing',
+  late: 'Late, locked',
+  received: 'Received',
+};
+
+// To check first, then what is still owed (newest due first), received last.
+const RANK: Record<FeeStatus, number> = { to_check: 0, owing: 1, late: 1, received: 2 };
+
+/** Received statements stay on the page this long. */
+const RECEIVED_SHOWN_DAYS = 90;
+
+const nameOf = (r: Row) => r.driver.driver?.fullName ?? 'Deleted driver';
+
+function feeOf(r: Row, now: Date): Fee {
+  return {
+    id: feeReference(r.number),
+    driverId: r.driverId,
+    driver: nameOf(r),
+    amount: toCedis(r.amountP),
+    ...(r.reportedMomoId
+      ? { paidBy: { kind: 'momo' as const, momoId: r.reportedMomoId } }
+      : r.receivedAt
+        ? { paidBy: { kind: 'cash' as const } }
+        : {}),
+    dueOn: ymd(r.dueOn),
+    status: feeStatusOf(r, now),
+    ...(r.remindedAt && { remindedAt: r.remindedAt.toISOString() }),
+    ...(r.receivedAt && {
+      received: { at: r.receivedAt.toISOString(), by: r.receivedBy?.fullName ?? 'Removed staff' },
+    }),
+  };
+}
+
+const remindedToday = (r: { remindedAt: Date | null }, now: Date) =>
+  !!r.remindedAt && ymd(r.remindedAt) === ymd(now);
+
+/**
+ * Driver fees (AFees; D-055): each driver's weekly statements, payments to check, and late
+ * fees that keep drivers offline. Reminders are recorded here; sending the message comes
+ * with notifications (Phase 5 step 2).
+ */
+@Injectable()
+export class AdminFeesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledger: FeesLedger,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(q: FeesQuery, now = new Date()): Promise<z.infer<typeof feeListView>> {
+    await this.ledger.syncAll(now);
+    const rows = await this.prisma.driverFeeStatement.findMany({
+      where: {
+        amountP: { gt: 0 },
+        OR: [{ receivedAt: null }, { receivedAt: { gte: addDays(now, -RECEIVED_SHOWN_DAYS) } }],
+      },
+      include,
+    });
+    const all = rows.map((r) => feeOf(r, now));
+    const text = q.q.toLowerCase();
+    const shown = all
+      .filter((f) => q.status === 'all' || f.status === q.status)
+      .filter(
+        (f) => !text || f.driver.toLowerCase().includes(text) || f.id.toLowerCase().includes(text),
+      )
+      .sort(
+        (a, b) =>
+          RANK[a.status] - RANK[b.status] ||
+          b.dueOn.localeCompare(a.dueOn) ||
+          a.driver.localeCompare(b.driver),
+      );
+    const today = ymd(now);
+    const open = all.filter((f) => f.status !== 'received');
+    const late = all.filter(
+      (f) => f.status === 'late' || (f.status === 'to_check' && f.dueOn < today),
+    );
+    const monday = mondayOf(now).toISOString();
+    const sum = (fs: Fee[]) => Math.round(fs.reduce((n, f) => n + f.amount * 100, 0)) / 100;
+    return {
+      rows: shown.slice(0, q.limit),
+      total: shown.length,
+      summary: {
+        owed: sum(open),
+        owedDrivers: new Set(open.map((f) => f.driverId)).size,
+        receivedThisWeek: sum(all.filter((f) => f.received && f.received.at >= monday)),
+        late: sum(late),
+        lateDrivers: new Set(late.map((f) => f.driverId)).size,
+        toCheck: all.filter((f) => f.status === 'to_check').length,
+      },
+    };
+  }
+
+  /**
+   * "Mark received": staff checked the MoMo account or took the cash at the office. A late
+   * driver can go online again at once. Credit weeks reported with the same MoMo payment
+   * are closed with it.
+   */
+  async received(staff: Staff, ref: string, client: ClientInfo, now = new Date()) {
+    return this.prisma.$transaction(async (tx) => {
+      const found = await this.find(tx, ref);
+      await this.ledger.syncIn(tx, found.driverId, now);
+      const r = await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: found.id }, include });
+      if (r.receivedAt)
+        throw apiError(409, 'ALREADY_RECEIVED', { by: r.receivedBy?.fullName ?? 'Removed staff' });
+      if (r.carriedIntoId) throw apiError(404, 'NOT_FOUND');
+      const was = feeStatusOf(r, now);
+      await tx.driverFeeStatement.update({
+        where: { id: r.id },
+        data: { receivedAt: now, receivedById: staff.id },
+      });
+      if (r.reportedMomoId)
+        await tx.driverFeeStatement.updateMany({
+          where: {
+            driverId: r.driverId,
+            reportedMomoId: r.reportedMomoId,
+            receivedAt: null,
+            amountP: { lte: 0 },
+          },
+          data: { receivedAt: now, receivedById: staff.id },
+        });
+      const unlocks = was === 'late';
+      await this.audit.write(
+        {
+          actor: staffActor(staff),
+          action: 'fee.received',
+          category: 'payment',
+          resource: { type: 'fee', id: r.id, name: feeReference(r.number) },
+          outcome: 'success',
+          reason: `Marked fee ${feeReference(r.number)} from ${nameOf(r)} received (GH₵ ${toCedis(r.amountP)})${unlocks ? '; driver can go online' : ''}`,
+          changes: [
+            { field: 'status', label: 'Status', before: STATUS_WORDS[was], after: 'Received' },
+            ...(unlocks
+              ? [{ field: 'online', label: 'Can go online', before: 'No, fee late', after: 'Yes' }]
+              : []),
+          ],
+          source: 'admin_dashboard',
+          client,
+          related: { driverId: r.driverId },
+        },
+        tx,
+      );
+      return feeOf(
+        await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: r.id }, include }),
+        now,
+      );
+    });
+  }
+
+  /** "Remind": once a day, for fees still owed (the message is sent from step 2). */
+  async remind(staff: Staff, ref: string, client: ClientInfo, now = new Date()) {
+    return this.prisma.$transaction(async (tx) => {
+      const found = await this.find(tx, ref);
+      await tx.$queryRaw`SELECT 1 FROM driver_fee_statements WHERE id = ${found.id}::uuid FOR UPDATE`;
+      const r = await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: found.id }, include });
+      const status = feeStatusOf(r, now);
+      if (r.carriedIntoId || r.amountP <= 0 || (status !== 'owing' && status !== 'late'))
+        throw apiError(409, 'NOTHING_TO_REMIND');
+      if (remindedToday(r, now)) throw apiError(409, 'REMINDED_TODAY');
+      await tx.driverFeeStatement.update({ where: { id: r.id }, data: { remindedAt: now } });
+      await this.audit.write(
+        {
+          actor: staffActor(staff),
+          action: 'fee.reminded',
+          category: 'payment',
+          resource: { type: 'fee', id: r.id, name: feeReference(r.number) },
+          outcome: 'success',
+          reason: `Reminded ${nameOf(r)} about fee ${feeReference(r.number)}`,
+          source: 'admin_dashboard',
+          client,
+          related: { driverId: r.driverId },
+        },
+        tx,
+      );
+      return feeOf({ ...r, remindedAt: now }, now);
+    });
+  }
+
+  /** "Remind all late": every late fee not reminded today, one record each, linked. */
+  async remindLate(staff: Staff, client: ClientInfo, now = new Date()) {
+    await this.ledger.syncAll(now);
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.driverFeeStatement.findMany({
+        where: {
+          amountP: { gt: 0 },
+          reportedAt: null,
+          receivedAt: null,
+          carriedIntoId: null,
+          dueOn: { lt: new Date(`${ymd(now)}T00:00:00.000Z`) },
+        },
+        include,
+      });
+      const due = rows.filter((r) => !remindedToday(r, now));
+      if (due.length)
+        await tx.driverFeeStatement.updateMany({
+          where: { id: { in: due.map((r) => r.id) } },
+          data: { remindedAt: now },
+        });
+      const correlationId = randomUUID();
+      for (const r of due)
+        await this.audit.write(
+          {
+            actor: staffActor(staff),
+            action: 'fee.reminded',
+            category: 'payment',
+            resource: { type: 'fee', id: r.id, name: feeReference(r.number) },
+            outcome: 'success',
+            reason: `Reminded ${nameOf(r)} about late fee ${feeReference(r.number)} (Remind all late)`,
+            source: 'admin_dashboard',
+            client,
+            correlationId,
+            related: { driverId: r.driverId },
+          },
+          tx,
+        );
+      return { reminded: due.length, alreadyToday: rows.length - due.length };
+    });
+  }
+
+  private async find(tx: Prisma.TransactionClient, ref: string) {
+    const number = feeNumberOf(ref);
+    const found =
+      number === null
+        ? null
+        : await tx.driverFeeStatement.findUnique({
+            where: { number },
+            select: { id: true, driverId: true, amountP: true },
+          });
+    if (!found || found.amountP <= 0) throw apiError(404, 'NOT_FOUND');
+    return found;
+  }
+}

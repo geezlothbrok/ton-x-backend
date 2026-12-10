@@ -46,14 +46,15 @@ model User {
   /// so trips and payments keep their history.
   deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
 
-  customer    CustomerProfile?
-  driver      DriverProfile?
-  identities  UserIdentity[]
-  sessions    Session[]
-  blocks      AccountBlock[]
-  acceptances PolicyAcceptance[]
-  bookings    Booking[]
-  promoUses   PromoRedemption[]
+  customer      CustomerProfile?
+  driver        DriverProfile?
+  identities    UserIdentity[]
+  sessions      Session[]
+  blocks        AccountBlock[]
+  acceptances   PolicyAcceptance[]
+  bookings      Booking[]
+  promoUses     PromoRedemption[]
+  feeStatements DriverFeeStatement[]
 
   @@map("users")
 }
@@ -541,21 +542,23 @@ model Staff {
   createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  invitedBy        Staff?          @relation("StaffInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
-  invited          Staff[]         @relation("StaffInvitedBy")
+  invitedBy        Staff?               @relation("StaffInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  invited          Staff[]              @relation("StaffInvitedBy")
   tokens           StaffToken[]
   sessions         Session[]
-  approvedDrivers  DriverProfile[] @relation("DriverApprovedBy")
-  sentBackDrivers  DriverProfile[] @relation("DriverSentBackBy")
-  papersChecked    DriverPaper[]   @relation("PaperCheckedBy")
-  renewalsChecked  PaperRenewal[]  @relation("RenewalCheckedBy")
-  pricingUpdates   PricingRules[]  @relation("PricingUpdatedBy")
-  promosCreated    Promo[]         @relation("PromoCreatedBy")
-  promosStopped    Promo[]         @relation("PromoStoppedBy")
-  bookingsAssigned Booking[]       @relation("BookingAssignedBy")
-  vehiclesChecked  Vehicle[]       @relation("VehicleCapabilitiesVerifiedBy")
-  blocksCreated    AccountBlock[]  @relation("BlockCreatedBy")
-  blocksLifted     AccountBlock[]  @relation("BlockLiftedBy")
+  approvedDrivers  DriverProfile[]      @relation("DriverApprovedBy")
+  sentBackDrivers  DriverProfile[]      @relation("DriverSentBackBy")
+  papersChecked    DriverPaper[]        @relation("PaperCheckedBy")
+  renewalsChecked  PaperRenewal[]       @relation("RenewalCheckedBy")
+  pricingUpdates   PricingRules[]       @relation("PricingUpdatedBy")
+  promosCreated    Promo[]              @relation("PromoCreatedBy")
+  promosStopped    Promo[]              @relation("PromoStoppedBy")
+  bookingsAssigned Booking[]            @relation("BookingAssignedBy")
+  vehiclesChecked  Vehicle[]            @relation("VehicleCapabilitiesVerifiedBy")
+  blocksCreated    AccountBlock[]       @relation("BlockCreatedBy")
+  blocksLifted     AccountBlock[]       @relation("BlockLiftedBy")
+  cashChecked      Booking[]            @relation("BookingCashCheckedBy")
+  feesReceived     DriverFeeStatement[] @relation("FeeReceivedBy")
 
   @@map("staff")
 }
@@ -842,6 +845,8 @@ enum BookingEventKind {
   no_pay_reported
   load_issue_reported
   receiver_shared
+  /// Staff checked the cash with the customer and marked it paid (APayments, D-055).
+  cash_checked
 }
 
 /// One load offered to one driver for 20 seconds (D-049).
@@ -931,29 +936,40 @@ model Booking {
   cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   cancelReason     String?       @map("cancel_reason")
   cancelText       String?       @map("cancel_text")
+  /// The week of TON X fees this completed trip is on (D-055); set when fees are added up.
+  feeStatementId   String?       @map("fee_statement_id") @db.Uuid
+  /// Staff checked the cash with the customer (APayments "Mark paid"), and how.
+  cashCheckedAt    DateTime?     @map("cash_checked_at") @db.Timestamptz(3)
+  cashCheckedById  String?       @map("cash_checked_by_id") @db.Uuid
+  cashCheckedHow   String?       @map("cash_checked_how")
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  customer   User                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  truckType  TruckType             @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
-  promo      Promo?                @relation(fields: [promoId], references: [id], onDelete: Restrict)
-  driver     DriverProfile?        @relation(fields: [driverId], references: [userId], onDelete: Restrict)
-  vehicle    Vehicle?              @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  assignedBy Staff?                @relation("BookingAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
-  stops      BookingStop[]
-  events     BookingEvent[]
-  promoUse   PromoRedemption?
-  offers     BookingOffer[]
-  points     DriverLocationPoint[]
-  evidence   TripEvidence[]
-  ratings    Rating[]
-  messages   TripMessage[]
+  customer      User                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  truckType     TruckType             @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
+  promo         Promo?                @relation(fields: [promoId], references: [id], onDelete: Restrict)
+  driver        DriverProfile?        @relation(fields: [driverId], references: [userId], onDelete: Restrict)
+  vehicle       Vehicle?              @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  assignedBy    Staff?                @relation("BookingAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  cashCheckedBy Staff?                @relation("BookingCashCheckedBy", fields: [cashCheckedById], references: [id], onDelete: SetNull)
+  feeStatement  DriverFeeStatement?   @relation(fields: [feeStatementId], references: [id], onDelete: Restrict)
+  stops         BookingStop[]
+  events        BookingEvent[]
+  promoUse      PromoRedemption?
+  offers        BookingOffer[]
+  points        DriverLocationPoint[]
+  evidence      TripEvidence[]
+  ratings       Rating[]
+  messages      TripMessage[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])
   @@index([status, createdAt])
   @@index([driverId, status])
   @@index([status, pickupAt])
+  @@index([status, feeStatementId])
+  @@index([feeStatementId])
+  @@index([completedAt])
   @@map("bookings")
 }
 
@@ -1213,4 +1229,52 @@ model TripMessage {
 
   @@index([bookingId, at])
   @@map("trip_messages")
+}
+
+// ——— Money (Phase 5 step 1, D-055) ———
+
+/// One driver's TON X fees for one week (DFees, AFees): our fee on each completed trip less
+/// promo discounts (TON X pays promos, D-050). Shown as "TXD-0311". Weeks run Monday to
+/// Sunday, Ghana time (UTC); the fees are due the Monday after and late from the Tuesday.
+/// A week is added up when someone looks (the driver's app, the admin page, going online).
+/// Once the driver says they paid, or staff mark it received, the statement is frozen:
+/// trips finished later that week start a new statement for the same week.
+model DriverFeeStatement {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  number          Int       @unique @default(autoincrement())
+  driverId        String    @map("driver_id") @db.Uuid
+  /// The Monday the week starts.
+  periodStart     DateTime  @map("period_start") @db.Date
+  /// The Monday after the week.
+  dueOn           DateTime  @map("due_on") @db.Date
+  trips           Int       @default(0)
+  /// Cash the driver collected on these trips (pesewas).
+  cashP           Int       @default(0) @map("cash_p")
+  /// What the driver owes (pesewas): fees less discounts, plus credit carried in. Below
+  /// zero when promos came to more than our fee; carried into the next week once the week
+  /// is over.
+  amountP         Int       @default(0) @map("amount_p")
+  /// A week that ended at or below zero: its credit went into this statement.
+  carriedIntoId   String?   @map("carried_into_id") @db.Uuid
+  /// "I have paid" (DFees): the MoMo transaction ID and the total the driver said they sent.
+  reportedAt      DateTime? @map("reported_at") @db.Timestamptz(3)
+  reportedMomoId  String?   @map("reported_momo_id")
+  reportedAmountP Int?      @map("reported_amount_p")
+  /// Staff marked it received (AFees); the driver can go online again.
+  receivedAt      DateTime? @map("received_at") @db.Timestamptz(3)
+  receivedById    String?   @map("received_by_id") @db.Uuid
+  /// The last "Remind" (once a day).
+  remindedAt      DateTime? @map("reminded_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  driver      User                 @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  receivedBy  Staff?               @relation("FeeReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+  carriedInto DriverFeeStatement?  @relation("FeeCarriedInto", fields: [carriedIntoId], references: [id], onDelete: Restrict)
+  carriedFrom DriverFeeStatement[] @relation("FeeCarriedInto")
+  bookings    Booking[]
+
+  @@index([driverId, periodStart])
+  @@index([dueOn])
+  @@map("driver_fee_statements")
 }

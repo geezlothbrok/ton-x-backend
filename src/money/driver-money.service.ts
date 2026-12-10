@@ -1,0 +1,199 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { z } from 'zod';
+import { driverActor } from '../accounts/views.js';
+import { AuditService } from '../audit/audit.service.js';
+import { apiError } from '../common/api-error.js';
+import type { ClientInfo } from '../common/client-info.js';
+import type { Env } from '../config/env.js';
+import { PrismaService } from '../database/prisma.service.js';
+import { toCedis, toPesewas } from '../pricing/money.js';
+import { FeesLedger, OPEN } from './fees-ledger.service.js';
+import {
+  addDays,
+  dueOnFor,
+  feeReference,
+  isLate,
+  keepP,
+  mondayOf,
+  MOMO_ID,
+  owedP,
+  startOfDay,
+  ymd,
+} from './ledger.rules.js';
+import type { earningsView, feesDueView, ReportFeesBody } from './money.schemas.js';
+
+/** Earnings, TON X fees and "I have paid" in the driver app (DEarnings, DFees; D-055). */
+@Injectable()
+export class DriverMoneyService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledger: FeesLedger,
+    private readonly audit: AuditService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** DEarnings: the last 7 days (Ghana time = UTC), counted on completed trips. */
+  async earnings(driverId: string, now = new Date()): Promise<z.infer<typeof earningsView>> {
+    const from = addDays(startOfDay(now), -6);
+    const [trips, rated, completed, cancelled] = await Promise.all([
+      this.prisma.booking.findMany({
+        where: { driverId, status: 'completed', completedAt: { gte: from } },
+        select: {
+          completedAt: true,
+          subtotalP: true,
+          feeBasisPoints: true,
+          discountP: true,
+          waitingFeeP: true,
+          totalP: true,
+        },
+      }),
+      this.prisma.rating.aggregate({
+        where: { revieweeId: driverId, direction: 'customer_to_driver' },
+        _avg: { stars: true },
+      }),
+      this.prisma.booking.count({ where: { driverId, status: 'completed' } }),
+      this.prisma.bookingEvent.count({
+        where: { kind: 'driver_cancelled', actorType: 'driver', actorId: driverId },
+      }),
+    ]);
+    const days = Array.from({ length: 7 }, (_, i) => ({ date: ymd(addDays(from, i)), keepP: 0 }));
+    for (const b of trips) {
+      const day = days.find((d) => d.date === ymd(b.completedAt!));
+      if (day) day.keepP += keepP(b);
+    }
+    const keep = trips.reduce((sum, b) => sum + keepP(b), 0);
+    const avg = rated._avg.stars;
+    return {
+      days: days.map((d) => ({ date: d.date, keep: toCedis(d.keepP) })),
+      trips: trips.length,
+      // Time online is not recorded yet (D-055): the app shows a dash.
+      hoursOnline: null,
+      cashCollected: toCedis(trips.reduce((sum, b) => sum + b.totalP, 0)),
+      fees: toCedis(trips.reduce((sum, b) => sum + owedP(b), 0)),
+      keep: toCedis(keep),
+      score: {
+        rating: avg === null ? null : Math.round(avg * 10) / 10,
+        completedPct:
+          completed + cancelled === 0
+            ? null
+            : Math.round((completed / (completed + cancelled)) * 100),
+      },
+    };
+  }
+
+  /** DFees: what is owed now, when it is due, the days it comes from, and where to pay. */
+  async fees(driverId: string, now = new Date()): Promise<z.infer<typeof feesDueView>> {
+    return this.prisma.$transaction(async (tx) => {
+      const open = await this.ledger.open(tx, driverId, now);
+      const [trips, waiting, last] = await Promise.all([
+        tx.booking.findMany({
+          where: { feeStatementId: { in: open.map((s) => s.id) } },
+          select: { completedAt: true, subtotalP: true, feeBasisPoints: true, discountP: true },
+          orderBy: { completedAt: 'asc' },
+        }),
+        tx.driverFeeStatement.findMany({
+          where: { driverId, reportedAt: { not: null }, receivedAt: null },
+          orderBy: { reportedAt: 'desc' },
+          take: 1,
+        }),
+        tx.driverFeeStatement.findFirst({
+          where: { driverId },
+          orderBy: { number: 'desc' },
+          select: { number: true },
+        }),
+      ]);
+      const owing = open.filter((s) => s.amountP > 0);
+      const first = owing[0];
+      const days = new Map<string, { trips: number; amountP: number }>();
+      for (const b of trips) {
+        const date = ymd(b.completedAt!);
+        const d = days.get(date) ?? { trips: 0, amountP: 0 };
+        d.trips += 1;
+        d.amountP += owedP(b);
+        days.set(date, d);
+      }
+      const sent = waiting[0];
+      return {
+        amount: toCedis(
+          Math.max(
+            0,
+            open.reduce((sum, s) => sum + s.amountP, 0),
+          ),
+        ),
+        dueOn: ymd(first?.dueOn ?? dueOnFor(mondayOf(now))),
+        overdue: open.some((s) => isLate(s, now)),
+        reference:
+          first || open[0]
+            ? feeReference((first ?? open[0]).number)
+            : last
+              ? feeReference(last.number)
+              : '',
+        days: [...days].map(([date, d]) => ({ date, trips: d.trips, amount: toCedis(d.amountP) })),
+        payTo: {
+          momoNumber: this.config.get('FEES_MOMO_NUMBER', { infer: true }) ?? null,
+          momoName: this.config.get('FEES_MOMO_NAME', { infer: true }) ?? null,
+          office: this.config.get('FEES_OFFICE', { infer: true }) ?? null,
+        },
+        ...(sent && {
+          reported: {
+            transactionId: sent.reportedMomoId!,
+            amount: toCedis(sent.reportedAmountP!),
+            at: sent.reportedAt!.toISOString(),
+          },
+        }),
+      };
+    });
+  }
+
+  /**
+   * DFees "I have paid": every open statement (this week's too, so paying early closes the
+   * week) waits for staff to check the MoMo transaction. The driver can go online meanwhile.
+   * The amount must be what the app showed, so a trip finished in between is not missed.
+   * Sending the same transaction again is fine; one used for another payment is refused.
+   */
+  async report(driverId: string, body: ReportFeesBody, client: ClientInfo, now = new Date()) {
+    const transactionId = body.transactionId.trim().toUpperCase();
+    if (!MOMO_ID.test(transactionId)) throw apiError(422, 'TRANSACTION_ID_INVALID');
+    await this.prisma.$transaction(async (tx) => {
+      const open = await this.ledger.open(tx, driverId, now);
+      const used = await tx.driverFeeStatement.findMany({
+        where: { reportedMomoId: transactionId },
+        select: { driverId: true, receivedAt: true },
+      });
+      const owed = open.reduce((sum, s) => sum + s.amountP, 0);
+      if (used.some((u) => u.driverId !== driverId || u.receivedAt))
+        throw apiError(409, 'TRANSACTION_ID_USED');
+      // Sent again after a lost answer: already waiting for staff.
+      if (used.length && owed <= 0) return;
+      if (used.length) throw apiError(409, 'TRANSACTION_ID_USED');
+      if (owed <= 0) throw apiError(409, 'NOTHING_OWED');
+      if (toPesewas(body.amount) !== owed)
+        throw apiError(409, 'AMOUNT_CHANGED', { amount: toCedis(owed) });
+
+      const ids = open.map((s) => s.id);
+      await tx.driverFeeStatement.updateMany({
+        where: { id: { in: ids }, ...OPEN },
+        data: { reportedAt: now, reportedMomoId: transactionId, reportedAmountP: owed },
+      });
+      const name = (await tx.driverProfile.findUnique({ where: { userId: driverId } }))?.fullName;
+      const refs = open.filter((s) => s.amountP > 0).map((s) => feeReference(s.number));
+      await this.audit.write(
+        {
+          actor: driverActor(driverId, name),
+          action: 'fee.reported',
+          category: 'payment',
+          resource: { type: 'fee', id: refs[0] ?? feeReference(open[0].number) },
+          outcome: 'success',
+          reason: `Said they paid GH₵ ${toCedis(owed)} by MoMo for ${refs.join(', ')}`,
+          changes: [{ field: 'momoId', label: 'MoMo transaction ID', after: transactionId }],
+          source: 'driver_app',
+          client,
+          related: { driverId },
+        },
+        tx,
+      );
+    });
+    return { ok: true as const };
+  }
+}

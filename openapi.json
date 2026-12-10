@@ -2605,7 +2605,7 @@
     },
     "/api/v1/drivers/me": {
       "delete": {
-        "description": "Removes the driver side; a customer account on the same number stays. Loads the driver took go back to other drivers (D-051). Unpaid fees are checked once fees exist (step 4).",
+        "description": "Removes the driver side; a customer account on the same number stays. Loads the driver took go back to other drivers (D-051). TON X fees owed must be paid first (D-055).",
         "operationId": "DriverAccount_remove",
         "parameters": [],
         "responses": {
@@ -2635,7 +2635,7 @@
             "description": "`NOT_SIGNED_IN`"
           },
           "409": {
-            "description": "`ON_TRIP` (after arriving at a pickup, step 4)"
+            "description": "`ON_TRIP` (after arriving at a pickup), `FEES_OWED` with `amount`"
           }
         },
         "security": [
@@ -14519,6 +14519,9 @@
           "401": {
             "description": "`NOT_SIGNED_IN`"
           },
+          "402": {
+            "description": "`FEES_OVERDUE` with `amount`, `dueOn`: TON X fees late (D-055)"
+          },
           "403": {
             "description": "`NOT_APPROVED`, `BLOCKED` with `reason`, `until`"
           },
@@ -20072,6 +20075,1253 @@
         "summary": "Send the driver a message (until delivery)",
         "tags": [
           "trips"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/earnings": {
+      "get": {
+        "operationId": "DriverMoney_earnings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          },
+                          "keep": {
+                            "type": "number",
+                            "description": "Ghana cedis, at most 2 decimals"
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "keep"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The last 7 days, oldest first; the last one is today"
+                    },
+                    "trips": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "hoursOnline": {
+                      "nullable": true,
+                      "description": "Null: time online is not recorded yet (D-055)",
+                      "type": "number"
+                    },
+                    "cashCollected": {
+                      "type": "number",
+                      "description": "Ghana cedis, at most 2 decimals"
+                    },
+                    "fees": {
+                      "type": "number",
+                      "description": "Our fee less promo discounts, the 7 days together"
+                    },
+                    "keep": {
+                      "type": "number",
+                      "description": "What the driver kept after fees, the 7 days together"
+                    },
+                    "score": {
+                      "type": "object",
+                      "properties": {
+                        "rating": {
+                          "nullable": true,
+                          "description": "Average stars from customers; null before the first",
+                          "type": "number"
+                        },
+                        "completedPct": {
+                          "nullable": true,
+                          "description": "Trips completed out of trips accepted; null before the first",
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "rating",
+                        "completedPct"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "days",
+                    "trips",
+                    "hoursOnline",
+                    "cashCollected",
+                    "fees",
+                    "keep",
+                    "score"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The last 7 days: what the driver kept, trips, cash and fees",
+        "tags": [
+          "driver money"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/fees": {
+      "get": {
+        "description": "Weeks run Monday to Sunday (Ghana time); fees are due the Monday after and late from the Tuesday (D-055).",
+        "operationId": "DriverMoney_fees",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "number",
+                      "description": "What is owed now, after any credit (0 when nothing is due)"
+                    },
+                    "dueOn": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "The Monday the oldest unpaid fees are due"
+                    },
+                    "overdue": {
+                      "type": "boolean",
+                      "description": "Past the due date: going online is refused until paid"
+                    },
+                    "reference": {
+                      "type": "string",
+                      "description": "\"TXD-0311\", put on the MoMo payment; empty before the first trip"
+                    },
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          },
+                          "trips": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "amount": {
+                            "type": "number",
+                            "description": "Ghana cedis, at most 2 decimals"
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "trips",
+                          "amount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payTo": {
+                      "type": "object",
+                      "properties": {
+                        "momoNumber": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "momoName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "office": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "momoNumber",
+                        "momoName",
+                        "office"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "reported": {
+                      "description": "A payment the driver reported, waiting for staff to confirm",
+                      "type": "object",
+                      "properties": {
+                        "transactionId": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "Ghana cedis, at most 2 decimals"
+                        },
+                        "at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "transactionId",
+                        "amount",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "dueOn",
+                    "overdue",
+                    "reference",
+                    "days",
+                    "payTo"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "TON X fees owed now, when they are due, and where to pay",
+        "tags": [
+          "driver money"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/fees/payments": {
+      "post": {
+        "description": "Covers every fee owed now, this week included. The driver can go online while staff check it. Sending the same transaction again is accepted once.",
+        "operationId": "DriverMoney_report",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "transactionId": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "From the MoMo text: 6 to 20 letters and numbers (checked by the server)"
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 1000000
+                  }
+                },
+                "required": [
+                  "transactionId",
+                  "amount"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`NOTHING_OWED`, `AMOUNT_CHANGED` with `amount`, `TRANSACTION_ID_USED`"
+          },
+          "422": {
+            "description": "`TRANSACTION_ID_INVALID`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"I have paid\": the MoMo transaction ID, for staff to check",
+        "tags": [
+          "driver money"
+        ]
+      }
+    },
+    "/api/v1/admin/payments": {
+      "get": {
+        "operationId": "AdminPayments_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Trip number or driver name",
+            "schema": {}
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "confirmed",
+                "driver_only",
+                "not_paid"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "day",
+            "required": false,
+            "in": "query",
+            "description": "YYYY-MM-DD (default today)",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tripId": {
+                            "type": "string"
+                          },
+                          "driverId": {
+                            "type": "string"
+                          },
+                          "driver": {
+                            "type": "string"
+                          },
+                          "cash": {
+                            "type": "number",
+                            "description": "Ghana cedis, at most 2 decimals"
+                          },
+                          "fee": {
+                            "type": "number",
+                            "description": "Our fee the driver owes for this trip (less any promo)"
+                          },
+                          "at": {
+                            "type": "string",
+                            "description": "When the driver confirmed the cash, or delivered when not paid"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "both",
+                              "driver_only",
+                              "not_paid",
+                              "checked"
+                            ]
+                          },
+                          "checked": {
+                            "type": "object",
+                            "properties": {
+                              "by": {
+                                "type": "string"
+                              },
+                              "how": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "by",
+                              "how"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "tripId",
+                          "driverId",
+                          "driver",
+                          "cash",
+                          "fee",
+                          "at",
+                          "status"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "cash": {
+                          "type": "number",
+                          "description": "Ghana cedis, at most 2 decimals"
+                        },
+                        "trips": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "fee": {
+                          "type": "number",
+                          "description": "Ghana cedis, at most 2 decimals"
+                        },
+                        "feePct": {
+                          "type": "number"
+                        },
+                        "notConfirmed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "notPaid": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "cash",
+                        "trips",
+                        "fee",
+                        "feePct",
+                        "notConfirmed",
+                        "notPaid"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The whole day, whatever the search"
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "total",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs payments.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Cash payments on one day, with the day added up",
+        "tags": [
+          "admin payments"
+        ]
+      }
+    },
+    "/api/v1/admin/payments.csv": {
+      "get": {
+        "operationId": "AdminPayments_csv",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "confirmed",
+                "driver_only",
+                "not_paid"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "day",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV text",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs payments.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "The filtered day as CSV",
+        "tags": [
+          "admin payments"
+        ]
+      }
+    },
+    "/api/v1/admin/payments/{tripId}/mark-paid": {
+      "post": {
+        "description": "A trip the driver said was not paid is completed, and its fee is owed.",
+        "operationId": "AdminPayments_markPaid",
+        "parameters": [
+          {
+            "name": "tripId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "how": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "How staff checked, e.g. \"Called the customer\"; kept in the audit log"
+                  }
+                },
+                "required": [
+                  "how"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tripId": {
+                      "type": "string"
+                    },
+                    "driverId": {
+                      "type": "string"
+                    },
+                    "driver": {
+                      "type": "string"
+                    },
+                    "cash": {
+                      "type": "number",
+                      "description": "Ghana cedis, at most 2 decimals"
+                    },
+                    "fee": {
+                      "type": "number",
+                      "description": "Our fee the driver owes for this trip (less any promo)"
+                    },
+                    "at": {
+                      "type": "string",
+                      "description": "When the driver confirmed the cash, or delivered when not paid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "both",
+                        "driver_only",
+                        "not_paid",
+                        "checked"
+                      ]
+                    },
+                    "checked": {
+                      "type": "object",
+                      "properties": {
+                        "by": {
+                          "type": "string"
+                        },
+                        "how": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "how"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "tripId",
+                    "driverId",
+                    "driver",
+                    "cash",
+                    "fee",
+                    "at",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs payments.change)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`ALREADY_CONFIRMED`"
+          },
+          "422": {
+            "description": "`HOW_NEEDED`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Mark a payment paid after checking with the customer",
+        "tags": [
+          "admin payments"
+        ]
+      }
+    },
+    "/api/v1/admin/fees": {
+      "get": {
+        "operationId": "AdminFees_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Driver name or reference",
+            "schema": {}
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "to_check",
+                "owing",
+                "late",
+                "received"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "\"TXD-0311\""
+                          },
+                          "driverId": {
+                            "type": "string"
+                          },
+                          "driver": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number",
+                            "description": "Ghana cedis, at most 2 decimals"
+                          },
+                          "paidBy": {
+                            "description": "MoMo when the driver reported it; cash when staff received it without one",
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "momo"
+                                    ]
+                                  },
+                                  "momoId": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "momoId"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "cash"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "dueOn": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "to_check",
+                              "owing",
+                              "late",
+                              "received"
+                            ]
+                          },
+                          "remindedAt": {
+                            "type": "string"
+                          },
+                          "received": {
+                            "type": "object",
+                            "properties": {
+                              "at": {
+                                "type": "string"
+                              },
+                              "by": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "at",
+                              "by"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "driverId",
+                          "driver",
+                          "amount",
+                          "dueOn",
+                          "status"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "owed": {
+                          "type": "number",
+                          "description": "Ghana cedis, at most 2 decimals"
+                        },
+                        "owedDrivers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "receivedThisWeek": {
+                          "type": "number",
+                          "description": "Ghana cedis, at most 2 decimals"
+                        },
+                        "late": {
+                          "type": "number",
+                          "description": "Ghana cedis, at most 2 decimals"
+                        },
+                        "lateDrivers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "toCheck": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "owed",
+                        "owedDrivers",
+                        "receivedThisWeek",
+                        "late",
+                        "lateDrivers",
+                        "toCheck"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "total",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs fees.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Weekly driver fees: to check first, then owed, then received",
+        "tags": [
+          "admin fees"
+        ]
+      }
+    },
+    "/api/v1/admin/fees/remind-late": {
+      "post": {
+        "operationId": "AdminFees_remindLate",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reminded": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "alreadyToday": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "reminded",
+                    "alreadyToday"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs fees.change)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Remind every driver with late fees (once a day each)",
+        "tags": [
+          "admin fees"
+        ]
+      }
+    },
+    "/api/v1/admin/fees/{id}/received": {
+      "post": {
+        "operationId": "AdminFees_received",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "\"TXD-0311\""
+                    },
+                    "driverId": {
+                      "type": "string"
+                    },
+                    "driver": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Ghana cedis, at most 2 decimals"
+                    },
+                    "paidBy": {
+                      "description": "MoMo when the driver reported it; cash when staff received it without one",
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "momo"
+                              ]
+                            },
+                            "momoId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "momoId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "cash"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "dueOn": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "to_check",
+                        "owing",
+                        "late",
+                        "received"
+                      ]
+                    },
+                    "remindedAt": {
+                      "type": "string"
+                    },
+                    "received": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string"
+                        },
+                        "by": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "by"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "driverId",
+                    "driver",
+                    "amount",
+                    "dueOn",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs fees.change)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`ALREADY_RECEIVED` with `by`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Mark a week of fees received (a late driver can go online again)",
+        "tags": [
+          "admin fees"
+        ]
+      }
+    },
+    "/api/v1/admin/fees/{id}/remind": {
+      "post": {
+        "operationId": "AdminFees_remind",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "\"TXD-0311\""
+                    },
+                    "driverId": {
+                      "type": "string"
+                    },
+                    "driver": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Ghana cedis, at most 2 decimals"
+                    },
+                    "paidBy": {
+                      "description": "MoMo when the driver reported it; cash when staff received it without one",
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "momo"
+                              ]
+                            },
+                            "momoId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "momoId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "cash"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "dueOn": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "to_check",
+                        "owing",
+                        "late",
+                        "received"
+                      ]
+                    },
+                    "remindedAt": {
+                      "type": "string"
+                    },
+                    "received": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string"
+                        },
+                        "by": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "by"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "driverId",
+                    "driver",
+                    "amount",
+                    "dueOn",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs fees.change)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`NOTHING_TO_REMIND`, `REMINDED_TODAY`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Remind the driver (once a day; the message is sent from step 2)",
+        "tags": [
+          "admin fees"
         ]
       }
     }

@@ -1,0 +1,94 @@
+/**
+ * The money rules for TON X fees (D-055), kept apart from the database so they can be
+ * tested on their own. Ghana time is UTC all year, so a "day" is a UTC date.
+ */
+
+const DAY_MS = 86_400_000;
+
+/** YYYY-MM-DD (UTC). */
+export const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Midnight (UTC) of the day `d` falls on. */
+export const startOfDay = (d: Date) =>
+  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+
+/** The Monday the week of `d` starts (the same day when `d` is a Monday). */
+export function mondayOf(d: Date): Date {
+  const day = startOfDay(d);
+  return new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY_MS);
+}
+
+/** Fees for the week starting `monday` are due the Monday after. */
+export const dueOnFor = (monday: Date) => new Date(monday.getTime() + 7 * DAY_MS);
+
+export const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY_MS);
+
+/** Our fee on one trip (pesewas), as booked: a share of the fare before promos. */
+export const feeP = (b: { subtotalP: number; feeBasisPoints: number }) =>
+  Math.round((b.subtotalP * b.feeBasisPoints) / 10_000);
+
+/**
+ * What the driver owes TON X for one trip (pesewas). The driver collected the total, which
+ * the promo already lowered, and TON X pays the promo (D-050): so the discount comes off
+ * the fee. Below zero when the discount is bigger than the fee.
+ */
+export const owedP = (b: { subtotalP: number; feeBasisPoints: number; discountP: number }) =>
+  feeP(b) - b.discountP;
+
+/** What the driver keeps from one trip (pesewas): the fare less our fee, plus waiting. */
+export const keepP = (b: { subtotalP: number; feeBasisPoints: number; waitingFeeP: number }) =>
+  b.subtotalP - feeP(b) + b.waitingFeeP;
+
+export type FeeStatus = 'to_check' | 'owing' | 'late' | 'received';
+
+export interface StatementState {
+  dueOn: Date;
+  reportedAt: Date | null;
+  receivedAt: Date | null;
+  carriedIntoId: string | null;
+}
+
+/** Still open: nobody paid it, reported it or carried it into a later week. */
+export const isOpen = (s: Omit<StatementState, 'dueOn'>) =>
+  !s.reportedAt && !s.receivedAt && !s.carriedIntoId;
+
+/** Late from the day after the due Monday, unless received or reported paid. */
+export const isLate = (s: StatementState & { amountP: number }, now: Date) =>
+  isOpen(s) && s.amountP > 0 && ymd(s.dueOn) < ymd(now);
+
+/** AFees status: received, then to check (the driver said they paid), late, owing. */
+export function feeStatusOf(s: StatementState, now: Date): FeeStatus {
+  if (s.receivedAt) return 'received';
+  if (s.reportedAt) return 'to_check';
+  return ymd(s.dueOn) < ymd(now) ? 'late' : 'owing';
+}
+
+/** "TXD-0311": the reference the driver puts on the MoMo payment. */
+export const feeReference = (n: number) => `TXD-${String(n).padStart(4, '0')}`;
+
+/** The statement number in "TXD-0311", or null. */
+export function feeNumberOf(ref: string): number | null {
+  const m = /^TXD-(\d{1,9})$/i.exec(ref.trim());
+  return m ? Number(m[1]) : null;
+}
+
+/** A MoMo transaction ID, as on the MoMo text: letters and numbers. */
+export const MOMO_ID = /^[A-Za-z0-9]{6,20}$/;
+
+export type PaymentStatus = 'both' | 'driver_only' | 'not_paid' | 'checked';
+
+/**
+ * APayments status of a delivered trip: staff checked it, the driver said the customer did
+ * not pay (and the trip is not completed), both said paid, or only the driver.
+ * Null while the trip waits for the driver's "I have the cash".
+ */
+export function paymentStatusOf(b: {
+  completedAt: Date | null;
+  customerPaidAt: Date | null;
+  cashCheckedAt: Date | null;
+  noPay: boolean;
+}): PaymentStatus | null {
+  if (b.cashCheckedAt) return 'checked';
+  if (b.completedAt) return b.customerPaidAt ? 'both' : 'driver_only';
+  return b.noPay ? 'not_paid' : null;
+}
