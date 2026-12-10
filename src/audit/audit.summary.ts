@@ -111,6 +111,14 @@ const WORDS: Record<string, Words> = {
     return `Changed ${e.changes.length} prices: ${e.changes.map(word).join(', ')}`;
   },
   'driver.sent_back': (e) => `Sent the registration of ${nameOf(e)} back`,
+  // Promo codes (APromos): "Started promo code TEMAPORT: 10% off containers"
+  'promo.created': (e) => `Started promo code ${nameOf(e)}: ${after(e, 'Gives') ?? ''}`,
+  'promo.stopped': (e) => `Stopped promo code ${nameOf(e)}`,
+  // Bookings (the resource name is the trip number, "TX-20501")
+  'booking.created': (e) => `Booked ${nameOf(e)}: ${after(e, 'Truck') ?? 'a truck'}`,
+  'booking.cancelled': (e) => `Cancelled booking ${nameOf(e)}`,
+  'booking.rescheduled': (e) =>
+    `Changed the pickup time of ${nameOf(e)} to ${after(e, 'Pickup time') ?? ''}`,
   // Truck types
   'truck_type.created': (e) => `Added the truck type ${nameOf(e)}`,
   'truck_type.changed': (e) =>

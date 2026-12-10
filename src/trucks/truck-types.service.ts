@@ -121,6 +121,8 @@ export class TruckTypesService {
         perKm: toCedis(t.price!.perKmP),
       })),
       helperEach: toCedis(rules.helperEachP),
+      freeLoadingMin: rules.freeLoadingMin,
+      waitingPerMin: toCedis(rules.waitingPerMinP),
     };
   }
 

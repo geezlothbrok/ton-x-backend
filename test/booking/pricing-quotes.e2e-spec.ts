@@ -116,7 +116,11 @@ describe('pricing and quotes (e2e)', () => {
   it('asks again for a big change or any change to our fee', async () => {
     let p = await pricing();
     const body = bodyFrom(p);
-    body.trucks[0].base = (p.trucks[0].base ?? 0) * 2;
+    // A named type: other test files add "Test …" types that sort first and use their prices.
+    const mini = body.trucks.find(
+      (t) => t.typeId === p.trucks.find((x) => x.name === 'Mini truck')!.typeId,
+    )!;
+    mini.base = (mini.base ?? 0) * 2;
     await finance.put('/admin/pricing').send(body).expect(409, { code: 'BIG_CHANGE' });
     await finance
       .put('/admin/pricing')
@@ -141,17 +145,19 @@ describe('pricing and quotes (e2e)', () => {
 
   it('refuses prices outside the ranges and a shown type without a price', async () => {
     const p = await pricing();
+    const miniId = p.trucks.find((x) => x.name === 'Mini truck')!.typeId;
+    const pick = (b: ReturnType<typeof bodyFrom>) => b.trucks.find((t) => t.typeId === miniId)!;
     const bad = bodyFrom(p);
-    bad.trucks[0].perKm = 9.555;
+    pick(bad).perKm = 9.555;
     await finance.put('/admin/pricing').send(bad).expect(400);
     const tooHigh = bodyFrom(p);
     tooHigh.rules.feePct = 31;
     await finance.put('/admin/pricing').send(tooHigh).expect(400);
     const none = bodyFrom(p);
-    none.trucks[0].base = null;
-    none.trucks[0].perKm = null;
+    pick(none).base = null;
+    pick(none).perKm = null;
     const res = await finance.put('/admin/pricing').send(none);
-    expect(res.body).toEqual({ code: 'INVALID', field: none.trucks[0].typeId });
+    expect(res.body).toEqual({ code: 'INVALID', field: miniId });
     expect(res.status).toBe(422);
   });
 
@@ -207,7 +213,7 @@ describe('pricing and quotes (e2e)', () => {
     expect(res.body.quoteId).toMatch(/^q_/);
     const kia = await ctx.prisma.truckType.findFirstOrThrow({ where: { name: 'Kia Bongo' } });
     // 80 + 31 × 9 + 2 helpers × 50
-    expect(res.body.prices[kia.id]).toEqual({
+    expect(res.body.prices[kia.id]).toMatchObject({
       total: 459,
       baseFare: 80,
       distanceFare: 279,

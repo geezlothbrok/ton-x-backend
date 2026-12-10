@@ -23,6 +23,9 @@ import { RenewalsModule } from './renewals/renewals.module.js';
 import { MapsModule } from './maps/maps.module.js';
 import { PricingModule } from './pricing/pricing.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
+import { EligibilityModule } from './eligibility/eligibility.module.js';
+import { PromosModule } from './promos/promos.module.js';
+import { BookingsModule } from './bookings/bookings.module.js';
 import { TrucksModule } from './trucks/trucks.module.js';
 import { TeamModule } from './team/team.module.js';
 
@@ -62,7 +65,10 @@ import { TeamModule } from './team/team.module.js';
     // Phase 4 (D-049)
     MapsModule,
     PricingModule,
+    EligibilityModule,
     QuotesModule,
+    PromosModule,
+    BookingsModule,
   ],
 })
 export class AppModule {}

@@ -35,6 +35,33 @@ export class AccountDeletionService {
       });
       const name = (app === 'customer' ? user.customer : user.driver)?.fullName;
       if (app === 'customer') {
+        // Bookings nobody has taken yet are cancelled (free); trips under way will
+        // refuse deletion once they exist (step 4).
+        const open = await tx.booking.findMany({
+          where: { customerId: userId, status: { in: ['requested', 'no_driver_found'] } },
+          select: { id: true },
+        });
+        if (open.length) {
+          const ids = open.map((b) => b.id);
+          await tx.booking.updateMany({
+            where: { id: { in: ids } },
+            data: {
+              status: 'cancelled_by_customer',
+              cancelledAt: new Date(),
+              cancelReason: 'account_deleted',
+            },
+          });
+          await tx.promoRedemption.deleteMany({ where: { bookingId: { in: ids } } });
+          await tx.bookingEvent.createMany({
+            data: ids.map((bookingId) => ({
+              bookingId,
+              kind: 'cancelled' as const,
+              actorType: 'customer' as const,
+              actorId: userId,
+              data: { reason: 'account_deleted' },
+            })),
+          });
+        }
         await tx.customerProfile.deleteMany({ where: { userId } });
       } else {
         const files = await tx.driverFile.findMany({ where: { driverId: userId } });

@@ -52,6 +52,8 @@ model User {
   sessions    Session[]
   blocks      AccountBlock[]
   acceptances PolicyAcceptance[]
+  bookings    Booking[]
+  promoUses   PromoRedemption[]
 
   @@map("users")
 }
@@ -236,6 +238,7 @@ model TruckType {
 
   vehicles Vehicle[]
   price    TruckPrice?
+  bookings Booking[]
 
   @@map("truck_types")
 }
@@ -542,6 +545,8 @@ model Staff {
   papersChecked   DriverPaper[]   @relation("PaperCheckedBy")
   renewalsChecked PaperRenewal[]  @relation("RenewalCheckedBy")
   pricingUpdates  PricingRules[]  @relation("PricingUpdatedBy")
+  promosCreated   Promo[]         @relation("PromoCreatedBy")
+  promosStopped   Promo[]         @relation("PromoStoppedBy")
   vehiclesChecked Vehicle[]       @relation("VehicleCapabilitiesVerifiedBy")
   blocksCreated   AccountBlock[]  @relation("BlockCreatedBy")
   blocksLifted    AccountBlock[]  @relation("BlockLiftedBy")
@@ -752,4 +757,204 @@ model AuditEvent {
   @@index([bookingId])
   @@index([correlationId])
   @@map("audit_events")
+}
+
+// ————————————————————————————————————————————————————————————————————————————
+// Bookings and promo codes (Phase 4 step 2, D-050)
+// ————————————————————————————————————————————————————————————————————————————
+
+/// D-006, confirmed by the owner. Step 2 uses requested, no_driver_found and
+/// cancelled_by_customer; dispatch (step 3) and the trip (step 4) use the rest.
+enum BookingStatus {
+  requested
+  offered
+  accepted
+  arrived_pickup
+  in_transit
+  arrived_dropoff
+  delivered
+  completed
+  cancelled_by_customer
+  cancelled_by_driver
+  no_driver_found
+  disputed
+}
+
+/// CGoods "What are you moving?".
+enum GoodsKind {
+  spare_parts @map("spare-parts")
+  furniture
+  food
+  building
+  vehicle
+  container
+}
+
+/// CGoods "Rough weight".
+enum WeightBand {
+  under_1t  @map("under-1t")
+  one_to_5t @map("1-5t")
+  over_5t   @map("over-5t")
+}
+
+enum StopKind {
+  pickup
+  stop
+  dropoff
+}
+
+enum BookingEventKind {
+  created
+  search_started
+  no_driver_found
+  rescheduled
+  cancelled
+}
+
+/// One booking ("TX-20501"). Prices are copied from the quote, so later price changes
+/// never touch it. Shown to people as "TX-" + number.
+model Booking {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  number          Int           @unique @default(autoincrement())
+  customerId      String        @map("customer_id") @db.Uuid
+  truckTypeId     String        @map("truck_type_id") @db.Uuid
+  status          BookingStatus @default(requested)
+  /// When the truck should be at the pickup; empty = now.
+  pickupAt        DateTime?     @map("pickup_at") @db.Timestamptz(3)
+  /// The current search for a driver started here ("Try again" starts a new one).
+  searchStartedAt DateTime      @default(now()) @map("search_started_at") @db.Timestamptz(3)
+  goodsKind       GoodsKind     @map("goods_kind")
+  weight          WeightBand
+  helpers         Int
+  note            String        @default("")
+  distanceM       Int           @map("distance_m")
+  durationS       Int           @map("duration_s")
+  /// The route was the development estimate, not a maps provider.
+  estimate        Boolean
+  /// Pesewas, copied from the quote.
+  baseFareP       Int           @map("base_fare_p")
+  distanceFareP   Int           @map("distance_fare_p")
+  helpersFareP    Int           @map("helpers_fare_p")
+  /// The fare before any promo, in whole cedis.
+  subtotalP       Int           @map("subtotal_p")
+  discountP       Int           @default(0) @map("discount_p")
+  /// What the customer pays.
+  totalP          Int           @map("total_p")
+  /// Our fee when booked (basis points).
+  feeBasisPoints  Int           @map("fee_basis_points")
+  promoId         String?       @map("promo_id") @db.Uuid
+  /// The app's key: sending the same booking twice gives the same booking.
+  idempotencyKey  String        @map("idempotency_key")
+  /// SHA-256 of the request, so a key cannot be reused for a different booking.
+  requestHash     String        @map("request_hash")
+  cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason    String?       @map("cancel_reason")
+  cancelText      String?       @map("cancel_text")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer  User             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  truckType TruckType        @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
+  promo     Promo?           @relation(fields: [promoId], references: [id], onDelete: Restrict)
+  stops     BookingStop[]
+  events    BookingEvent[]
+  promoUse  PromoRedemption?
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@map("bookings")
+}
+
+/// Pickup (seq 0), stops, then the drop-off, as the customer chose them.
+model BookingStop {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  bookingId String   @map("booking_id") @db.Uuid
+  seq       Int
+  kind      StopKind
+  title     String
+  subtitle  String
+  area      String?
+  /// Directions for the driver, e.g. "Blue gate beside the filling station".
+  note      String   @default("")
+  lat       Float
+  lng       Float
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, seq])
+  @@map("booking_stops")
+}
+
+/// Every status change (D-006 "TripEvent"); never changed afterwards.
+model BookingEvent {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  bookingId String           @map("booking_id") @db.Uuid
+  kind      BookingEventKind
+  at        DateTime         @default(now()) @db.Timestamptz(3)
+  actorType ActorType        @map("actor_type")
+  actorId   String?          @map("actor_id") @db.Uuid
+  data      Json?
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, at])
+  @@map("booking_events")
+}
+
+enum PromoKind {
+  cedis
+  percent
+}
+
+enum PromoScope {
+  all
+  light
+  cargo
+  towing
+  container
+}
+
+/// Promo codes (APromos, APromoNew). A code ends by itself after its last day or when
+/// every use is taken; "stopped" is an admin ending it early.
+model Promo {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  code          String     @unique
+  kind          PromoKind
+  /// Whole cedis off, or percent off.
+  amount        Int
+  worksOn       PromoScope @map("works_on")
+  firstTripOnly Boolean    @default(false) @map("first_trip_only")
+  maxUses       Int        @map("max_uses")
+  /// Last day it works (Ghana time, which is UTC).
+  lastDay       DateTime   @map("last_day") @db.Date
+  createdById   String     @map("created_by_id") @db.Uuid
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  stoppedAt     DateTime?  @map("stopped_at") @db.Timestamptz(3)
+  stoppedById   String?    @map("stopped_by_id") @db.Uuid
+  stopReason    String?    @map("stop_reason")
+
+  createdBy Staff             @relation("PromoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  stoppedBy Staff?            @relation("PromoStoppedBy", fields: [stoppedById], references: [id], onDelete: Restrict)
+  uses      PromoRedemption[]
+  bookings  Booking[]
+
+  @@map("promos")
+}
+
+/// A code used on a booking: once per customer. Cancelling the booking gives it back.
+model PromoRedemption {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  promoId    String   @map("promo_id") @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  bookingId  String   @unique @map("booking_id") @db.Uuid
+  discountP  Int      @map("discount_p")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  promo    Promo   @relation(fields: [promoId], references: [id], onDelete: Restrict)
+  customer User    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([promoId, customerId])
+  @@map("promo_redemptions")
 }

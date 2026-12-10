@@ -52,4 +52,7 @@ export const truckCatalog = z.object({
   ),
   /** GH₵ per loading helper. */
   helperEach: z.number(),
+  /** CReview "30 minutes of free loading time. After that, waiting costs GH₵ 1 per minute." */
+  freeLoadingMin: z.number().int(),
+  waitingPerMin: z.number(),
 });

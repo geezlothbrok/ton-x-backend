@@ -6,11 +6,24 @@ export const MAX_STOPS = 3;
 /** Loading helpers (CGoods, up to 4). */
 export const MAX_HELPERS = 4;
 
+/** CGoods "What are you moving?" and "Rough weight". */
+export const goodsKind = z.enum([
+  'spare-parts',
+  'furniture',
+  'food',
+  'building',
+  'vehicle',
+  'container',
+]);
+export const weightBand = z.enum(['under-1t', '1-5t', 'over-5t']);
+
 export const quoteBody = z.object({
   pickup: latLng,
   dropoff: latLng,
   stops: z.array(latLng).max(MAX_STOPS).default([]),
   helpers: z.number().int().min(0).max(MAX_HELPERS).default(0),
+  /** Once chosen (CGoods), so trucks that cannot carry them are marked (Spec §18). */
+  goods: z.object({ kind: goodsKind, weight: weightBand }).optional(),
 });
 export type QuoteBody = z.infer<typeof quoteBody>;
 
@@ -20,6 +33,10 @@ const fare = z.object({
   baseFare: z.number(),
   distanceFare: z.number(),
   helpersFare: z.number(),
+  /** Spec §18: a truck of this type can take this journey now. Not eligible = not bookable. */
+  eligible: z.boolean(),
+  /** Why not, in words the app shows: too far, goods it cannot carry, too heavy, none free. */
+  reason: z.enum(['too_far', 'goods', 'too_heavy', 'none']).optional(),
 });
 
 export const quoteView = z.object({

@@ -27,7 +27,10 @@ describe('driver registration (e2e)', () => {
   it('lists the 15 designed truck types in order, without signing in', async () => {
     const anon = (await phoneSignIn(ctx, IP, 'driver')).as;
     const res = await anon.get('/trucks/types').expect(200);
-    const types = res.body as { name: string; image: string; maxTonnes?: number }[];
+    // Other test files add their own "Test …" types while this runs; they sort first.
+    const types = (res.body as { name: string; image: string; maxTonnes?: number }[]).filter(
+      (t) => !t.name.startsWith('Test '),
+    );
     expect(types).toHaveLength(15);
     expect(types[0]).toMatchObject({
       name: 'Abossey Okai Macho',

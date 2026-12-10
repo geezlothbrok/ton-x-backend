@@ -12,7 +12,10 @@
  *   +233 24 555 0199  driver Kwame Mensah, approved (insurance ends in 11 days)
  *   +233 24 555 0177  driver Emmanuel Ofori, waiting for approval (photos to review)
  *   +233 24 555 0166  driver Kojo Asante, sent back: roadworthy photo to retake
+ *   +233 20 000 0100… one approved demo driver per shown truck type (D-050)
  *   any other number  a new account
+ *
+ * Promo codes: FIRSTLOAD (GH₵ 20 off a first trip), TEMAPORT (10% off containers).
  *
  * Staff (admin dashboard), a test account with every permission, not an owner:
  *   email     dev.tester@dev.tonx.test
@@ -29,7 +32,7 @@ import { StaffAuthService } from '../admin-auth/staff-auth.service.js';
 import { base32 } from '../auth/totp.js';
 import { type Env, validateEnv } from '../config/env.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import { PrismaClient, type PaperKind } from '../generated/prisma/client.js';
+import { PrismaClient, type CargoType, type PaperKind } from '../generated/prisma/client.js';
 import { FILE_KINDS, toFileKind } from '../registration/papers.js';
 import { StorageService } from '../storage/storage.service.js';
 
@@ -93,6 +96,112 @@ const COLOURS: Record<string, [number, number, number]> = {
   'truck-back': [130, 130, 140],
 };
 
+/** Demo phone numbers of the booking demo fleet (one per shown truck type). */
+const FLEET_PHONES = Array.from(
+  { length: 20 },
+  (_, i) => `+2332000001${String(i).padStart(2, '0')}`,
+);
+
+/**
+ * Booking demo data (D-050): a checked demo truck for every shown type and the promo
+ * codes the mocks used. `pnpm db:seed:dev -- --booking-demo` runs only this part, so the
+ * other demo accounts keep their state.
+ */
+async function seedBookingDemo(prisma: PrismaClient, testerId: string) {
+  await prisma.booking.deleteMany({ where: { customer: { phone: { in: FLEET_PHONES } } } });
+  await prisma.user.deleteMany({ where: { phone: { in: FLEET_PHONES } } });
+  await prisma.vehicle.deleteMany({ where: { plate: { startsWith: 'GD 10' } } });
+  const fleetPhones = FLEET_PHONES;
+  // A demo truck for every shown type, with capabilities an admin has checked, so the
+  // customer app's quotes and bookings can be tried (D-050). Nobody can sign in as them
+  // usefully until dispatch exists; they are data, not people.
+  const FLEET: Record<string, { kg: number; km: number | null; cargo: CargoType[] }> = {
+    light: { kg: 3500, km: 300, cargo: ['general', 'building', 'food'] },
+    cargo: { kg: 12000, km: null, cargo: ['general', 'building', 'food', 'cold', 'livestock'] },
+    towing: { kg: 8000, km: 600, cargo: ['vehicles'] },
+    container: { kg: 30000, km: null, cargo: ['containers', 'general'] },
+  };
+  const types = await prisma.truckType.findMany();
+  const shown = types.filter((t) => !t.hidden).sort((a, b) => a.sortOrder - b.sortOrder);
+  for (const [i, t] of shown.slice(0, fleetPhones.length).entries()) {
+    const f = FLEET[t.category];
+    const vehicle = await prisma.vehicle.create({
+      data: {
+        truckTypeId: t.id,
+        plate: `GD 10${String(i).padStart(2, '0')}-26`,
+        activePlate: `GD10${String(i).padStart(2, '0')}26`,
+        year: 2019,
+        colour: 'White',
+        maxLoadKg: t.maxKg ?? f.kg,
+        owner: 'driver',
+        maxDistanceKm: f.km,
+        cargoTypes: f.cargo,
+        capabilitiesVerifiedAt: new Date(),
+        capabilitiesVerifiedById: testerId,
+      },
+    });
+    await prisma.user.create({
+      data: {
+        phone: fleetPhones[i],
+        phoneVerifiedAt: new Date(),
+        driver: {
+          create: {
+            fullName: `Demo driver (${t.name})`,
+            city: 'Accra',
+            dateOfBirth: new Date('1985-06-01T00:00:00Z'),
+            approval: 'approved',
+            submittedAt: new Date(),
+            approvedAt: new Date(),
+            approvedById: testerId,
+            welcomedAt: new Date(),
+            vehicleId: vehicle.id,
+            journeys: {
+              create: {
+                maxDistanceKm: null,
+                maxHours: 24,
+                journeyTypes: ['local', 'intercity', 'interregional', 'overnight'],
+                regions: ['Greater Accra', 'Ashanti', 'Central', 'Eastern'],
+                routes: '',
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  // Promo codes the mocks used (FIRSTLOAD: first trip; TEMAPORT: containers).
+  const endOfYear = new Date(`${new Date().getUTCFullYear()}-12-31`);
+  const inDays = (n: number) =>
+    new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z').getTime() + n * 86_400_000;
+  for (const p of [
+    {
+      code: 'FIRSTLOAD',
+      kind: 'cedis' as const,
+      amount: 20,
+      worksOn: 'all' as const,
+      firstTripOnly: true,
+      maxUses: 1000,
+      lastDay: endOfYear,
+    },
+    {
+      code: 'TEMAPORT',
+      kind: 'percent' as const,
+      amount: 10,
+      worksOn: 'container' as const,
+      firstTripOnly: false,
+      maxUses: 200,
+      lastDay: new Date(inDays(37)),
+    },
+  ]) {
+    await prisma.promo.upsert({
+      where: { code: p.code },
+      create: { ...p, createdById: testerId },
+      update: { ...p, stoppedAt: null, stoppedById: null, stopReason: null },
+    });
+  }
+}
+
 async function main() {
   if (existsSync('.env')) process.loadEnvFile('.env');
   const env = validateEnv(process.env);
@@ -135,12 +244,20 @@ async function main() {
       },
     });
 
+    if (process.argv.includes('--booking-demo')) {
+      await seedBookingDemo(prisma, tester.id);
+      console.log('Booking demo is ready: a demo truck per type, FIRSTLOAD and TEMAPORT.');
+      return;
+    }
+
     // Start the demo phone accounts from scratch.
     const phones = ['+233245550142', '+233245550199', '+233245550177', '+233245550166'];
     const plates = ['GT482124', 'AS772023', 'GT339121'];
     const old = await prisma.driverFile.findMany({
       where: { driver: { user: { phone: { in: phones } } } },
     });
+    // Their bookings first (bookings keep the customer; promo uses go with the booking).
+    await prisma.booking.deleteMany({ where: { customer: { phone: { in: phones } } } });
     await prisma.user.deleteMany({ where: { phone: { in: phones } } });
     await prisma.vehicle.deleteMany({ where: { activePlate: { in: plates } } });
     await storage.removeQuietly(old.map((f) => f.storageKey));
@@ -314,6 +431,8 @@ async function main() {
       ends: { licence: 700, roadworthy: 120, insurance: 300 },
       sentHoursAgo: 50,
     });
+
+    await seedBookingDemo(prisma, tester.id);
 
     console.log('Demo accounts are ready (see src/cli/seed-dev.ts for the list).');
     console.log(

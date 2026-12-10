@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { apiError } from '../common/api-error.js';
+import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import type { LatLng } from '../maps/geo.js';
 import { RoutingProvider, type Route } from '../maps/routing.js';
 import { toCedis, wholeCedis } from '../pricing/money.js';
@@ -43,6 +44,7 @@ export class QuotesService {
     private readonly routing: RoutingProvider,
     private readonly pricing: PricingService,
     private readonly limits: RateLimitService,
+    private readonly eligibility: EligibilityService,
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
@@ -67,6 +69,11 @@ export class QuotesService {
         helpersP,
       };
     }
+
+    const verdicts = await this.eligibility.forTypes(
+      types.map((t) => t.id),
+      journeyOf(distanceKm, durationMin, body.goods),
+    );
 
     const quoteId = `q_${randomBytes(12).toString('base64url')}`;
     const saved: SavedQuote = {
@@ -95,6 +102,8 @@ export class QuotesService {
             baseFare: toCedis(p.baseP),
             distanceFare: toCedis(p.distanceP),
             helpersFare: toCedis(p.helpersP),
+            eligible: verdicts[id]?.eligible ?? false,
+            ...(verdicts[id]?.reason && { reason: verdicts[id].reason }),
           },
         ]),
       ),
