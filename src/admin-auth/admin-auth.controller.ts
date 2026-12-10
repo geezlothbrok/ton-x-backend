@@ -1,0 +1,108 @@
+import { Body, Controller, Get, HttpCode, Patch, Post, Res } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ApiBody, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { CookieOptions, Response } from 'express';
+import { z } from 'zod';
+import { apiSchema } from '../common/api-schema.js';
+import { Client, type ClientInfo } from '../common/client-info.js';
+import { ZodPipe } from '../common/zod.pipe.js';
+import type { Env } from '../config/env.js';
+import { CurrentStaff, STAFF_COOKIE, StaffAuth } from './staff-auth.guard.js';
+import { StaffAuthService, type StaffWithSession } from './staff-auth.service.js';
+
+const loginBody = z.object({
+  email: z.string().trim().max(254).pipe(z.email()),
+  password: z.string().min(1).max(200),
+});
+const codeBody = z.object({
+  ticket: z.string().min(20).max(100),
+  code: z.string().regex(/^\d{6}$/, 'The code has 6 digits'),
+});
+const renameBody = z.object({ fullName: z.string().trim().min(2).max(80) });
+const adminUser = z.object({
+  id: z.uuid(),
+  fullName: z.string(),
+  email: z.string(),
+  role: z.enum(['owner', 'dispatcher', 'support', 'finance']),
+  permissions: z.array(z.string()),
+  totp: z.boolean(),
+});
+
+/** Staff sign-in for the admin dashboard (ALogin, ACode) and the signed-in profile. */
+@ApiTags('admin auth')
+@Controller({ path: 'admin/auth', version: '1' })
+export class AdminAuthController {
+  private readonly cookie: CookieOptions;
+
+  constructor(
+    private readonly auth: StaffAuthService,
+    config: ConfigService<Env, true>,
+  ) {
+    const secure =
+      config.get('COOKIE_SECURE', { infer: true }) ??
+      config.get('NODE_ENV', { infer: true }) === 'production';
+    this.cookie = { httpOnly: true, secure, sameSite: 'strict', path: '/api' };
+  }
+
+  @Post('login')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Step 1: email and password; returns a 5-minute ticket for step 2' })
+  @ApiBody({ schema: apiSchema(loginBody) })
+  @ApiOkResponse({ schema: apiSchema(z.object({ ticket: z.string() })) })
+  @ApiResponse({ status: 401, description: '`WRONG_LOGIN` (same answer for unknown emails)' })
+  @ApiResponse({ status: 429, description: '`LOCKED` (15 minutes), `RATE_LIMITED`' })
+  login(@Body(new ZodPipe(loginBody)) b: z.infer<typeof loginBody>, @Client() c: ClientInfo) {
+    return this.auth.login(b.email, b.password, c);
+  }
+
+  @Post('totp')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Step 2: authenticator-app code; sets the session cookie' })
+  @ApiBody({ schema: apiSchema(codeBody) })
+  @ApiOkResponse({ schema: apiSchema(adminUser) })
+  @ApiResponse({ status: 401, description: '`WRONG_CODE`, `TICKET_EXPIRED` (start again)' })
+  async totp(
+    @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>,
+    @Client() c: ClientInfo,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { user, cookieToken, expiresAt } = await this.auth.verifyCode(b.ticket, b.code, c);
+    res.cookie(STAFF_COOKIE, cookieToken, { ...this.cookie, expires: expiresAt });
+    return user;
+  }
+
+  @Get('me')
+  @StaffAuth()
+  @ApiOperation({ summary: 'The signed-in staff member and their permissions' })
+  @ApiOkResponse({ schema: apiSchema(adminUser) })
+  me(@CurrentStaff() auth: StaffWithSession) {
+    return this.auth.me(auth.staff);
+  }
+
+  @Patch('me')
+  @StaffAuth()
+  @ApiOperation({ summary: 'Change your own name' })
+  @ApiBody({ schema: apiSchema(renameBody) })
+  @ApiOkResponse({ schema: apiSchema(adminUser) })
+  rename(
+    @CurrentStaff() auth: StaffWithSession,
+    @Body(new ZodPipe(renameBody)) b: z.infer<typeof renameBody>,
+    @Client() c: ClientInfo,
+  ) {
+    return this.auth.rename(auth.staff, b.fullName, c);
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  @StaffAuth()
+  @ApiOperation({ summary: 'Sign out and clear the cookie' })
+  async logout(
+    @CurrentStaff() auth: StaffWithSession,
+    @Client() c: ClientInfo,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.auth.logout(auth, c);
+    res.clearCookie(STAFF_COOKIE, this.cookie);
+    return { ok: true as const };
+  }
+}

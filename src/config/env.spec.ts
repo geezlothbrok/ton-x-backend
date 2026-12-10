@@ -3,6 +3,9 @@ import { validateEnv } from './env.js';
 const base = {
   DATABASE_URL: 'postgresql://tonx:tonx@localhost:5432/tonx',
   REDIS_URL: 'redis://localhost:6379',
+  AUTH_ACCESS_SECRET: 'a'.repeat(32),
+  AUTH_HASH_SECRET: 'h'.repeat(32),
+  AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
 };
 
 describe('validateEnv', () => {
@@ -33,6 +36,26 @@ describe('validateEnv', () => {
   it('rejects a non-postgres database URL', () => {
     expect(() => validateEnv({ ...base, DATABASE_URL: 'mysql://x@localhost/db' })).toThrow(
       /DATABASE_URL/,
+    );
+  });
+
+  it('refuses short secrets and a wrong-sized encryption key', () => {
+    expect(() => validateEnv({ ...base, AUTH_ACCESS_SECRET: 'short' })).toThrow(
+      /AUTH_ACCESS_SECRET/,
+    );
+    expect(() =>
+      validateEnv({ ...base, AUTH_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64') }),
+    ).toThrow(/AUTH_ENCRYPTION_KEY/);
+  });
+
+  it('uses the development text stand-in by default, but refuses it in production', () => {
+    expect(validateEnv(base).SMS_PROVIDER).toBe('log');
+    expect(() => validateEnv({ ...base, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER/);
+  });
+
+  it('refuses an insecure staff cookie in production', () => {
+    expect(() => validateEnv({ ...base, NODE_ENV: 'production', COOKIE_SECURE: 'false' })).toThrow(
+      /COOKIE_SECURE/,
     );
   });
 });

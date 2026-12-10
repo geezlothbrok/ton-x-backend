@@ -2,6 +2,7 @@ import { type INestApplication, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { requestIdMiddleware } from './common/client-info.js';
 import type { Env } from './config/env.js';
 
 export const API_GLOBAL_PREFIX = 'api';
@@ -14,6 +15,7 @@ export const API_DEFAULT_VERSION = '1';
 export function configureApp(app: INestApplication): void {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
 
+  app.use(requestIdMiddleware);
   app.use(helmet());
   app.enableCors({
     origin: config.get('CORS_ORIGINS', { infer: true }),

@@ -9,4 +9,10 @@ export const TEST_ENV = {
   SWAGGER_ENABLED: 'true',
   DATABASE_URL: 'postgresql://tonx:tonx_local_dev@localhost:5432/tonx_test',
   REDIS_URL: 'redis://localhost:6380/1',
+  // Test-only values; never used anywhere else.
+  AUTH_ACCESS_SECRET: 'test-access-secret-0123456789abcdefghijklmnop',
+  AUTH_HASH_SECRET: 'test-hash-secret-0123456789abcdefghijklmnopqr',
+  AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+  SMS_PROVIDER: 'log',
+  COOKIE_SECURE: 'false',
 } as const;

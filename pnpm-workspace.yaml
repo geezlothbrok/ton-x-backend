@@ -6,3 +6,6 @@ allowBuilds:
   prisma: true
   # Analytics-only postinstall pulled in by swagger-ui-dist. Not needed; keep disabled.
   '@scarf/scarf': false
+  # argon2 ships prebuilt binaries (macOS, Linux glibc and musl); its install script only
+  # compiles from source when none fits, which needs build tools. Keep it off.
+  argon2: false

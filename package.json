@@ -31,6 +31,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
+    "staff:create-owner": "nest build && node dist/cli/create-owner.js",
     "postinstall": "prisma generate"
   },
   "dependencies": {
@@ -41,8 +42,10 @@
     "@nestjs/swagger": "12.1.3",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "argon2": "^0.45.2",
     "helmet": "8.3.0",
     "ioredis": "6.1.1",
+    "jose": "^6.3.1",
     "pg": "8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",

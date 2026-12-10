@@ -5,31 +5,77 @@ import { z } from 'zod';
  * API refuses to start, with a clear message, instead of failing later at runtime.
  * Secrets are only ever read from the environment — never committed (see .env.example).
  */
-export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  APP_VERSION: z.string().default(process.env.npm_package_version ?? '0.0.0'),
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    APP_VERSION: z.string().default(process.env.npm_package_version ?? '0.0.0'),
 
-  /** Comma-separated list of browser origins allowed to call the API (admin dashboard). */
-  CORS_ORIGINS: z
-    .string()
-    .default('http://localhost:5173')
-    .transform((s) =>
-      s
-        .split(',')
-        .map((o) => o.trim())
-        .filter(Boolean),
-    ),
+    /** Comma-separated list of browser origins allowed to call the API (admin dashboard). */
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:5173')
+      .transform((s) =>
+        s
+          .split(',')
+          .map((o) => o.trim())
+          .filter(Boolean),
+      ),
 
-  /** Serve Swagger UI at /api/v1/docs. Off by default in production. */
-  SWAGGER_ENABLED: z
-    .enum(['true', 'false'])
-    .optional()
-    .transform((v) => (v === undefined ? undefined : v === 'true')),
+    /** Serve Swagger UI at /api/v1/docs. Off by default in production. */
+    SWAGGER_ENABLED: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === 'true')),
 
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
-});
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+
+    /** Signs the apps' 15-minute access tokens (HS256). At least 32 characters, random. */
+    AUTH_ACCESS_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    /** Key for hashing sign-in codes and tokens before they are stored (HMAC-SHA256). */
+    AUTH_HASH_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    /** 32 bytes, base64: encrypts staff authenticator-app secrets (AES-256-GCM). */
+    AUTH_ENCRYPTION_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
+
+    /**
+     * How sign-in codes are sent. `log` writes them to the server log and never sends a
+     * text: development and tests only. Real providers are added in Phase 5.
+     */
+    SMS_PROVIDER: z.enum(['log']).default('log'),
+
+    /** Send the staff session cookie only over HTTPS. Defaults to on in production. */
+    COOKIE_SECURE: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === 'true')),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    if (env.SMS_PROVIDER === 'log') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_PROVIDER'],
+        message: '"log" never sends texts and is refused in production',
+      });
+    }
+    if (env.COOKIE_SECURE === false) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SECURE'],
+        message: 'must be on in production',
+      });
+    }
+    if (env.AUTH_ACCESS_SECRET === env.AUTH_HASH_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTH_HASH_SECRET'],
+        message: 'must differ from AUTH_ACCESS_SECRET',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

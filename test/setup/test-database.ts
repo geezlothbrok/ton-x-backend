@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { Redis } from 'ioredis';
 import pg from 'pg';
 import { TEST_ENV } from './test-env.js';
 
@@ -31,4 +32,16 @@ export default async function setup(): Promise<void> {
     env: { ...process.env, DATABASE_URL: TEST_ENV.DATABASE_URL },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
+
+  // Start every run with empty rate limits and locks, on the test Redis database only.
+  const redisUrl = new URL(TEST_ENV.REDIS_URL);
+  if (redisUrl.pathname !== '/1') {
+    throw new Error(`Refusing to empty Redis ${TEST_ENV.REDIS_URL}: tests use database 1`);
+  }
+  const redis = new Redis(TEST_ENV.REDIS_URL);
+  try {
+    await redis.flushdb();
+  } finally {
+    redis.disconnect();
+  }
 }

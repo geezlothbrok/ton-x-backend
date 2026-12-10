@@ -4,7 +4,7 @@ The API for TON X, a truck-booking and logistics platform for Ghana. It serves t
 
 Built as a NestJS modular monolith: one deployable service, with one module per business area.
 
-> **Status: Phase 3 (database and backend foundation) in progress.** Steps 1–2 are done: Prisma 7 with PostGIS, the Redis client, a readiness check, and the tables for people, access and the audit log. Next: sign-in.
+> **Status: Phase 3 (database and backend foundation) in progress.** Steps 1–3 are done: Prisma 7 with PostGIS, the Redis client, a readiness check, the tables for people, access and the audit log, and sign-in for the apps and the admin dashboard. Next: user management.
 
 **Stack:** Node 24 · NestJS 12 (ESM) · TypeScript 6 (strict) · PostgreSQL 17 + PostGIS 3 · Prisma 7 · Redis 8 · Vitest · ESLint · Prettier · Docker
 
@@ -23,6 +23,17 @@ pnpm db:migrate          # apply migrations to the local database
 pnpm start:dev           # API on http://localhost:3000, reloads on change
 ```
 
+Fill in the three sign-in secrets in `.env` first (see the commands in `.env.example`); the API refuses to start without them. Sign-in codes are written to the API's log (`SMS_PROVIDER=log`), never texted.
+
+To create the first admin owner (only works while there are no staff):
+
+```bash
+read -s OWNER_PASSWORD && export OWNER_PASSWORD   # at least 12 characters, kept out of shell history
+OWNER_EMAIL=you@company.com OWNER_NAME="Your Name" pnpm staff:create-owner
+```
+
+It prints an authenticator-app link once; add it to an authenticator app straight away.
+
 | URL                                       | What                                                       |
 | ----------------------------------------- | ---------------------------------------------------------- |
 | http://localhost:3000/api/v1/health       | Liveness: the process is up                                |
@@ -36,14 +47,19 @@ Redis uses host port **6380** rather than 6379, so it does not clash with a Redi
 
 All settings come from environment variables and are validated with zod at startup. The API refuses to start if any are missing or invalid. [`.env.example`](.env.example) lists every variable.
 
-| Variable          | Purpose                                                 |
-| ----------------- | ------------------------------------------------------- |
-| `NODE_ENV`        | `development`, `test` or `production`                   |
-| `PORT`            | HTTP port (default `3000`)                              |
-| `CORS_ORIGINS`    | Comma-separated browser origins allowed to call the API |
-| `SWAGGER_ENABLED` | Serve API docs (defaults to on outside production)      |
-| `DATABASE_URL`    | PostgreSQL connection string                            |
-| `REDIS_URL`       | Redis connection string                                 |
+| Variable              | Purpose                                                              |
+| --------------------- | -------------------------------------------------------------------- |
+| `NODE_ENV`            | `development`, `test` or `production`                                |
+| `PORT`                | HTTP port (default `3000`)                                           |
+| `CORS_ORIGINS`        | Comma-separated browser origins allowed to call the API              |
+| `SWAGGER_ENABLED`     | Serve API docs (defaults to on outside production)                   |
+| `DATABASE_URL`        | PostgreSQL connection string                                         |
+| `REDIS_URL`           | Redis connection string                                              |
+| `AUTH_ACCESS_SECRET`  | Signs the apps' 15-minute access tokens (32+ random characters)      |
+| `AUTH_HASH_SECRET`    | Key for hashing sign-in codes and tokens (32+ random characters)     |
+| `AUTH_ENCRYPTION_KEY` | 32 bytes, base64: encrypts staff authenticator secrets               |
+| `SMS_PROVIDER`        | `log` (development only: codes go to the log; refused in production) |
+| `COOKIE_SECURE`       | Staff cookie only over HTTPS (defaults to on in production)          |
 
 The database password in `docker-compose.yml` is for local development only. Production credentials come from the hosting platform's secret store.
 
@@ -74,6 +90,15 @@ src/
   config/          environment schema and validation
   database/        PrismaService (Prisma 7 + pg driver adapter)
   redis/           shared Redis client (@Inject(REDIS))
+  auth/            customer and driver sign-in (phone code, tokens, @AppAuth guard)
+  admin-auth/      staff sign-in (password, authenticator, cookie, @StaffAuth guard)
+  audit/           AuditService: writes audit records inside the caller's transaction
+  crypto/          random tokens, keyed hashes, encryption of stored secrets
+  rate-limit/      Redis counters and locks
+  sms/             text messages (development stand-in that only logs)
+  access/          staff permission names (same list as the admin dashboard)
+  common/          zod validation pipe, API error shape, request ids, cookies
+  cli/             one-off commands (create the first owner)
   health/          liveness and readiness endpoints
   generated/       Prisma client (generated, not in git)
 prisma/            schema.prisma and SQL migrations
@@ -91,4 +116,7 @@ Dockerfile         production image (multi-stage, runs as a non-root user)
 - **Config:** read through `ConfigService`, never `process.env` directly (except in `src/config/env.ts`).
 - **Secrets:** only from the environment. Nothing secret is committed.
 - **Database:** queries go through `PrismaService`. PostGIS lives in the `extensions` schema; location columns are `geography(Point, 4326)` and use `$queryRaw` with template values, never string building. Schema changes are committed as migrations. Rules Prisma cannot express (CHECK constraints, the audit log's triggers) are written by hand at the end of a migration; Prisma leaves them alone, so changing them needs a new hand-written migration.
+- **Validation:** request bodies are zod schemas (`@Body(new ZodPipe(schema))`); the same schemas describe the bodies in the API docs (`apiSchema`).
+- **Errors:** `{ code, ...details }` with a stable code the apps react to (`apiError`); never stack traces or internals.
+- **Who is calling:** `@AppAuth('customer')` / `@StaffAuth()` on a route, then `@CurrentApp()` / `@CurrentStaff()`.
 - **Audit log:** append-only and hash-chained by the database itself. Never try to update or delete records; `audit_chain_breaks()` checks the chain.
