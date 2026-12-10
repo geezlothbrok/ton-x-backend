@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.js';
+import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { RedisModule } from './redis/redis.module.js';
 
 /**
  * Root module. Each business domain (auth, users, vehicles, bookings, dispatch, trips, …)
@@ -14,6 +16,8 @@ import { HealthModule } from './health/health.module.js';
       cache: true,
       validate: validateEnv,
     }),
+    DatabaseModule,
+    RedisModule,
     HealthModule,
   ],
 })

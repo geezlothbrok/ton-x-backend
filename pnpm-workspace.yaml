@@ -1,4 +1,8 @@
 # Dependency install-script policy (pnpm 11 blocks scripts unless allowed).
 allowBuilds:
+  # Prisma's own packages: postinstall fetches the schema engine that
+  # `prisma migrate` needs. Official Prisma packages only.
+  '@prisma/engines': true
+  prisma: true
   # Analytics-only postinstall pulled in by swagger-ui-dist. Not needed; keep disabled.
   '@scarf/scarf': false

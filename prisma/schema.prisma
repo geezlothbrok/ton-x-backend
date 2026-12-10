@@ -1,0 +1,18 @@
+// TON X database schema (PostgreSQL 17 + PostGIS).
+// Connection settings live in prisma.config.ts; the app connects through @prisma/adapter-pg.
+//
+// PostGIS is installed in its own `extensions` schema (see the first migration), so its
+// tables never show up as drift. Location columns are declared as
+//   Unsupported("extensions.geography(Point, 4326)")
+// and read or written with raw SQL ($queryRaw) in the repositories that need them.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

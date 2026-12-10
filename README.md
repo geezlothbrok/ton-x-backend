@@ -4,9 +4,9 @@ The API for TON X, a truck-booking and logistics platform for Ghana. It serves t
 
 Built as a NestJS modular monolith: one deployable service, with one module per business area.
 
-> **Status: Phase 1 (project foundation) complete.** The server, configuration, security middleware, API docs, health endpoint and local database are in place. Business modules (auth, bookings, dispatch, trips, payments, …) start in Phase 3.
+> **Status: Phase 3 (database and backend foundation) in progress.** Step 1 is done: Prisma 7 with PostGIS, the Redis client, and a readiness check. Next: the schema for people and access, then sign-in.
 
-**Stack:** Node 24 · NestJS 12 (ESM) · TypeScript 6 (strict) · PostgreSQL 17 + PostGIS 3 · Redis 8 · Vitest · ESLint · Prettier · Docker
+**Stack:** Node 24 · NestJS 12 (ESM) · TypeScript 6 (strict) · PostgreSQL 17 + PostGIS 3 · Prisma 7 · Redis 8 · Vitest · ESLint · Prettier · Docker
 
 ## Requirements
 
@@ -17,16 +17,18 @@ Built as a NestJS modular monolith: one deployable service, with one module per 
 
 ```bash
 cp .env.example .env     # local settings — never commit .env
-pnpm install
+pnpm install             # also generates the Prisma client
 pnpm db:up               # PostgreSQL + PostGIS on 127.0.0.1:5432, Redis on 127.0.0.1:6380
+pnpm db:migrate          # apply migrations to the local database
 pnpm start:dev           # API on http://localhost:3000, reloads on change
 ```
 
-| URL                                    | What                                                 |
-| -------------------------------------- | ---------------------------------------------------- |
-| http://localhost:3000/api/v1/health    | Health check                                         |
-| http://localhost:3000/api/v1/docs      | Swagger UI (disabled in production)                  |
-| http://localhost:3000/api/v1/docs-json | OpenAPI spec, used to generate the frontend's client |
+| URL                                       | What                                                       |
+| ----------------------------------------- | ---------------------------------------------------------- |
+| http://localhost:3000/api/v1/health       | Liveness: the process is up                                |
+| http://localhost:3000/api/v1/health/ready | Readiness: database, PostGIS and Redis answer (503 if not) |
+| http://localhost:3000/api/v1/docs         | Swagger UI (disabled in production)                        |
+| http://localhost:3000/api/v1/docs-json    | OpenAPI spec, used to generate the frontend's client       |
 
 Redis uses host port **6380** rather than 6379, so it does not clash with a Redis server already installed on the machine.
 
@@ -47,15 +49,19 @@ The database password in `docker-compose.yml` is for local development only. Pro
 
 ## Scripts
 
-| Command                          | Does                                                   |
-| -------------------------------- | ------------------------------------------------------ |
-| `pnpm start:dev`                 | Run the API with reload on change                      |
-| `pnpm build` / `pnpm start:prod` | Compile to `dist/` / run the compiled API              |
-| `pnpm test`                      | Unit tests (`src/**/*.spec.ts`)                        |
-| `pnpm test:e2e`                  | HTTP tests against the full app (`test/*.e2e-spec.ts`) |
-| `pnpm lint` / `pnpm typecheck`   | ESLint (type-aware) / TypeScript                       |
-| `pnpm format:check`              | Prettier check (`pnpm format` to fix)                  |
-| `pnpm db:up` / `pnpm db:down`    | Start / stop local PostgreSQL and Redis                |
+| Command                          | Does                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm start:dev`                 | Run the API with reload on change                                                                              |
+| `pnpm build` / `pnpm start:prod` | Compile to `dist/` / run the compiled API                                                                      |
+| `pnpm test`                      | Unit tests (`src/**/*.spec.ts`)                                                                                |
+| `pnpm test:e2e`                  | HTTP tests against the full app (`test/*.e2e-spec.ts`), on their own `tonx_test` database (needs `pnpm db:up`) |
+| `pnpm lint` / `pnpm typecheck`   | ESLint (type-aware) / TypeScript                                                                               |
+| `pnpm format:check`              | Prettier check (`pnpm format` to fix)                                                                          |
+| `pnpm db:up` / `pnpm db:down`    | Start / stop local PostgreSQL and Redis                                                                        |
+| `pnpm db:migrate`                | Create and apply a migration after changing `prisma/schema.prisma`                                             |
+| `pnpm db:deploy`                 | Apply committed migrations only (CI and production)                                                            |
+| `pnpm db:generate`               | Regenerate the Prisma client                                                                                   |
+| `pnpm db:studio`                 | Browse the local database                                                                                      |
 
 ## Structure
 
@@ -66,8 +72,13 @@ src/
                    helmet security headers, CORS allow-list, Swagger
   app.module.ts    root module
   config/          environment schema and validation
-  health/          health endpoint
-test/              end-to-end tests
+  database/        PrismaService (Prisma 7 + pg driver adapter)
+  redis/           shared Redis client (@Inject(REDIS))
+  health/          liveness and readiness endpoints
+  generated/       Prisma client (generated, not in git)
+prisma/            schema.prisma and SQL migrations
+prisma.config.ts   Prisma settings (reads DATABASE_URL)
+test/              end-to-end tests; test/setup makes the tonx_test database
 docker/postgres/   PostgreSQL 17 + PostGIS image (runs natively on Apple Silicon)
 Dockerfile         production image (multi-stage, runs as a non-root user)
 ```
@@ -78,3 +89,4 @@ Dockerfile         production image (multi-stage, runs as a non-root user)
 - **Versioned routes:** every controller declares `version: '1'`, so routes are served under `/api/v1/...`.
 - **Config:** read through `ConfigService`, never `process.env` directly (except in `src/config/env.ts`).
 - **Secrets:** only from the environment. Nothing secret is committed.
+- **Database:** queries go through `PrismaService`. PostGIS lives in the `extensions` schema; location columns are `geography(Point, 4326)` and use `$queryRaw` with template values, never string building. Schema changes are committed as migrations.

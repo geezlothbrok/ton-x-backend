@@ -28,6 +28,14 @@ describe('Health (e2e)', () => {
     expect(new Date(res.body.time).toString()).not.toBe('Invalid Date');
   });
 
+  it('GET /api/v1/health/ready checks PostgreSQL, PostGIS and Redis', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/health/ready').expect(200);
+    expect(res.body).toEqual({
+      status: 'ok',
+      checks: { database: 'up', postgis: 'up', redis: 'up' },
+    });
+  });
+
   it('sets security headers (helmet)', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/health');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
@@ -52,6 +60,7 @@ describe('Health (e2e)', () => {
     const res = await request(app.getHttpServer()).get('/api/v1/docs-json').expect(200);
     expect(res.body.info.title).toBe('TON X API');
     expect(res.body.paths['/api/v1/health']).toBeDefined();
+    expect(res.body.paths['/api/v1/health/ready']).toBeDefined();
   });
 
   it('unversioned routes are not served', async () => {

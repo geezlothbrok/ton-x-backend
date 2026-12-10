@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { TEST_ENV } from './test/setup/test-env.js';
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
@@ -6,15 +7,10 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    // Creates tonx_test if needed and applies all migrations before any test runs.
+    globalSetup: ['./test/setup/test-database.ts'],
     // Set before any module is imported: ConfigModule.forRoot() validates the environment
     // at import time, so values assigned inside beforeAll() would arrive too late.
-    env: {
-      NODE_ENV: 'test',
-      APP_VERSION: '9.9.9-test',
-      CORS_ORIGINS: 'http://localhost:5173',
-      SWAGGER_ENABLED: 'true',
-      DATABASE_URL: 'postgresql://tonx:tonx_local_dev@localhost:5432/tonx',
-      REDIS_URL: 'redis://localhost:6380',
-    },
+    env: { ...TEST_ENV },
   },
 });
