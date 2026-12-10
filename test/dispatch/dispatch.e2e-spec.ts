@@ -302,7 +302,9 @@ describe('dispatch (e2e)', () => {
     // The customer cancels: the open offer is withdrawn.
     await customer.as.post(`/trips/${id}/cancel`).send({}).expect(200, { ok: true, fee: 0 });
     expect(await offerOf(b)).toBeNull();
-    await customer.as.get(`/trips/${id}`).expect(404);
+    // It stays on the Trips tab as a receipt (step 4).
+    const receipt = await customer.as.get(`/trips/${id}`).expect(200);
+    expect(receipt.body).toMatchObject({ status: 'cancelled', cancelled: { fee: 0 } });
   });
 
   it('lets a driver take later loads three hours apart, and give them back', async () => {

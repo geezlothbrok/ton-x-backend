@@ -11,6 +11,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import type { GoodsKindName, WeightName } from '../eligibility/journey.js';
 import { Prisma, type Booking, type BookingOffer, type Staff } from '../generated/prisma/client.js';
+import { DONE_SHOWN_MINUTES } from '../trips/loading.js';
 import { DispatchQueue } from './dispatch.queue.js';
 import {
   ANSWER_GRACE_SECONDS,
@@ -538,6 +539,25 @@ export class DispatchService implements OnModuleInit {
       },
       orderBy: { acceptedAt: 'asc' },
     });
+  }
+
+  /**
+   * The trip on the driver's phone: the one under way, or one whose cash was confirmed
+   * and that the driver has not closed yet (rated or "Not now"), for up to an hour (D-053).
+   */
+  async driverTripRow(db: Db, driverId: string) {
+    return (
+      (await this.currentTrip(db, driverId)) ??
+      db.booking.findFirst({
+        where: {
+          driverId,
+          status: 'completed',
+          driverClosedAt: null,
+          completedAt: { gt: new Date(Date.now() - DONE_SHOWN_MINUTES * 60_000) },
+        },
+        orderBy: { completedAt: 'desc' },
+      })
+    );
   }
 
   private async driverName(db: Db, driverId: string) {

@@ -52,7 +52,9 @@ export const tripSummary = z.object({
   /** When it was booked (past) or the pickup time (booked for later). */
   date: z.iso.datetime(),
   /** A trip with a driver on the way (active). Later stages come with step 4. */
-  tripStatus: z.enum(['to_pickup']).optional(),
+  tripStatus: z
+    .enum(['to_pickup', 'at_pickup', 'in_transit', 'at_dropoff', 'delivered'])
+    .optional(),
   driverFirstName: z.string().optional(),
 });
 
@@ -96,7 +98,7 @@ const adjustment = z.object({
   decidedBy: z.string().optional(),
 });
 
-/** ABooking: the trip page (money changes and later trip stages come with step 4). */
+/** ABooking: the trip page, every stage of the trip (D-053). */
 export const adminBooking = z.object({
   id: z.string(),
   status: adminStatus,
@@ -112,10 +114,21 @@ export const adminBooking = z.object({
     feePct: z.number(),
     feeDriverOwes: z.number(),
     driverKeeps: z.number(),
-    /** Money changes by staff (ARefund); none until they are built (step 4). */
+    /** Loading time past the free minutes; the driver keeps it, no fee on it (D-053). */
+    waitingFee: z.number(),
+    /** Money changes by staff (ARefund); none until they are built. */
     adjustments: z.array(adjustment),
   }),
-  events: z.array(z.object({ at: z.iso.datetime(), text: z.string() })),
+  events: z.array(
+    z.object({
+      at: z.iso.datetime(),
+      text: z.string(),
+      /** For support to look at: arrived far from the pin, PIN wrong offline, not paid… */
+      flag: z.string().optional(),
+      /** Sent later from the driver's phone (no internet at the time). */
+      queued: z.boolean().optional(),
+    }),
+  ),
   route: z.array(adminLatLng),
   /** The driver who has the load (D-051). */
   driver: z
@@ -126,6 +139,8 @@ export const adminBooking = z.object({
   waitingSince: z.iso.datetime().optional(),
   pickupAt: z.iso.datetime().optional(),
   note: z.string().optional(),
+  /** Three wrong loading PINs: support calls the customer, then unlocks it. */
+  pinLocked: z.boolean().optional(),
   /** Staff who booked it for a caller (D-040); absent for app bookings. */
   bookedBy: z.string().optional(),
 });

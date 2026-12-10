@@ -11692,7 +11692,11 @@
                       "tripStatus": {
                         "type": "string",
                         "enum": [
-                          "to_pickup"
+                          "to_pickup",
+                          "at_pickup",
+                          "in_transit",
+                          "at_dropoff",
+                          "delivered"
                         ]
                       },
                       "driverFirstName": {
@@ -12262,6 +12266,9 @@
                         "driverKeeps": {
                           "type": "number"
                         },
+                        "waitingFee": {
+                          "type": "number"
+                        },
                         "adjustments": {
                           "type": "array",
                           "items": {
@@ -12327,6 +12334,7 @@
                         "feePct",
                         "feeDriverOwes",
                         "driverKeeps",
+                        "waitingFee",
                         "adjustments"
                       ],
                       "additionalProperties": false
@@ -12343,6 +12351,12 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "flag": {
+                            "type": "string"
+                          },
+                          "queued": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -12436,6 +12450,9 @@
                     },
                     "note": {
                       "type": "string"
+                    },
+                    "pinLocked": {
+                      "type": "boolean"
                     },
                     "bookedBy": {
                       "type": "string"
@@ -12933,6 +12950,9 @@
                         "driverKeeps": {
                           "type": "number"
                         },
+                        "waitingFee": {
+                          "type": "number"
+                        },
                         "adjustments": {
                           "type": "array",
                           "items": {
@@ -12998,6 +13018,7 @@
                         "feePct",
                         "feeDriverOwes",
                         "driverKeeps",
+                        "waitingFee",
                         "adjustments"
                       ],
                       "additionalProperties": false
@@ -13014,6 +13035,12 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "flag": {
+                            "type": "string"
+                          },
+                          "queued": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -13107,6 +13134,9 @@
                     },
                     "note": {
                       "type": "string"
+                    },
+                    "pinLocked": {
+                      "type": "boolean"
                     },
                     "bookedBy": {
                       "type": "string"
@@ -13435,6 +13465,9 @@
                         "driverKeeps": {
                           "type": "number"
                         },
+                        "waitingFee": {
+                          "type": "number"
+                        },
                         "adjustments": {
                           "type": "array",
                           "items": {
@@ -13500,6 +13533,7 @@
                         "feePct",
                         "feeDriverOwes",
                         "driverKeeps",
+                        "waitingFee",
                         "adjustments"
                       ],
                       "additionalProperties": false
@@ -13516,6 +13550,12 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "flag": {
+                            "type": "string"
+                          },
+                          "queued": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -13610,6 +13650,9 @@
                     "note": {
                       "type": "string"
                     },
+                    "pinLocked": {
+                      "type": "boolean"
+                    },
                     "bookedBy": {
                       "type": "string"
                     }
@@ -13651,6 +13694,423 @@
           }
         ],
         "summary": "Give the load to a driver, or change the driver before pickup",
+        "tags": [
+          "admin bookings"
+        ]
+      }
+    },
+    "/api/v1/admin/bookings/{id}/unlock-pin": {
+      "post": {
+        "operationId": "AdminBookings_unlockPin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "no_driver",
+                        "scheduled",
+                        "to_pickup",
+                        "at_pickup",
+                        "on_the_way",
+                        "at_dropoff",
+                        "delivered",
+                        "cancelled"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "phone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truck": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "art": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "area": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "area",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "area": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "area",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "load": {
+                      "type": "object",
+                      "properties": {
+                        "goods": {
+                          "type": "string"
+                        },
+                        "weight": {
+                          "type": "string"
+                        },
+                        "helpers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "goods",
+                        "weight",
+                        "helpers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "money": {
+                      "type": "object",
+                      "properties": {
+                        "fare": {
+                          "type": "number"
+                        },
+                        "cashToCollect": {
+                          "type": "number"
+                        },
+                        "feePct": {
+                          "type": "number"
+                        },
+                        "feeDriverOwes": {
+                          "type": "number"
+                        },
+                        "driverKeeps": {
+                          "type": "number"
+                        },
+                        "waitingFee": {
+                          "type": "number"
+                        },
+                        "adjustments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "discount",
+                                  "lower_fee",
+                                  "cash_refund"
+                                ]
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "by": {
+                                "type": "string"
+                              },
+                              "byId": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "done",
+                                  "waiting_approval",
+                                  "declined"
+                                ]
+                              },
+                              "decidedBy": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "amount",
+                              "reason",
+                              "by",
+                              "byId",
+                              "at",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "fare",
+                        "cashToCollect",
+                        "feePct",
+                        "feeDriverOwes",
+                        "driverKeeps",
+                        "waitingFee",
+                        "adjustments"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "flag": {
+                            "type": "string"
+                          },
+                          "queued": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number"
+                          },
+                          "lng": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "lat",
+                          "lng"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "driver": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "plate": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "phone",
+                        "plate"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truckAt": {
+                      "type": "object",
+                      "properties": {
+                        "position": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "heading"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "waitingSince": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "pickupAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "pinLocked": {
+                      "type": "boolean"
+                    },
+                    "bookedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "createdAt",
+                    "customer",
+                    "truck",
+                    "pickup",
+                    "dropoff",
+                    "load",
+                    "money",
+                    "events",
+                    "route"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs bookings.assign)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`NOT_LOCKED`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Unlock the loading PIN after three wrong tries (call the customer first)",
         "tags": [
           "admin bookings"
         ]
@@ -16423,6 +16883,3195 @@
         "summary": "Every truck online, its trip and the check of its last position",
         "tags": [
           "admin live"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/arrive": {
+      "post": {
+        "description": "`force`: \"The pin is in the wrong place, I am here\", accepted and shown to support. Carries `opId` (a repeat is answered with the trip, nothing is done twice), `at`, `queued` and the phone position (checked, never trusted). Sent later from the phone (`queued`), a step keeps its time and is flagged for support rather than refused for distance or PIN (D-025, D-053).",
+        "operationId": "DriverTrip_arrive",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "opId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "queued": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "accuracy": {
+                        "nullable": true,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "accuracy"
+                    ]
+                  },
+                  "force": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "opId",
+                  "at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "to_pickup",
+                        "at_pickup",
+                        "in_transit",
+                        "at_dropoff",
+                        "collect",
+                        "done",
+                        "cancelled"
+                      ]
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "rating": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone",
+                        "rating"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "receiver": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "load": {
+                      "type": "string"
+                    },
+                    "helpers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "price": {
+                      "type": "object",
+                      "properties": {
+                        "baseFare": {
+                          "type": "number"
+                        },
+                        "distanceKm": {
+                          "type": "number"
+                        },
+                        "distanceFare": {
+                          "type": "number"
+                        },
+                        "helpersFare": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "fee": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "baseFare",
+                        "distanceKm",
+                        "distanceFare",
+                        "helpersFare",
+                        "total",
+                        "fee",
+                        "keep"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "position": {
+                      "type": "object",
+                      "properties": {
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "coord",
+                        "heading"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "remaining": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "etaMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "remainingKm": {
+                      "type": "number"
+                    },
+                    "nav": {
+                      "type": "object",
+                      "properties": {
+                        "instruction": {
+                          "type": "string"
+                        },
+                        "road": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "instruction",
+                        "road"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "freeLoadingEndsAt": {
+                      "type": "string"
+                    },
+                    "feeDueOn": {
+                      "type": "string"
+                    },
+                    "tripKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "tripMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "truckImage": {
+                      "type": "string"
+                    },
+                    "rated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "customer",
+                    "receiver",
+                    "pickup",
+                    "dropoff",
+                    "load",
+                    "helpers",
+                    "price",
+                    "position",
+                    "route",
+                    "remaining",
+                    "etaMin",
+                    "remainingKm",
+                    "nav",
+                    "feeDueOn",
+                    "tripKm",
+                    "tripMin",
+                    "truckImage"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`NOT_THERE` with `metresAway`, `WRONG_STATE`, `NO_TRIP`"
+          },
+          "422": {
+            "description": "`POSITION_NEEDED` (no believable position)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "At the pickup or the drop-off: within 150 m of the pin",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/start": {
+      "post": {
+        "description": "Three wrong PINs lock it until support unlocks it. Carries `opId` (a repeat is answered with the trip, nothing is done twice), `at`, `queued` and the phone position (checked, never trusted). Sent later from the phone (`queued`), a step keeps its time and is flagged for support rather than refused for distance or PIN (D-025, D-053).",
+        "operationId": "DriverTrip_start",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "opId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "queued": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "accuracy": {
+                        "nullable": true,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "accuracy"
+                    ]
+                  },
+                  "pin": {
+                    "type": "string",
+                    "pattern": "^\\d{4}$"
+                  },
+                  "photos": {
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "loading_on_truck",
+                            "loading_tied_down",
+                            "delivery"
+                          ]
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "takenAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10485760
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "sha256",
+                        "takenAt",
+                        "bytes"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "opId",
+                  "at",
+                  "pin",
+                  "photos"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "to_pickup",
+                        "at_pickup",
+                        "in_transit",
+                        "at_dropoff",
+                        "collect",
+                        "done",
+                        "cancelled"
+                      ]
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "rating": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone",
+                        "rating"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "receiver": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "load": {
+                      "type": "string"
+                    },
+                    "helpers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "price": {
+                      "type": "object",
+                      "properties": {
+                        "baseFare": {
+                          "type": "number"
+                        },
+                        "distanceKm": {
+                          "type": "number"
+                        },
+                        "distanceFare": {
+                          "type": "number"
+                        },
+                        "helpersFare": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "fee": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "baseFare",
+                        "distanceKm",
+                        "distanceFare",
+                        "helpersFare",
+                        "total",
+                        "fee",
+                        "keep"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "position": {
+                      "type": "object",
+                      "properties": {
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "coord",
+                        "heading"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "remaining": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "etaMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "remainingKm": {
+                      "type": "number"
+                    },
+                    "nav": {
+                      "type": "object",
+                      "properties": {
+                        "instruction": {
+                          "type": "string"
+                        },
+                        "road": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "instruction",
+                        "road"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "freeLoadingEndsAt": {
+                      "type": "string"
+                    },
+                    "feeDueOn": {
+                      "type": "string"
+                    },
+                    "tripKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "tripMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "truckImage": {
+                      "type": "string"
+                    },
+                    "rated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "customer",
+                    "receiver",
+                    "pickup",
+                    "dropoff",
+                    "load",
+                    "helpers",
+                    "price",
+                    "position",
+                    "route",
+                    "remaining",
+                    "etaMin",
+                    "remainingKm",
+                    "nav",
+                    "feeDueOn",
+                    "tripKm",
+                    "tripMin",
+                    "truckImage"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`, `NO_TRIP`"
+          },
+          "422": {
+            "description": "`PIN_WRONG` with `triesLeft`, `PHOTOS_MISSING`, `PHOTO_CHANGED`"
+          },
+          "423": {
+            "description": "`PIN_LOCKED`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start the trip with the customer’s PIN and two or more loading photos",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/deliver": {
+      "post": {
+        "description": "Carries `opId` (a repeat is answered with the trip, nothing is done twice), `at`, `queued` and the phone position (checked, never trusted). Sent later from the phone (`queued`), a step keeps its time and is flagged for support rather than refused for distance or PIN (D-025, D-053).",
+        "operationId": "DriverTrip_deliver",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "opId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "queued": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "accuracy": {
+                        "nullable": true,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "accuracy"
+                    ]
+                  },
+                  "receivedBy": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "photo": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "loading_on_truck",
+                          "loading_tied_down",
+                          "delivery"
+                        ]
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "takenAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10485760
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "sha256",
+                      "takenAt",
+                      "bytes"
+                    ]
+                  },
+                  "signature": {
+                    "type": "string",
+                    "maxLength": 20000,
+                    "pattern": "^M[\\d\\s.,MLQCZ-]*$"
+                  }
+                },
+                "required": [
+                  "opId",
+                  "at",
+                  "receivedBy",
+                  "photo",
+                  "signature"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "to_pickup",
+                        "at_pickup",
+                        "in_transit",
+                        "at_dropoff",
+                        "collect",
+                        "done",
+                        "cancelled"
+                      ]
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "rating": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone",
+                        "rating"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "receiver": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "load": {
+                      "type": "string"
+                    },
+                    "helpers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "price": {
+                      "type": "object",
+                      "properties": {
+                        "baseFare": {
+                          "type": "number"
+                        },
+                        "distanceKm": {
+                          "type": "number"
+                        },
+                        "distanceFare": {
+                          "type": "number"
+                        },
+                        "helpersFare": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "fee": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "baseFare",
+                        "distanceKm",
+                        "distanceFare",
+                        "helpersFare",
+                        "total",
+                        "fee",
+                        "keep"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "position": {
+                      "type": "object",
+                      "properties": {
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "coord",
+                        "heading"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "remaining": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "etaMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "remainingKm": {
+                      "type": "number"
+                    },
+                    "nav": {
+                      "type": "object",
+                      "properties": {
+                        "instruction": {
+                          "type": "string"
+                        },
+                        "road": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "instruction",
+                        "road"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "freeLoadingEndsAt": {
+                      "type": "string"
+                    },
+                    "feeDueOn": {
+                      "type": "string"
+                    },
+                    "tripKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "tripMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "truckImage": {
+                      "type": "string"
+                    },
+                    "rated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "customer",
+                    "receiver",
+                    "pickup",
+                    "dropoff",
+                    "load",
+                    "helpers",
+                    "price",
+                    "position",
+                    "route",
+                    "remaining",
+                    "etaMin",
+                    "remainingKm",
+                    "nav",
+                    "feeDueOn",
+                    "tripKm",
+                    "tripMin",
+                    "truckImage"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`, `NO_TRIP`"
+          },
+          "422": {
+            "description": "`PHOTOS_MISSING`, `PHOTO_CHANGED`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Proof of delivery: who took the goods, the photo and their signature",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/cash": {
+      "post": {
+        "description": "Carries `opId` (a repeat is answered with the trip, nothing is done twice), `at`, `queued` and the phone position (checked, never trusted). Sent later from the phone (`queued`), a step keeps its time and is flagged for support rather than refused for distance or PIN (D-025, D-053).",
+        "operationId": "DriverTrip_cash",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "opId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "queued": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "accuracy": {
+                        "nullable": true,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "accuracy"
+                    ]
+                  }
+                },
+                "required": [
+                  "opId",
+                  "at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "to_pickup",
+                        "at_pickup",
+                        "in_transit",
+                        "at_dropoff",
+                        "collect",
+                        "done",
+                        "cancelled"
+                      ]
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "rating": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone",
+                        "rating"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "receiver": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "initials": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "firstName",
+                        "initials",
+                        "phone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle",
+                        "coord"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "load": {
+                      "type": "string"
+                    },
+                    "helpers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "price": {
+                      "type": "object",
+                      "properties": {
+                        "baseFare": {
+                          "type": "number"
+                        },
+                        "distanceKm": {
+                          "type": "number"
+                        },
+                        "distanceFare": {
+                          "type": "number"
+                        },
+                        "helpersFare": {
+                          "type": "number"
+                        },
+                        "total": {
+                          "type": "number"
+                        },
+                        "fee": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "baseFare",
+                        "distanceKm",
+                        "distanceFare",
+                        "helpersFare",
+                        "total",
+                        "fee",
+                        "keep"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "position": {
+                      "type": "object",
+                      "properties": {
+                        "coord": {
+                          "type": "object",
+                          "properties": {
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "latitude",
+                            "longitude"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "coord",
+                        "heading"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "remaining": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "etaMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "remainingKm": {
+                      "type": "number"
+                    },
+                    "nav": {
+                      "type": "object",
+                      "properties": {
+                        "instruction": {
+                          "type": "string"
+                        },
+                        "road": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "instruction",
+                        "road"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "freeLoadingEndsAt": {
+                      "type": "string"
+                    },
+                    "feeDueOn": {
+                      "type": "string"
+                    },
+                    "tripKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "tripMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "truckImage": {
+                      "type": "string"
+                    },
+                    "rated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "customer",
+                    "receiver",
+                    "pickup",
+                    "dropoff",
+                    "load",
+                    "helpers",
+                    "price",
+                    "position",
+                    "route",
+                    "remaining",
+                    "etaMin",
+                    "remainingKm",
+                    "nav",
+                    "feeDueOn",
+                    "tripKm",
+                    "tripMin",
+                    "truckImage"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`, `NO_TRIP`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"I have the cash\": the trip is completed",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/no-pay": {
+      "post": {
+        "operationId": "DriverTrip_noPay",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "no_cash",
+                      "price_dispute",
+                      "part_paid",
+                      "customer_gone"
+                    ]
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The customer has not paid: support calls both sides",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/load-issue": {
+      "post": {
+        "operationId": "DriverTrip_loadIssue",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "too_heavy",
+                      "too_big",
+                      "not_allowed",
+                      "customer_absent",
+                      "more_helpers"
+                    ]
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The load is not as booked: support calls both sides",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/rating": {
+      "post": {
+        "operationId": "DriverTrip_rate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "opId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "queued": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "accuracy": {
+                        "nullable": true,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "accuracy"
+                    ]
+                  },
+                  "stars": {
+                    "type": "number"
+                  },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "opId",
+                  "at",
+                  "stars",
+                  "tags",
+                  "comment"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`ALREADY_RATED`, `WRONG_STATE`"
+          },
+          "422": {
+            "description": "`BAD_STARS`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rate the customer (completed trips, once); the trip leaves the phone",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/finish": {
+      "post": {
+        "operationId": "DriverTrip_finish",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "opId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "queued": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "accuracy": {
+                        "nullable": true,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude",
+                      "accuracy"
+                    ]
+                  }
+                },
+                "required": [
+                  "opId",
+                  "at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Not now\": the trip leaves the phone without a rating",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/evidence": {
+      "post": {
+        "description": "The link is on this API (a path starting with \"/\"), works for 30 minutes and only for the file with the fingerprint the step named.",
+        "operationId": "DriverTrip_link",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{6,64}$"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "loading_on_truck",
+                      "loading_tied_down",
+                      "delivery"
+                    ]
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "takenAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10485760
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "sha256",
+                  "takenAt",
+                  "bytes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "headers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "headers",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`STEP_FIRST` (the step has not arrived yet)"
+          },
+          "422": {
+            "description": "`PHOTO_CHANGED`"
+          },
+          "429": {
+            "description": "`TOO_MANY_UPLOADS`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Where to send a photo a step named (PUT the JPEG there with these headers)",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/evidence/{id}/uploaded": {
+      "post": {
+        "operationId": "DriverTrip_uploaded",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`STEP_FIRST`, `NOT_UPLOADED`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The photo was sent; the server checked its fingerprint",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/messages": {
+      "get": {
+        "operationId": "DriverTrip_messages",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string",
+                        "enum": [
+                          "customer",
+                          "me"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "from",
+                      "text",
+                      "at"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Chat with the customer on the current trip (newest 200)",
+        "tags": [
+          "driving"
+        ]
+      },
+      "post": {
+        "operationId": "DriverTrip_send",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "me"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "from",
+                    "text",
+                    "at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`NO_TRIP`, `CHAT_CLOSED`"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send the customer a message (until delivery)",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trips": {
+      "get": {
+        "operationId": "DriverTrip_past",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "completed",
+                          "cancelled",
+                          "unpaid"
+                        ]
+                      },
+                      "pickup": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "subtitle"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "dropoff": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "subtitle"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "customerName": {
+                        "type": "string"
+                      },
+                      "km": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "min": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "cash": {
+                        "type": "number"
+                      },
+                      "fee": {
+                        "type": "number"
+                      },
+                      "keep": {
+                        "type": "number"
+                      },
+                      "deliveryPhotoUrl": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "at",
+                      "status",
+                      "pickup",
+                      "dropoff",
+                      "customerName",
+                      "km",
+                      "min",
+                      "cash",
+                      "fee",
+                      "keep"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Trips this driver finished or that ended, newest first (100)",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trips/{id}": {
+      "get": {
+        "operationId": "DriverTrip_pastOne",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "completed",
+                        "cancelled",
+                        "unpaid"
+                      ]
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "subtitle"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "customerName": {
+                      "type": "string"
+                    },
+                    "km": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "min": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "cash": {
+                      "type": "number"
+                    },
+                    "fee": {
+                      "type": "number"
+                    },
+                    "keep": {
+                      "type": "number"
+                    },
+                    "deliveryPhotoUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "at",
+                    "status",
+                    "pickup",
+                    "dropoff",
+                    "customerName",
+                    "km",
+                    "min",
+                    "cash",
+                    "fee",
+                    "keep"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One past trip, with the delivery photo",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/trip-photos/{id}": {
+      "put": {
+        "description": "JPEG or PNG, at most 10 MB, with the fingerprint the step named.",
+        "operationId": "TripPhoto_put",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Upload-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`LINK_ENDED`"
+          },
+          "413": {
+            "description": "`PHOTO_TOO_LARGE`"
+          },
+          "415": {
+            "description": "`PHOTO_TYPE`"
+          },
+          "422": {
+            "description": "`NOT_A_PHOTO`, `PHOTO_CHANGED`"
+          }
+        },
+        "summary": "A trip photo, by its upload link (no session: the link is signed)",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/trips/{id}/loading-done": {
+      "post": {
+        "operationId": "CustomerTrip_loadingDone",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`WRONG_STATE` (only at the pickup)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Loading is done\": waiting stops counting",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/api/v1/trips/{id}/share": {
+      "post": {
+        "operationId": "CustomerTrip_share",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "phone": {
+                    "type": "string",
+                    "pattern": "^\\+233[2-5]\\d{8}$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "phone"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Someone else receives the goods; they get a text with the truck and driver",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/api/v1/trips/{id}/cash-paid": {
+      "post": {
+        "operationId": "CustomerTrip_cashPaid",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`WRONG_STATE` (only after delivery)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"I have paid\": kept beside the driver’s \"I have the cash\", which completes the trip",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/api/v1/trips/{id}/rating": {
+      "post": {
+        "description": "A written review with a phone number or e-mail address is held for a moderator; the stars still count.",
+        "operationId": "CustomerTrip_rate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "stars": {
+                    "type": "number"
+                  },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "stars",
+                  "tags",
+                  "comment"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "review": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "published",
+                        "held"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "review"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`ALREADY_RATED`, `WRONG_STATE`"
+          },
+          "422": {
+            "description": "`BAD_STARS`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rate the driver: completed trips only, once",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/api/v1/trips/{id}/messages": {
+      "get": {
+        "operationId": "CustomerTrip_messages",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string",
+                        "enum": [
+                          "driver",
+                          "me"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "from",
+                      "text",
+                      "at"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Chat with the driver (newest 200)",
+        "tags": [
+          "trips"
+        ]
+      },
+      "post": {
+        "operationId": "CustomerTrip_send",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string",
+                      "enum": [
+                        "driver",
+                        "me"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "from",
+                    "text",
+                    "at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`CHAT_CLOSED`"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send the driver a message (until delivery)",
+        "tags": [
+          "trips"
         ]
       }
     }

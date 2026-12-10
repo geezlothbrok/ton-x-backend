@@ -234,18 +234,19 @@ export class PresenceService {
     };
   }
 
-  /** What the driver kept today (completed trips; there are none until step 4). */
+  /** What the driver kept today: completed trips, with any waiting fee (D-053). Ghana time is UTC. */
   private async todayKeepP(driverId: string, now: Date) {
     const rows = await this.prisma.booking.findMany({
       where: {
         driverId,
         status: 'completed',
-        updatedAt: { gte: new Date(now.toISOString().slice(0, 10)) },
+        completedAt: { gte: new Date(now.toISOString().slice(0, 10)) },
       },
-      select: { subtotalP: true, feeBasisPoints: true },
+      select: { subtotalP: true, feeBasisPoints: true, waitingFeeP: true },
     });
     return rows.reduce(
-      (sum, b) => sum + b.subtotalP - Math.round((b.subtotalP * b.feeBasisPoints) / 10_000),
+      (sum, b) =>
+        sum + b.subtotalP - Math.round((b.subtotalP * b.feeBasisPoints) / 10_000) + b.waitingFeeP,
       0,
     );
   }

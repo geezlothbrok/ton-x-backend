@@ -3,10 +3,18 @@ import { Injectable } from '@nestjs/common';
 import { tripNumber, numberOf } from '../bookings/trip-number.js';
 import { apiError } from '../common/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Booking, BookingStop, TruckCategory } from '../generated/prisma/client.js';
+import type {
+  Booking,
+  BookingStatus,
+  BookingStop,
+  RatingDirection,
+  TruckCategory,
+} from '../generated/prisma/client.js';
 import type { LatLng } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
 import { toCedis } from '../pricing/money.js';
+import { StorageService } from '../storage/storage.service.js';
+import { loadingClock } from '../trips/loading.js';
 import {
   DispatchService,
   GOODS_NAME,
@@ -65,15 +73,29 @@ const customerPlace = (s: BookingStop) => ({
   ...(s.note && { note: s.note }),
 });
 const loadWords = (b: Booking) => `${GOODS_WORDS[b.goodsKind]}, ${WEIGHT_WORDS[b.weight]}`;
-/** What the driver owes us and keeps (D-050: promos are paid by TON X). */
+/**
+ * What the driver collects, owes us and keeps (D-050: promos are paid by TON X). The
+ * waiting fee is the driver's: no TON X fee on it (D-053).
+ */
 const moneyOf = (b: Booking) => {
   const feeP = Math.round((b.subtotalP * b.feeBasisPoints) / 10_000);
   return {
     cash: toCedis(b.totalP),
     fee: toCedis(feeP - b.discountP),
-    keep: toCedis(b.subtotalP - feeP),
+    keep: toCedis(b.subtotalP - feeP + b.waitingFeeP),
   };
 };
+const person = (name: string, phone: string) => ({
+  name,
+  firstName: firstName(name),
+  initials: initials(name),
+  phone,
+});
+const LOADING_LABEL = {
+  loading_on_truck: 'Goods on the truck',
+  loading_tied_down: 'Load tied down',
+};
+const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * What the apps and the dashboard see of dispatch (D-051): the driver's offer and trip,
@@ -86,7 +108,37 @@ export class DispatchViews {
     private readonly prisma: PrismaService,
     private readonly dispatch: DispatchService,
     private readonly places: PlacesProvider,
+    private readonly storage: StorageService,
   ) {}
+
+  /** Average stars a person was given, one decimal; 0 when nobody rated them yet. */
+  async ratingOf(userId: string | null, direction: RatingDirection) {
+    if (!userId) return 0;
+    const r = await this.prisma.rating.aggregate({
+      where: { revieweeId: userId, direction },
+      _avg: { stars: true },
+    });
+    return r._avg.stars ? round1(r._avg.stars) : 0;
+  }
+
+  private async rules() {
+    const r = await this.prisma.pricingRules.findUnique({ where: { id: 1 } });
+    return {
+      freeLoadingMin: r?.freeLoadingMin ?? 30,
+      waitingPerMinP: r?.waitingPerMinP ?? 100,
+      lateCancelP: r?.lateCancelP ?? 4000,
+    };
+  }
+
+  /** When the server first saw the truck at the pickup (the waiting clock starts then). */
+  private async seenArrived(bookingId: string) {
+    const e = await this.prisma.bookingEvent.findFirst({
+      where: { bookingId, kind: 'arrived_pickup' },
+      orderBy: { receivedAt: 'asc' },
+      select: { receivedAt: true },
+    });
+    return e?.receivedAt ?? null;
+  }
 
   // ——— Driver ———
 
@@ -115,15 +167,17 @@ export class DispatchViews {
       tripMin: Math.round(b.durationS / 60),
       load: loadWords(b),
       helpers: b.helpers,
-      // Ratings come with step 4; 0 means a customer with no ratings yet.
-      customer: { firstName: firstName(b.customer.customer?.fullName), rating: 0 },
+      customer: {
+        firstName: firstName(b.customer.customer?.fullName),
+        rating: await this.ratingOf(b.customerId, 'driver_to_customer'),
+      },
       truckImage: b.truckType.art ?? '',
     };
   }
 
-  /** DToPickup and on: the driver's current trip, or null. */
+  /** DToPickup … DTripDone: the trip on the driver's phone, or null. */
   async driverTrip(driverId: string) {
-    const current = await this.dispatch.currentTrip(this.prisma, driverId);
+    const current = await this.dispatch.driverTripRow(this.prisma, driverId);
     if (!current) return null;
     const b = await this.prisma.booking.findUniqueOrThrow({
       where: { id: current.id },
@@ -132,31 +186,45 @@ export class DispatchViews {
         truckType: true,
         customer: { include: { customer: true } },
         driver: { include: { presence: true } },
+        ratings: { where: { direction: 'driver_to_customer' }, select: { id: true } },
       },
     });
+    const status = driverTripStatus(b.status);
     const s = sorted(b.stops);
-    const pickup = s[0];
-    const dropoff = s[s.length - 1];
+    const pickup = coordOf(s[0]);
+    const dropoff = coordOf(s[s.length - 1]);
+    const leg = legOf(
+      status === 'to_pickup'
+        ? 'to_pickup'
+        : status === 'in_transit'
+          ? 'in_transit'
+          : status === 'at_pickup'
+            ? 'at_pickup'
+            : 'at_dropoff',
+      pickup,
+      dropoff,
+    );
     const p = b.driver?.presence;
-    const here =
-      p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : coordOf(pickup);
-    const leftKm = roadKm(here, coordOf(pickup));
+    const here = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : leg.rest;
+    const moving = status === 'to_pickup' || status === 'in_transit';
+    const leftKm = moving ? roadKm(here, leg.target) : 0;
     const name = b.customer.customer?.fullName ?? 'Customer';
-    const person = {
-      name,
-      firstName: firstName(name),
-      initials: initials(name),
-      phone: b.customer.phone ?? '',
-    };
+    const customer = person(name, b.customer.phone ?? '');
     const m = moneyOf(b);
+    const rules = await this.rules();
+    const clock = loadingClock(b, await this.seenArrived(b.id), rules);
+    const target = status === 'to_pickup' ? s[0] : s[s.length - 1];
     return {
       id: tripNumber(b.number),
-      // Arriving, loading and the rest of the trip come with step 4.
-      status: 'to_pickup' as const,
-      customer: { ...person, rating: 0 },
-      receiver: person,
-      pickup: drivePlace(pickup),
-      dropoff: drivePlace(dropoff),
+      status,
+      customer: {
+        ...customer,
+        rating: await this.ratingOf(b.customerId, 'driver_to_customer'),
+      },
+      // Someone else receives the goods when the customer shared the trip (CShare).
+      receiver: b.receiverName ? person(b.receiverName, b.receiverPhone ?? '') : customer,
+      pickup: drivePlace(s[0]),
+      dropoff: drivePlace(s[s.length - 1]),
       load: loadWords(b),
       helpers: b.helpers,
       price: {
@@ -168,17 +236,56 @@ export class DispatchViews {
         fee: m.fee,
         keep: m.keep,
       },
-      position: { coord: here, heading: p?.heading ?? 0 },
-      route: [here, coordOf(pickup)],
-      remaining: [here, coordOf(pickup)],
-      etaMin: minutesFor(leftKm),
+      position: { coord: moving ? here : leg.rest, heading: p?.heading ?? 0 },
+      route: moving ? leg.route(here) : [leg.rest],
+      remaining: moving ? [here, leg.target] : [leg.rest],
+      etaMin: moving ? minutesFor(leftKm) : 0,
       remainingKm: Math.round(leftKm * 10) / 10,
-      nav: { instruction: `Drive to ${pickup.title}`, road: pickup.subtitle },
+      nav: moving
+        ? { instruction: `Drive to ${target.title}`, road: target.subtitle }
+        : { instruction: `At ${target.title}`, road: target.subtitle },
+      ...(clock && { freeLoadingEndsAt: clock.freeEndsAt.toISOString() }),
       feeDueOn: nextMonday(new Date()),
       tripKm: Math.round(b.distanceM / 1000),
       tripMin: Math.round(b.durationS / 60),
       truckImage: b.truckType.art ?? '',
+      rated: b.ratings.length > 0,
     };
+  }
+
+  /** DTrips: trips this driver finished, could not get paid for, or that the customer cancelled. */
+  async pastTrips(driverId: string) {
+    const rows = await this.prisma.booking.findMany({
+      where: { driverId, status: { in: [...PAST_FOR_DRIVER] } },
+      include: {
+        stops: true,
+        customer: { include: { customer: true } },
+        events: { where: { kind: 'no_pay_reported' }, select: { id: true }, take: 1 },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+    });
+    return rows.flatMap((b) => {
+      const row = pastOf(b, b.events.length > 0);
+      return row ? [row] : [];
+    });
+  }
+
+  /** DTripDetail: one past trip, with a link to the delivery photo. */
+  async pastTrip(driverId: string, id: string) {
+    const b = await this.prisma.booking.findFirst({
+      where: { number: numberOf(id), driverId, status: { in: [...PAST_FOR_DRIVER] } },
+      include: {
+        stops: true,
+        customer: { include: { customer: true } },
+        events: { where: { kind: 'no_pay_reported' }, select: { id: true }, take: 1 },
+        evidence: { where: { kind: 'delivery', storageKey: { not: null } }, take: 1 },
+      },
+    });
+    const row = b && pastOf(b, b.events.length > 0);
+    if (!b || !row) throw apiError(404, 'NOT_FOUND');
+    const photo = b.evidence[0]?.storageKey;
+    return { ...row, ...(photo && { deliveryPhotoUrl: await this.storage.link(photo) }) };
   }
 
   /**
@@ -237,20 +344,31 @@ export class DispatchViews {
         promo: true,
         driver: { include: { presence: true, user: { select: { phone: true } } } },
         events: { where: { kind: 'driver_cancelled' }, orderBy: { at: 'desc' }, take: 1 },
+        evidence: { orderBy: { takenAt: 'asc' } },
+        ratings: { where: { direction: 'customer_to_driver' } },
       },
     });
     if (!b) throw apiError(404, 'NOT_FOUND');
     const driverGone = b.events[0];
     const status = customerTripStatus(b, Boolean(driverGone));
     if (!status) throw apiError(404, 'NOT_FOUND');
-    const rules = await this.prisma.pricingRules.findUnique({ where: { id: 1 } });
+    const rules = await this.rules();
     const s = sorted(b.stops);
     const pickup = s[0];
     const dropoff = s[s.length - 1];
+    const leg = legOf(status, coordOf(pickup), coordOf(dropoff));
     const p = b.driver?.presence;
     const truckAt =
-      p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : coordOf(pickup);
-    const leftKm = roadKm(truckAt, coordOf(pickup));
+      p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : leg.rest;
+    const moving = status === 'to_pickup' || status === 'in_transit';
+    const leftKm = moving ? roadKm(truckAt, leg.target) : 0;
+    const clock = loadingClock(b, await this.seenArrived(b.id), rules);
+    // Until the trip starts, the waiting fee is still running.
+    const waitingP = b.loadedAt ? b.waitingFeeP : (clock?.waitingP ?? 0);
+    const photo = async (key: string | null) => (key ? await this.storage.link(key) : undefined);
+    const loading = b.evidence.filter((e) => e.kind !== 'delivery');
+    const delivered = b.evidence.find((e) => e.kind === 'delivery');
+    const deliveryUrl = await photo(delivered?.storageKey ?? null);
     const near = await this.places.reverse(truckAt);
     const nearArea = near ? (near.area ?? near.title) : '';
     const stale =
@@ -269,8 +387,7 @@ export class DispatchViews {
         name,
         firstName: firstName(name),
         initials: initials(name),
-        // Ratings come with step 4; 0 means no ratings yet.
-        rating: 0,
+        rating: await this.ratingOf(b.driverId, 'customer_to_driver'),
         tripCount: completed,
         phone: b.driver?.user.phone ?? '',
         // What TON X checked before approving the driver (D-045).
@@ -294,34 +411,54 @@ export class DispatchViews {
         updatedAt: (p?.receivedAt ?? b.acceptedAt ?? b.updatedAt).toISOString(),
       },
       driverStartArea: nearArea,
-      route: [truckAt, coordOf(pickup)],
-      remaining: [truckAt, coordOf(pickup)],
-      etaMin: minutesFor(leftKm),
+      route: moving ? leg.route(truckAt) : [leg.rest],
+      remaining: moving ? [truckAt, leg.target] : [leg.rest],
+      etaMin: moving ? minutesFor(leftKm) : 0,
       remainingKm: Math.round(leftKm * 10) / 10,
       distanceKm: Math.round(b.distanceM / 1000),
       durationMin: Math.round(b.durationS / 60),
       ...(stale &&
-        status === 'to_pickup' && {
+        moving && {
           signalLost: { since: stale.toISOString(), nearArea },
         }),
+      ...(b.arrivedPickupAt && { arrivedAt: b.arrivedPickupAt.toISOString() }),
+      ...(clock && { freeLoadingEndsAt: clock.freeEndsAt.toISOString() }),
       ...(driverGone &&
         status === 'driver_cancelled' && {
           driverCancelReason: reasonWords((driverGone.data as { reason?: string } | null)?.reason),
         }),
-      freeLoadingMin: rules?.freeLoadingMin ?? 30,
-      waitingPerMin: toCedis(rules?.waitingPerMinP ?? 100),
-      lateCancelFee: toCedis(rules?.lateCancelP ?? 4000),
+      freeLoadingMin: rules.freeLoadingMin,
+      waitingPerMin: toCedis(rules.waitingPerMinP),
+      lateCancelFee: toCedis(rules.lateCancelP),
       price: {
-        total: toCedis(b.totalP),
+        total: toCedis(b.totalP + (b.loadedAt ? 0 : waitingP)),
         baseFare: toCedis(b.baseFareP),
         distanceFare: toCedis(b.distanceFareP),
         helpersFare: toCedis(b.helpersFareP),
         helpers: b.helpers,
         discount: toCedis(b.discountP),
         ...(b.promo && { promoCode: b.promo.code }),
-        waitingFee: 0,
+        waitingFee: toCedis(waitingP),
       },
-      loadingPhotos: [],
+      // The two loading photos, once the driver started the trip (CPhotos).
+      loadingPhotos: await Promise.all(
+        loading.map(async (e) => ({
+          label: LOADING_LABEL[e.kind as keyof typeof LOADING_LABEL],
+          ...(e.storageKey && { url: await photo(e.storageKey) }),
+        })),
+      ),
+      ...(b.deliveredAt &&
+        b.receivedBy && {
+          delivery: {
+            receivedBy: b.receivedBy,
+            at: b.deliveredAt.toISOString(),
+            ...(deliveryUrl && { photoUrl: deliveryUrl }),
+          },
+        }),
+      ...(b.receiverName && {
+        receiver: { name: b.receiverName, phone: b.receiverPhone ?? '' },
+      }),
+      ...(b.ratings[0] && { rating: b.ratings[0].stars }),
       // The public tracking page comes later (D-009).
       shareUrl: '',
       createdAt: b.createdAt.toISOString(),
@@ -458,7 +595,11 @@ export class DispatchViews {
         type: v.truckType.name,
         ...(v.truckType.art && { art: v.truckType.art }),
         category: v.truckType.category,
-        status: trip ? ('to_pickup' as const) : ('free' as const),
+        status: !trip
+          ? ('free' as const)
+          : trip.status === 'accepted' || trip.status === 'arrived_pickup'
+            ? ('to_pickup' as const)
+            : ('on_trip' as const),
         driver: {
           id: p.driverId,
           name: p.driver.fullName ?? 'Driver',
@@ -479,14 +620,97 @@ export class DispatchViews {
 function liveTrip(t: FullBooking, at: LatLng) {
   const s = sorted(t.stops);
   const pickup = s[0];
-  const km = roadKm(at, coordOf(pickup));
+  const dropoff = s[s.length - 1];
+  const stage = LIVE_STAGE[t.status] ?? 'to_pickup';
+  const target = stage === 'to_pickup' || stage === 'at_pickup' ? pickup : dropoff;
+  const km = stage === 'to_pickup' || stage === 'on_the_way' ? roadKm(at, coordOf(target)) : 0;
   return {
     id: tripNumber(t.number),
     from: pickup.area ?? pickup.title,
-    to: s[s.length - 1].area ?? s[s.length - 1].title,
-    minutesLeft: minutesFor(km),
+    to: dropoff.area ?? dropoff.title,
+    minutesLeft: km ? minutesFor(km) : 0,
     kmLeft: Math.round(km * 10) / 10,
-    stage: 'to_pickup' as const,
+    stage,
+  };
+}
+
+const LIVE_STAGE: Partial<
+  Record<BookingStatus, 'to_pickup' | 'at_pickup' | 'on_the_way' | 'at_dropoff'>
+> = {
+  accepted: 'to_pickup',
+  arrived_pickup: 'at_pickup',
+  in_transit: 'on_the_way',
+  arrived_dropoff: 'at_dropoff',
+  delivered: 'at_dropoff',
+};
+
+/** The leg of the trip a screen shows: where it goes, and where the truck rests between legs. */
+function legOf(
+  /** to_pickup, at_pickup, in_transit; anything later rests at the drop-off. */
+  stage: string,
+  pickup: LatLng,
+  dropoff: LatLng,
+) {
+  if (stage === 'to_pickup')
+    return { target: pickup, rest: pickup, route: (here: LatLng) => [here, pickup] };
+  if (stage === 'at_pickup') return { target: pickup, rest: pickup, route: () => [pickup] };
+  if (stage === 'in_transit')
+    return { target: dropoff, rest: pickup, route: () => [pickup, dropoff] };
+  return { target: dropoff, rest: dropoff, route: () => [dropoff] };
+}
+
+/** The driver app's stage of the trip (D-006 → DriverTripStatus). */
+function driverTripStatus(status: BookingStatus) {
+  switch (status) {
+    case 'arrived_pickup':
+      return 'at_pickup' as const;
+    case 'in_transit':
+      return 'in_transit' as const;
+    case 'arrived_dropoff':
+      return 'at_dropoff' as const;
+    case 'delivered':
+      return 'collect' as const;
+    case 'completed':
+      return 'done' as const;
+    default:
+      return 'to_pickup' as const;
+  }
+}
+
+/** Trips that show on the driver's Trips tab. */
+const PAST_FOR_DRIVER = ['completed', 'delivered', 'cancelled_by_customer'] as const;
+
+/** A past-trip row; null for a delivered trip still waiting for its cash. */
+function pastOf(
+  b: FullBooking & { customer: { customer: { fullName: string | null } | null } },
+  noPay: boolean,
+) {
+  const s = sorted(b.stops);
+  const m = moneyOf(b);
+  const status =
+    b.status === 'completed'
+      ? ('completed' as const)
+      : b.status === 'delivered'
+        ? noPay
+          ? ('unpaid' as const)
+          : null
+        : ('cancelled' as const);
+  if (!status) return null;
+  const at = b.completedAt ?? b.deliveredAt ?? b.cancelledAt ?? b.updatedAt;
+  // No fee on a fare the driver did not receive, nor on a cancelled one.
+  const paid = status === 'completed';
+  return {
+    id: tripNumber(b.number),
+    at: at.toISOString(),
+    status,
+    pickup: { title: s[0].title, subtitle: s[0].subtitle },
+    dropoff: { title: s[s.length - 1].title, subtitle: s[s.length - 1].subtitle },
+    customerName: b.customer.customer?.fullName ?? 'Customer',
+    km: Math.round(b.distanceM / 1000),
+    min: Math.round(b.durationS / 60),
+    cash: status === 'cancelled' ? 0 : m.cash,
+    fee: paid ? m.fee : 0,
+    keep: paid ? m.keep : 0,
   };
 }
 
@@ -506,7 +730,8 @@ function customerTripStatus(b: Booking, driverCancelled: boolean) {
     case 'completed':
       return 'paid' as const;
     case 'cancelled_by_customer':
-      return b.acceptedAt ? ('cancelled' as const) : null;
+      // Shown as a receipt on the Trips tab, with or without a driver.
+      return 'cancelled' as const;
     case 'requested':
     case 'offered':
     case 'no_driver_found':

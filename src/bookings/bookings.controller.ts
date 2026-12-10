@@ -23,6 +23,7 @@ import { ZodPipe } from '../common/zod.pipe.js';
 import { DispatchService } from '../dispatch/dispatch.service.js';
 import { assignBody, candidateView, type AssignBody } from '../dispatch/dispatch.schemas.js';
 import { DispatchViews } from '../dispatch/views.service.js';
+import { TripStepsService } from '../trips/trip-steps.service.js';
 import {
   adminBookingsQuery,
   cancelBody,
@@ -211,6 +212,7 @@ export class AdminBookingsController {
     private readonly staffBookings: StaffBookingsService,
     private readonly dispatch: DispatchService,
     private readonly views: DispatchViews,
+    private readonly steps: TripStepsService,
   ) {}
 
   @Get()
@@ -338,6 +340,24 @@ export class AdminBookingsController {
     @Client() client: ClientInfo,
   ): Promise<z.infer<typeof adminBooking>> {
     await this.dispatch.assign(auth.staff, id, body.driverId, client);
+    return this.bookings.adminOne(id);
+  }
+
+  @Post(':id/unlock-pin')
+  @HttpCode(200)
+  @RequirePermission('bookings.assign')
+  @ApiOperation({
+    summary: 'Unlock the loading PIN after three wrong tries (call the customer first)',
+  })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({ status: 409, description: '`NOT_LOCKED`' })
+  @Returns(adminBooking)
+  async unlockPin(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof adminBooking>> {
+    await this.steps.unlockPin(auth.staff, id, client);
     return this.bookings.adminOne(id);
   }
 }

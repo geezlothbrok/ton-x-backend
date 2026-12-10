@@ -828,6 +828,20 @@ enum BookingEventKind {
   driver_changed
   /// The driver cancelled; the load is offered again at the same price (D-006).
   driver_cancelled
+  /// The trip (step 4, D-053).
+  arrived_pickup
+  loading_done
+  pin_wrong
+  pin_locked
+  pin_unlocked
+  loaded
+  arrived_dropoff
+  delivered
+  customer_paid
+  completed
+  no_pay_reported
+  load_issue_reported
+  receiver_shared
 }
 
 /// One load offered to one driver for 20 seconds (D-049).
@@ -843,55 +857,82 @@ enum OfferStatus {
 /// One booking ("TX-20501"). Prices are copied from the quote, so later price changes
 /// never touch it. Shown to people as "TX-" + number.
 model Booking {
-  id              String        @id @default(uuid(7)) @db.Uuid
-  number          Int           @unique @default(autoincrement())
-  customerId      String        @map("customer_id") @db.Uuid
-  truckTypeId     String        @map("truck_type_id") @db.Uuid
-  status          BookingStatus @default(requested)
+  id               String        @id @default(uuid(7)) @db.Uuid
+  number           Int           @unique @default(autoincrement())
+  customerId       String        @map("customer_id") @db.Uuid
+  truckTypeId      String        @map("truck_type_id") @db.Uuid
+  status           BookingStatus @default(requested)
   /// When the truck should be at the pickup; empty = now.
-  pickupAt        DateTime?     @map("pickup_at") @db.Timestamptz(3)
+  pickupAt         DateTime?     @map("pickup_at") @db.Timestamptz(3)
   /// The current search for a driver started here ("Try again" starts a new one).
-  searchStartedAt DateTime      @default(now()) @map("search_started_at") @db.Timestamptz(3)
-  goodsKind       GoodsKind     @map("goods_kind")
-  weight          WeightBand
-  helpers         Int
-  note            String        @default("")
-  distanceM       Int           @map("distance_m")
-  durationS       Int           @map("duration_s")
+  searchStartedAt  DateTime      @default(now()) @map("search_started_at") @db.Timestamptz(3)
+  goodsKind        GoodsKind     @map("goods_kind")
+  weight           WeightBand
+  helpers          Int
+  note             String        @default("")
+  distanceM        Int           @map("distance_m")
+  durationS        Int           @map("duration_s")
   /// The route was the development estimate, not a maps provider.
-  estimate        Boolean
+  estimate         Boolean
   /// Pesewas, copied from the quote.
-  baseFareP       Int           @map("base_fare_p")
-  distanceFareP   Int           @map("distance_fare_p")
-  helpersFareP    Int           @map("helpers_fare_p")
+  baseFareP        Int           @map("base_fare_p")
+  distanceFareP    Int           @map("distance_fare_p")
+  helpersFareP     Int           @map("helpers_fare_p")
   /// The fare before any promo, in whole cedis.
-  subtotalP       Int           @map("subtotal_p")
-  discountP       Int           @default(0) @map("discount_p")
+  subtotalP        Int           @map("subtotal_p")
+  discountP        Int           @default(0) @map("discount_p")
   /// What the customer pays.
-  totalP          Int           @map("total_p")
+  totalP           Int           @map("total_p")
   /// Our fee when booked (basis points).
-  feeBasisPoints  Int           @map("fee_basis_points")
-  promoId         String?       @map("promo_id") @db.Uuid
+  feeBasisPoints   Int           @map("fee_basis_points")
+  promoId          String?       @map("promo_id") @db.Uuid
   /// The app's key: sending the same booking twice gives the same booking.
-  idempotencyKey  String        @map("idempotency_key")
+  idempotencyKey   String        @map("idempotency_key")
   /// SHA-256 of the request, so a key cannot be reused for a different booking.
-  requestHash     String        @map("request_hash")
+  requestHash      String        @map("request_hash")
   /// The current search ends here ("No driver found"); empty while a later load waits
   /// to be taken ahead of the day.
-  searchEndsAt    DateTime?     @map("search_ends_at") @db.Timestamptz(3)
+  searchEndsAt     DateTime?     @map("search_ends_at") @db.Timestamptz(3)
   /// The driver and truck once a driver took the load (D-006 ACCEPTED and after).
-  driverId        String?       @map("driver_id") @db.Uuid
-  vehicleId       String?       @map("vehicle_id") @db.Uuid
-  acceptedAt      DateTime?     @map("accepted_at") @db.Timestamptz(3)
+  driverId         String?       @map("driver_id") @db.Uuid
+  vehicleId        String?       @map("vehicle_id") @db.Uuid
+  acceptedAt       DateTime?     @map("accepted_at") @db.Timestamptz(3)
   /// Staff who gave the load to the driver (ADispatch); empty when the driver accepted.
-  assignedById    String?       @map("assigned_by_id") @db.Uuid
+  assignedById     String?       @map("assigned_by_id") @db.Uuid
   /// Pickup PIN the customer reads out to the driver (encrypted; checked in step 4).
-  pinEnc          Bytes?        @map("pin_enc")
-  cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz(3)
-  cancelReason    String?       @map("cancel_reason")
-  cancelText      String?       @map("cancel_text")
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  pinEnc           Bytes?        @map("pin_enc")
+  /// The trip, step by step (step 4, D-053). Times are when it happened on the driver's
+  /// phone (a step saved without internet keeps its real time).
+  arrivedPickupAt  DateTime?     @map("arrived_pickup_at") @db.Timestamptz(3)
+  /// The customer said loading is done (CArrived); waiting stops counting here.
+  loadingDoneAt    DateTime?     @map("loading_done_at") @db.Timestamptz(3)
+  /// PIN checked and goods loaded: the trip to the drop-off starts (IN_TRANSIT).
+  loadedAt         DateTime?     @map("loaded_at") @db.Timestamptz(3)
+  arrivedDropoffAt DateTime?     @map("arrived_dropoff_at") @db.Timestamptz(3)
+  deliveredAt      DateTime?     @map("delivered_at") @db.Timestamptz(3)
+  /// Who took the goods, and their signature as an SVG path (DProof).
+  receivedBy       String?       @map("received_by")
+  signature        String?
+  /// The customer said they paid the cash (CDelivered).
+  customerPaidAt   DateTime?     @map("customer_paid_at") @db.Timestamptz(3)
+  /// The driver confirmed the cash (COMPLETED).
+  completedAt      DateTime?     @map("completed_at") @db.Timestamptz(3)
+  /// The driver left the rating screen (rated or "Not now"); until then the trip stays on
+  /// their phone as "done".
+  driverClosedAt   DateTime?     @map("driver_closed_at") @db.Timestamptz(3)
+  /// Wrong PINs at the pickup; locked after 3 until support unlocks it.
+  pinTries         Int           @default(0) @map("pin_tries")
+  pinLockedAt      DateTime?     @map("pin_locked_at") @db.Timestamptz(3)
+  /// Loading time past the free minutes, paid in cash to the driver (pesewas).
+  waitingFeeP      Int           @default(0) @map("waiting_fee_p")
+  /// Someone else receives the goods (CShare).
+  receiverName     String?       @map("receiver_name")
+  receiverPhone    String?       @map("receiver_phone")
+  cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason     String?       @map("cancel_reason")
+  cancelText       String?       @map("cancel_text")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   customer   User                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
   truckType  TruckType             @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
@@ -904,6 +945,9 @@ model Booking {
   promoUse   PromoRedemption?
   offers     BookingOffer[]
   points     DriverLocationPoint[]
+  evidence   TripEvidence[]
+  ratings    Rating[]
+  messages   TripMessage[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])
@@ -1012,16 +1056,25 @@ model BookingStop {
 
 /// Every status change (D-006 "TripEvent"); never changed afterwards.
 model BookingEvent {
-  id        String           @id @default(uuid(7)) @db.Uuid
-  bookingId String           @map("booking_id") @db.Uuid
-  kind      BookingEventKind
-  at        DateTime         @default(now()) @db.Timestamptz(3)
-  actorType ActorType        @map("actor_type")
-  actorId   String?          @map("actor_id") @db.Uuid
-  data      Json?
+  id         String           @id @default(uuid(7)) @db.Uuid
+  bookingId  String           @map("booking_id") @db.Uuid
+  kind       BookingEventKind
+  at         DateTime         @default(now()) @db.Timestamptz(3)
+  actorType  ActorType        @map("actor_type")
+  actorId    String?          @map("actor_id") @db.Uuid
+  data       Json?
+  /// The phone's id for a trip step: the same step sent twice is applied once (D-053).
+  opId       String?          @map("op_id")
+  /// When the server got it (`at` is when it happened on the phone).
+  receivedAt DateTime         @default(now()) @map("received_at") @db.Timestamptz(3)
+  /// Sent later from the phone's outbox (no internet at the time).
+  queued     Boolean          @default(false)
+  /// Accepted but for support to look at: arrived far away, PIN wrong while offline…
+  flag       String?
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
+  @@unique([bookingId, opId])
   @@index([bookingId, at])
   @@map("booking_events")
 }
@@ -1081,4 +1134,83 @@ model PromoRedemption {
 
   @@unique([promoId, customerId])
   @@map("promo_redemptions")
+}
+
+enum EvidenceKind {
+  loading_on_truck
+  loading_tied_down
+  delivery
+}
+
+/// A photo the driver took during a trip (DLoading, DProof). The step announces it with
+/// its fingerprint; the photo itself is uploaded afterwards (maybe much later, offline),
+/// and is kept only if its bytes match. Private: shown through short-lived links.
+model TripEvidence {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  /// The phone's id for the photo ("ev-…"); unique within the trip.
+  phoneId    String       @map("phone_id")
+  bookingId  String       @map("booking_id") @db.Uuid
+  driverId   String       @map("driver_id") @db.Uuid
+  kind       EvidenceKind
+  sha256     String
+  takenAt    DateTime     @map("taken_at") @db.Timestamptz(3)
+  bytes      Int
+  /// Object-storage key, once the photo has arrived.
+  storageKey String?      @map("storage_key")
+  uploadedAt DateTime?    @map("uploaded_at") @db.Timestamptz(3)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, phoneId])
+  @@map("trip_evidence")
+}
+
+enum RatingDirection {
+  customer_to_driver
+  driver_to_customer
+}
+
+/// What happens to a written review: none written, shown, or held for a check (a phone
+/// number or email in it, Spec §19).
+enum ReviewState {
+  none
+  published
+  held
+}
+
+/// Stars after a finished trip, one per trip per side (Spec §19). Who rates whom comes from
+/// the session and the trip, never from the request.
+model Rating {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  bookingId  String          @map("booking_id") @db.Uuid
+  direction  RatingDirection
+  reviewerId String          @map("reviewer_id") @db.Uuid
+  revieweeId String          @map("reviewee_id") @db.Uuid
+  stars      Int
+  tags       String[]
+  comment    String          @default("")
+  review     ReviewState     @default(none)
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, direction])
+  @@index([revieweeId, direction])
+  @@map("ratings")
+}
+
+/// The trip's chat between the customer and the driver (CChat, DChat).
+model TripMessage {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  bookingId String    @map("booking_id") @db.Uuid
+  senderId  String    @map("sender_id") @db.Uuid
+  fromRole  ActorType @map("from_role")
+  text      String
+  at        DateTime  @default(now()) @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, at])
+  @@map("trip_messages")
 }

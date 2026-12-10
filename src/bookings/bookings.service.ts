@@ -18,7 +18,7 @@ import { toCedis, toPesewas } from '../pricing/money.js';
 import { PromosService } from '../promos/promos.service.js';
 import { QuotesService, type SavedQuote } from '../quotes/quotes.service.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
-import { DispatchService } from '../dispatch/dispatch.service.js';
+import { DispatchService, WITH_DRIVER } from '../dispatch/dispatch.service.js';
 import { LATER_CURRENT_MINUTES, SEARCH_SECONDS, searchProgress } from '../dispatch/rules.js';
 import { numberOf, tripNumber } from './trip-number.js';
 import type {
@@ -466,10 +466,10 @@ export class BookingsService {
               customerId: userId,
               OR: [
                 { status: { in: ['requested', 'offered'] }, pickupAt: { not: null } },
-                { status: 'accepted' },
+                { status: { in: [...WITH_DRIVER] } },
               ],
             }
-          : { customerId: userId, status: { in: CANCELLED } },
+          : { customerId: userId, status: { in: [...CANCELLED, 'completed'] } },
       orderBy: scope === 'active' ? { pickupAt: 'asc' } : { createdAt: 'desc' },
       include: {
         stops: { orderBy: { seq: 'asc' } },
@@ -481,13 +481,17 @@ export class BookingsService {
     const now = Date.now();
     return rows.map((b) => {
       const { pickup, dropoff } = this.ends(b.stops);
-      const onTheWay = b.status === 'accepted' && isCurrent(b, now);
+      const stage = LIST_STAGE[b.status];
+      const onTheWay = stage !== undefined && (b.status !== 'accepted' || isCurrent(b, now));
       const firstName = b.driver?.fullName?.trim().split(/\s+/)[0];
+      const done = b.status === 'completed';
       return {
         id: tripNumber(b.number),
         listStatus:
           scope === 'past'
-            ? ('cancelled' as const)
+            ? done
+              ? ('delivered' as const)
+              : ('cancelled' as const)
             : onTheWay
               ? ('active' as const)
               : ('scheduled' as const),
@@ -495,10 +499,10 @@ export class BookingsService {
         dropoff: placeOut(dropoff),
         truckName: b.truckType.name,
         truckImage: b.truckType.art ?? '',
-        // Cancelling before a driver set off is free.
-        total: scope === 'active' ? toCedis(b.totalP) : 0,
+        // Cancelling before the driver arrived is free.
+        total: scope === 'active' || done ? toCedis(b.totalP) : 0,
         date: (scope === 'active' ? (b.pickupAt ?? b.createdAt) : b.createdAt).toISOString(),
-        ...(onTheWay && { tripStatus: 'to_pickup' as const }),
+        ...(onTheWay && stage && { tripStatus: stage }),
         ...(firstName && { driverFirstName: firstName }),
       };
     });
@@ -511,7 +515,7 @@ export class BookingsService {
     const where: Prisma.BookingWhereInput = {
       createdAt: { gte: periodStart(q.period) },
       AND: [adminStatusWhere(q.status), searchWhere(q.q)],
-      ...(q.money === 'waiting' && { id: { in: [] } }), // money changes come with step 4
+      ...(q.money === 'waiting' && { id: { in: [] } }), // staff money changes are not built yet
     };
     const [rows, total] = await Promise.all([
       this.prisma.booking.findMany({
@@ -612,12 +616,15 @@ export class BookingsService {
         cashToCollect: toCedis(b.totalP),
         feePct: b.feeBasisPoints / 100,
         feeDriverOwes: toCedis(feeP - b.discountP),
-        driverKeeps: toCedis(b.subtotalP - feeP),
+        driverKeeps: toCedis(b.subtotalP - feeP + b.waitingFeeP),
+        waitingFee: toCedis(b.waitingFeeP),
         adjustments: [],
       },
       events: b.events.map((e) => ({
         at: e.at.toISOString(),
         text: eventWords(e, b.pickupAt, names),
+        ...(e.flag && { flag: e.flag }),
+        ...(e.queued && { queued: true }),
       })),
       route: b.stops.map((s) => ({ lat: s.lat, lng: s.lng })),
       ...(b.driver &&
@@ -641,6 +648,7 @@ export class BookingsService {
       ...(b.pickupAt && { pickupAt: b.pickupAt.toISOString() }),
       ...(b.note && { note: b.note }),
       ...(bookedBy && { bookedBy }),
+      ...(b.pinLockedAt && b.status === 'arrived_pickup' && { pinLocked: true }),
     };
   }
 
@@ -742,6 +750,17 @@ const adminPlace = (s: BookingStop) => ({
   at: { lat: s.lat, lng: s.lng },
 });
 
+/** The customer's trip stage on the Trips tab, while a driver has the load. */
+const LIST_STAGE: Partial<
+  Record<BookingStatus, 'to_pickup' | 'at_pickup' | 'in_transit' | 'at_dropoff' | 'delivered'>
+> = {
+  accepted: 'to_pickup',
+  arrived_pickup: 'at_pickup',
+  in_transit: 'in_transit',
+  arrived_dropoff: 'at_dropoff',
+  delivered: 'delivered',
+};
+
 /** The dashboard's status words (ABookings). */
 function adminStatus(b: Booking) {
   switch (b.status) {
@@ -830,6 +849,20 @@ interface Names {
   driver: Map<string, string>;
 }
 
+const NO_PAY_WORDS: Record<string, string> = {
+  no_cash: 'no cash',
+  price_dispute: 'says the price is wrong',
+  part_paid: 'paid only part',
+  customer_gone: 'left or not answering',
+};
+const LOAD_ISSUE_WORDS: Record<string, string> = {
+  too_heavy: 'too heavy',
+  too_big: 'too big',
+  not_allowed: 'goods not allowed',
+  customer_absent: 'customer not there',
+  more_helpers: 'needs more helpers',
+};
+
 function eventWords(
   e: { kind: string; data: Prisma.JsonValue; actorType: string; actorId: string | null },
   pickupAt: Date | null,
@@ -891,6 +924,33 @@ function eventWords(
       return `Driver changed to ${driver(d.driverId)} by ${staff}`;
     case 'driver_cancelled':
       return `${driver(d.driverId)} cancelled; looking for another driver`;
+    // The trip (D-053)
+    case 'arrived_pickup':
+      return 'The driver arrived at the pickup';
+    case 'loading_done':
+      return 'The customer said loading is done';
+    case 'pin_wrong':
+      return 'The driver typed a wrong loading PIN';
+    case 'pin_locked':
+      return 'Loading PIN locked after three wrong tries';
+    case 'pin_unlocked':
+      return `Loading PIN unlocked by ${staff}`;
+    case 'loaded':
+      return 'Loaded; on the way to the drop-off';
+    case 'arrived_dropoff':
+      return 'The driver arrived at the drop-off';
+    case 'delivered':
+      return d.receivedBy ? `Delivered; received by ${String(d.receivedBy)}` : 'Delivered';
+    case 'customer_paid':
+      return 'The customer said they paid';
+    case 'completed':
+      return 'The driver confirmed the cash; trip completed';
+    case 'no_pay_reported':
+      return `The driver reported no payment (${NO_PAY_WORDS[String(d.reason)] ?? 'other'})`;
+    case 'load_issue_reported':
+      return `The driver reported a load problem (${LOAD_ISSUE_WORDS[String(d.reason)] ?? 'other'})`;
+    case 'receiver_shared':
+      return 'The customer named someone else to receive the goods';
     default:
       return kind;
   }
