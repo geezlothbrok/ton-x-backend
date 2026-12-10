@@ -1,6 +1,7 @@
+import { z } from 'zod';
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
-import { ApiBody, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { apiSchema } from '../common/api-schema.js';
+import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { apiSchema, okResult, Returns } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { AppAuth, CurrentApp } from './app-auth.guard.js';
@@ -53,8 +54,11 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Customer app: text a sign-in code' })
   @ApiBody({ schema: apiSchema(requestCodeBody) })
-  @ApiOkResponse({ schema: apiSchema(requestCodeResult) })
-  customerCode(@Body(new ZodPipe(requestCodeBody)) b: RequestCodeBody, @Client() c: ClientInfo) {
+  @Returns(requestCodeResult)
+  customerCode(
+    @Body(new ZodPipe(requestCodeBody)) b: RequestCodeBody,
+    @Client() c: ClientInfo,
+  ): Promise<z.infer<typeof requestCodeResult>> {
     return this.phone.requestCode('customer', b.phone, b.socialTicket, c);
   }
 
@@ -62,11 +66,11 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Customer app: check the code and sign in' })
   @ApiBody({ schema: apiSchema(verifyCodeBody) })
-  @ApiOkResponse({ schema: apiSchema(customerVerifyResult) })
+  @Returns(customerVerifyResult)
   async customerVerify(
     @Body(new ZodPipe(verifyCodeBody)) b: VerifyCodeBody,
     @Client() c: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof customerVerifyResult>> {
     const { app: _app, ...result } = await this.phone.verifyCode(
       'customer',
       b.phone,
@@ -81,8 +85,11 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Driver app: text a sign-in code' })
   @ApiBody({ schema: apiSchema(requestCodeBody) })
-  @ApiOkResponse({ schema: apiSchema(requestCodeResult) })
-  driverCode(@Body(new ZodPipe(requestCodeBody)) b: RequestCodeBody, @Client() c: ClientInfo) {
+  @Returns(requestCodeResult)
+  driverCode(
+    @Body(new ZodPipe(requestCodeBody)) b: RequestCodeBody,
+    @Client() c: ClientInfo,
+  ): Promise<z.infer<typeof requestCodeResult>> {
     return this.phone.requestCode('driver', b.phone, b.socialTicket, c);
   }
 
@@ -90,11 +97,11 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Driver app: check the code and sign in' })
   @ApiBody({ schema: apiSchema(verifyCodeBody) })
-  @ApiOkResponse({ schema: apiSchema(driverVerifyResult) })
+  @Returns(driverVerifyResult)
   async driverVerify(
     @Body(new ZodPipe(verifyCodeBody)) b: VerifyCodeBody,
     @Client() c: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof driverVerifyResult>> {
     const { app: _app, ...result } = await this.phone.verifyCode(
       'driver',
       b.phone,
@@ -113,9 +120,12 @@ export class AuthController {
       'Each refresh token works once. Send one refresh at a time: a used token sent again ends every session of that person (`401 SESSION_ENDED`).',
   })
   @ApiBody({ schema: apiSchema(refreshBody) })
-  @ApiOkResponse({ schema: apiSchema(sessionTokens) })
+  @Returns(sessionTokens)
   @ApiResponse({ status: 401, description: '`SESSION_ENDED`: sign in again' })
-  refresh(@Body(new ZodPipe(refreshBody)) b: { refreshToken: string }, @Client() c: ClientInfo) {
+  refresh(
+    @Body(new ZodPipe(refreshBody)) b: { refreshToken: string },
+    @Client() c: ClientInfo,
+  ): Promise<z.infer<typeof sessionTokens>> {
     return this.tokens.refresh(b.refreshToken, c);
   }
 
@@ -123,7 +133,11 @@ export class AuthController {
   @HttpCode(200)
   @AppAuth('customer', 'driver')
   @ApiOperation({ summary: 'Sign out this device' })
-  async logout(@CurrentApp() auth: AppAuthContext, @Client() c: ClientInfo) {
+  @Returns(okResult)
+  async logout(
+    @CurrentApp() auth: AppAuthContext,
+    @Client() c: ClientInfo,
+  ): Promise<z.infer<typeof okResult>> {
     await this.tokens.signOut(auth, c);
     return { ok: true as const };
   }

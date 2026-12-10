@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { ApiBody, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { CookieOptions, Response } from 'express';
 import { z } from 'zod';
-import { apiSchema } from '../common/api-schema.js';
+import { PERMISSIONS } from '../access/permissions.js';
+import { apiSchema, okResult, Returns } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import type { Env } from '../config/env.js';
@@ -29,7 +30,7 @@ const adminUser = z.object({
   fullName: z.string(),
   email: z.string(),
   role: z.enum(['owner', 'dispatcher', 'support', 'finance']),
-  permissions: z.array(z.string()),
+  permissions: z.array(z.enum(PERMISSIONS)),
   totp: z.boolean(),
 });
 
@@ -54,7 +55,7 @@ export class AdminAuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Step 1: email and password; returns a 5-minute ticket for step 2' })
   @ApiBody({ schema: apiSchema(loginBody) })
-  @ApiOkResponse({ schema: apiSchema(z.object({ ticket: z.string() })) })
+  @Returns(z.object({ ticket: z.string() }))
   @ApiResponse({ status: 401, description: '`WRONG_LOGIN` (same answer for unknown emails)' })
   @ApiResponse({ status: 429, description: '`LOCKED` (15 minutes), `RATE_LIMITED`' })
   login(@Body(new ZodPipe(loginBody)) b: z.infer<typeof loginBody>, @Client() c: ClientInfo) {
@@ -65,13 +66,13 @@ export class AdminAuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Step 2: authenticator-app code; sets the session cookie' })
   @ApiBody({ schema: apiSchema(codeBody) })
-  @ApiOkResponse({ schema: apiSchema(adminUser) })
+  @Returns(adminUser)
   @ApiResponse({ status: 401, description: '`WRONG_CODE`, `TICKET_EXPIRED` (start again)' })
   async totp(
     @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>,
     @Client() c: ClientInfo,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<z.infer<typeof adminUser>> {
     const { user, cookieToken, expiresAt } = await this.auth.verifyCode(b.ticket, b.code, c);
     res.cookie(STAFF_COOKIE, cookieToken, { ...this.cookie, expires: expiresAt });
     return user;
@@ -80,8 +81,8 @@ export class AdminAuthController {
   @Get('me')
   @StaffAuth()
   @ApiOperation({ summary: 'The signed-in staff member and their permissions' })
-  @ApiOkResponse({ schema: apiSchema(adminUser) })
-  me(@CurrentStaff() auth: StaffWithSession) {
+  @Returns(adminUser)
+  me(@CurrentStaff() auth: StaffWithSession): z.infer<typeof adminUser> {
     return this.auth.me(auth.staff);
   }
 
@@ -89,12 +90,12 @@ export class AdminAuthController {
   @StaffAuth()
   @ApiOperation({ summary: 'Change your own name' })
   @ApiBody({ schema: apiSchema(renameBody) })
-  @ApiOkResponse({ schema: apiSchema(adminUser) })
+  @Returns(adminUser)
   rename(
     @CurrentStaff() auth: StaffWithSession,
     @Body(new ZodPipe(renameBody)) b: z.infer<typeof renameBody>,
     @Client() c: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof adminUser>> {
     return this.auth.rename(auth.staff, b.fullName, c);
   }
 
@@ -102,11 +103,12 @@ export class AdminAuthController {
   @HttpCode(200)
   @StaffAuth()
   @ApiOperation({ summary: 'Sign out and clear the cookie' })
+  @Returns(okResult)
   async logout(
     @CurrentStaff() auth: StaffWithSession,
     @Client() c: ClientInfo,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<z.infer<typeof okResult>> {
     await this.auth.logout(auth, c);
     res.clearCookie(STAFF_COOKIE, this.cookie);
     return { ok: true as const };
@@ -116,7 +118,7 @@ export class AdminAuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Invite page: who the emailed link is for' })
   @ApiBody({ schema: apiSchema(tokenBody) })
-  @ApiOkResponse({ schema: apiSchema(z.object({ fullName: z.string(), email: z.string() })) })
+  @Returns(z.object({ fullName: z.string(), email: z.string() }))
   @ApiResponse({ status: 410, description: '`INVITE_EXPIRED` (used, cancelled or over 7 days)' })
   checkInvite(@Body(new ZodPipe(tokenBody)) b: z.infer<typeof tokenBody>, @Client() c: ClientInfo) {
     return this.onboarding.checkInvite(b.token, c);
@@ -143,13 +145,13 @@ export class AdminAuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Invite step 2: one code from the authenticator app; signs in' })
   @ApiBody({ schema: apiSchema(codeBody) })
-  @ApiOkResponse({ schema: apiSchema(adminUser) })
+  @Returns(adminUser)
   @ApiResponse({ status: 401, description: '`WRONG_CODE`, `TICKET_EXPIRED`' })
   async confirmInvite(
     @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>,
     @Client() c: ClientInfo,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<z.infer<typeof adminUser>> {
     const { user, cookieToken, expiresAt } = await this.onboarding.confirmInvite(
       b.ticket,
       b.code,
@@ -163,8 +165,11 @@ export class AdminAuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Email a 1-hour reset link (same answer for every email)' })
   @ApiBody({ schema: apiSchema(forgotBody) })
-  @ApiOkResponse({ schema: apiSchema(ok) })
-  forgot(@Body(new ZodPipe(forgotBody)) b: z.infer<typeof forgotBody>, @Client() c: ClientInfo) {
+  @Returns(ok)
+  forgot(
+    @Body(new ZodPipe(forgotBody)) b: z.infer<typeof forgotBody>,
+    @Client() c: ClientInfo,
+  ): Promise<z.infer<typeof ok>> {
     return this.onboarding.forgot(b.email, c);
   }
 
@@ -172,10 +177,13 @@ export class AdminAuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Set a new password from the emailed link; ends every session' })
   @ApiBody({ schema: apiSchema(passwordBody) })
-  @ApiOkResponse({ schema: apiSchema(ok) })
+  @Returns(ok)
   @ApiResponse({ status: 410, description: '`RESET_EXPIRED`' })
   @ApiResponse({ status: 422, description: '`PASSWORD_TOO_SHORT {least}`, `PASSWORD_HAS_EMAIL`' })
-  reset(@Body(new ZodPipe(passwordBody)) b: z.infer<typeof passwordBody>, @Client() c: ClientInfo) {
+  reset(
+    @Body(new ZodPipe(passwordBody)) b: z.infer<typeof passwordBody>,
+    @Client() c: ClientInfo,
+  ): Promise<z.infer<typeof ok>> {
     return this.onboarding.reset(b.token, b.password, c);
   }
 }

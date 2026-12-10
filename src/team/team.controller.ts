@@ -8,6 +8,8 @@ import { apiSchema } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { TeamService } from './team.service.js';
+import { Returns } from '../common/api-schema.js';
+import { staffList, staffMember } from './team.views.js';
 
 const role = z.enum(['owner', 'dispatcher', 'support', 'finance']);
 const inviteBody = z.object({ fullName: z.string().max(80), email: z.string().max(254), role });
@@ -23,14 +25,16 @@ export class TeamController {
   @Get()
   @RequirePermission('team.view')
   @ApiOperation({ summary: 'Staff: active first, then invited, then turned off' })
-  list() {
+  @Returns(staffList)
+  list(): Promise<z.infer<typeof staffList>> {
     return this.team.list();
   }
 
   @Get(':id')
   @RequirePermission('team.view')
   @ApiOperation({ summary: 'One staff member' })
-  member(@Param('id', idParam) id: string) {
+  @Returns(staffMember)
+  member(@Param('id', idParam) id: string): Promise<z.infer<typeof staffMember>> {
     return this.team.member(id);
   }
 
@@ -41,11 +45,12 @@ export class TeamController {
   @ApiResponse({ status: 403, description: '`BEYOND_OWN`: the role has access you do not' })
   @ApiResponse({ status: 409, description: '`EMAIL_TAKEN`' })
   @ApiResponse({ status: 422, description: '`MISSING`' })
+  @Returns(staffMember, 201)
   invite(
     @CurrentStaff() auth: StaffWithSession,
     @Body(new ZodPipe(inviteBody)) body: z.infer<typeof inviteBody>,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof staffMember>> {
     return this.team.invite(auth.staff, body, client);
   }
 
@@ -55,12 +60,13 @@ export class TeamController {
   @ApiBody({ schema: apiSchema(accessBody) })
   @ApiResponse({ status: 403, description: '`BEYOND_OWN`' })
   @ApiResponse({ status: 409, description: '`OWN_ACCESS`, `LAST_FULL_ACCESS`' })
+  @Returns(staffMember)
   setAccess(
     @CurrentStaff() auth: StaffWithSession,
     @Param('id', idParam) id: string,
     @Body(new ZodPipe(accessBody)) body: z.infer<typeof accessBody>,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof staffMember>> {
     return this.team.setAccess(auth.staff, id, body, client);
   }
 
@@ -69,11 +75,12 @@ export class TeamController {
   @RequirePermission('team.manage')
   @ApiOperation({ summary: 'Turn an account off (signs them out), or cancel an invite' })
   @ApiResponse({ status: 409, description: '`OWN_ACCESS`, `LAST_FULL_ACCESS`' })
+  @Returns(staffMember)
   turnOff(
     @CurrentStaff() auth: StaffWithSession,
     @Param('id', idParam) id: string,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof staffMember>> {
     return this.team.setOff(auth.staff, id, true, client);
   }
 
@@ -82,11 +89,12 @@ export class TeamController {
   @RequirePermission('team.manage')
   @ApiOperation({ summary: 'Turn an account back on' })
   @ApiResponse({ status: 409, description: '`OWN_ACCESS`, `INVITE_PENDING`' })
+  @Returns(staffMember)
   turnOn(
     @CurrentStaff() auth: StaffWithSession,
     @Param('id', idParam) id: string,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof staffMember>> {
     return this.team.setOff(auth.staff, id, false, client);
   }
 }

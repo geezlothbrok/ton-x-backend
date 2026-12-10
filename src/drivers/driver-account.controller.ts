@@ -1,10 +1,10 @@
 import { Body, Controller, Delete, Get, Patch } from '@nestjs/common';
-import { ApiBody, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AccountDeletionService } from '../accounts/account-deletion.service.js';
 import { AppAuth, CurrentApp } from '../auth/app-auth.guard.js';
 import type { AppAuthContext } from '../auth/auth.types.js';
-import { apiSchema } from '../common/api-schema.js';
+import { apiSchema, okResult, Returns } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import {
@@ -28,39 +28,39 @@ export class DriverAccountController {
 
   @Get('profile')
   @ApiOperation({ summary: 'Name, phone, city and emergency contact' })
-  @ApiOkResponse({ schema: apiSchema(driverProfile) })
-  profile(@CurrentApp() auth: AppAuthContext) {
+  @Returns(driverProfile)
+  profile(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof driverProfile>> {
     return this.account.profile(auth.userId);
   }
 
   @Patch('profile')
   @ApiOperation({ summary: 'Change the city or the emergency contact' })
   @ApiBody({ schema: apiSchema(driverProfilePatch) })
-  @ApiOkResponse({ schema: apiSchema(driverProfile) })
+  @Returns(driverProfile)
   saveProfile(
     @CurrentApp() auth: AppAuthContext,
     @Body(new ZodPipe(driverProfilePatch)) patch: DriverProfilePatch,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof driverProfile>> {
     return this.account.saveProfile(auth.userId, patch, client);
   }
 
   @Get('settings')
   @ApiOperation({ summary: 'Ring, directions, notification and language settings' })
-  @ApiOkResponse({ schema: apiSchema(driverSettings) })
-  settings(@CurrentApp() auth: AppAuthContext) {
+  @Returns(driverSettings)
+  settings(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof driverSettings>> {
     return this.account.settings(auth.userId);
   }
 
   @Patch('settings')
   @ApiOperation({ summary: 'Change some settings' })
   @ApiBody({ schema: apiSchema(driverSettingsPatch) })
-  @ApiOkResponse({ schema: apiSchema(driverSettings) })
+  @Returns(driverSettings)
   saveSettings(
     @CurrentApp() auth: AppAuthContext,
     @Body(new ZodPipe(driverSettingsPatch)) patch: z.infer<typeof driverSettingsPatch>,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof driverSettings>> {
     return this.account.saveSettings(auth.userId, patch, client);
   }
 
@@ -70,8 +70,11 @@ export class DriverAccountController {
     description:
       'Removes the driver side; a customer account on the same number stays. Checks for an open trip and unpaid fees come with trips and fees (Phase 4).',
   })
-  @ApiOkResponse({ schema: apiSchema(z.object({ ok: z.literal(true) })) })
-  async remove(@CurrentApp() auth: AppAuthContext, @Client() client: ClientInfo) {
+  @Returns(okResult)
+  async remove(
+    @CurrentApp() auth: AppAuthContext,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof okResult>> {
     await this.deletion.deleteSide(auth.userId, 'driver', client);
     return { ok: true as const };
   }

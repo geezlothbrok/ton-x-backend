@@ -1,0 +1,331 @@
+/**
+ * DEVELOPMENT ONLY: fills the local database with demo accounts (D-046), replacing the
+ * phone numbers the app mocks used. Run again at any time to reset them.
+ *
+ *   pnpm db:seed:dev
+ *
+ * Refuses to run in production or against a database that is not on this computer.
+ * Sign-in codes appear in the API's log (`pnpm start:dev`), as for any number.
+ *
+ * Phone users:
+ *   +233 24 555 0142  customer Ama Owusu (with a saved home)
+ *   +233 24 555 0199  driver Kwame Mensah, approved (insurance ends in 11 days)
+ *   +233 24 555 0177  driver Emmanuel Ofori, waiting for approval (photos to review)
+ *   +233 24 555 0166  driver Kojo Asante, sent back: roadworthy photo to retake
+ *   any other number  a new account
+ *
+ * Staff (admin dashboard), a test account with every permission, not an owner:
+ *   email     dev.tester@dev.tonx.test
+ *   password  DEV_TESTER_PASSWORD below
+ *   authenticator key DEV_TESTER_TOTP_KEY below (add it to an authenticator app)
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { crc32, deflateSync } from 'node:zlib';
+import type { ConfigService } from '@nestjs/config';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PERMISSIONS } from '../access/permissions.js';
+import { StaffAuthService } from '../admin-auth/staff-auth.service.js';
+import { base32 } from '../auth/totp.js';
+import { type Env, validateEnv } from '../config/env.js';
+import { CryptoService } from '../crypto/crypto.service.js';
+import { PrismaClient, type PaperKind } from '../generated/prisma/client.js';
+import { FILE_KINDS, toFileKind } from '../registration/papers.js';
+import { StorageService } from '../storage/storage.service.js';
+
+/** Test values for the local Dev Tester account only; never used anywhere else. */
+export const DEV_TESTER_EMAIL = 'dev.tester@dev.tonx.test';
+export const DEV_TESTER_PASSWORD = 'dev-only tester password 2026';
+/** Base32 authenticator key (20 bytes). */
+export const DEV_TESTER_TOTP_KEY = 'KRHU4WCEIVLFIRKTKRCVEUSLIVMTEMBS';
+
+const day = 86_400_000;
+const date = (days: number) =>
+  new Date(`${new Date(Date.now() + days * day).toISOString().slice(0, 10)}T00:00:00Z`);
+
+function fromBase32(s: string): Buffer {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of s) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
+  const bytes = bits.match(/.{8}/g) ?? [];
+  return Buffer.from(bytes.map((b) => parseInt(b, 2)));
+}
+
+/** A plain coloured PNG, so the admin review has real pictures to show. */
+function placeholderPng(width: number, height: number, [r, g, b]: [number, number, number]) {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) row.set([r, g, b], 1 + x * 3);
+  // A darker band across the middle, like a card or a plate.
+  const band = Buffer.from(row.map((v, i) => (i === 0 ? 0 : Math.floor(v * 0.6))));
+  const rows = Array.from({ length: height }, (_, y) =>
+    y > height * 0.4 && y < height * 0.6 ? band : row,
+  );
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const COLOURS: Record<string, [number, number, number]> = {
+  'ghana-card-front': [96, 140, 200],
+  'ghana-card-back': [120, 160, 210],
+  selfie: [210, 170, 130],
+  licence: [230, 200, 90],
+  roadworthy: [120, 190, 140],
+  insurance: [190, 140, 200],
+  registration: [200, 120, 110],
+  'truck-front': [150, 150, 160],
+  'truck-side': [140, 140, 150],
+  'truck-back': [130, 130, 140],
+};
+
+async function main() {
+  if (existsSync('.env')) process.loadEnvFile('.env');
+  const env = validateEnv(process.env);
+  const host = new URL(env.DATABASE_URL).hostname;
+  if (env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '::1'].includes(host)) {
+    throw new Error('db:seed:dev only runs against a local development database');
+  }
+  if (new URL(env.DATABASE_URL).pathname.endsWith('_test')) {
+    throw new Error('db:seed:dev is for the development database, not the test one');
+  }
+
+  const config = { get: (key: keyof Env) => env[key] } as unknown as ConfigService<Env, true>;
+  const crypto = new CryptoService(config);
+  const storage = new StorageService(config);
+  await storage.onModuleInit();
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
+  });
+
+  try {
+    const tester = await prisma.staff.upsert({
+      where: { email: DEV_TESTER_EMAIL },
+      create: {
+        email: DEV_TESTER_EMAIL,
+        fullName: 'Dev Tester',
+        role: 'dispatcher',
+        permissions: [...PERMISSIONS],
+        status: 'active',
+        passwordHash: await StaffAuthService.hashPassword(DEV_TESTER_PASSWORD),
+        totpSecret: crypto.encrypt(fromBase32(DEV_TESTER_TOTP_KEY)),
+        totpEnabledAt: new Date(),
+      },
+      update: {
+        permissions: [...PERMISSIONS],
+        status: 'active',
+        passwordHash: await StaffAuthService.hashPassword(DEV_TESTER_PASSWORD),
+        totpSecret: crypto.encrypt(fromBase32(DEV_TESTER_TOTP_KEY)),
+        failedLogins: 0,
+        lockedUntil: null,
+      },
+    });
+
+    // Start the demo phone accounts from scratch.
+    const phones = ['+233245550142', '+233245550199', '+233245550177', '+233245550166'];
+    const plates = ['GT482124', 'AS772023', 'GT339121'];
+    const old = await prisma.driverFile.findMany({
+      where: { driver: { user: { phone: { in: phones } } } },
+    });
+    await prisma.user.deleteMany({ where: { phone: { in: phones } } });
+    await prisma.vehicle.deleteMany({ where: { activePlate: { in: plates } } });
+    await storage.removeQuietly(old.map((f) => f.storageKey));
+
+    await prisma.user.create({
+      data: {
+        phone: '+233245550142',
+        phoneVerifiedAt: new Date(),
+        customer: {
+          create: {
+            fullName: 'Ama Owusu',
+            bookingFor: 'personal',
+            places: {
+              create: {
+                kind: 'home',
+                title: 'Home',
+                subtitle: 'Osu, Oxford Street',
+                area: 'Osu',
+                lat: 5.5571,
+                lng: -0.1818,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const types = await prisma.truckType.findMany();
+    const typeId = (name: string) => types.find((t) => t.name === name)!.id;
+
+    const driver = async (d: {
+      phone: string;
+      name: string;
+      city: string;
+      truck: string;
+      plate: string;
+      approval: 'pending' | 'needs_fix' | 'approved';
+      verdict: (paper: PaperKind) => 'unchecked' | 'ok' | 'redo';
+      ends: { licence: number; roadworthy: number; insurance: number | null };
+      sentHoursAgo: number;
+    }) => {
+      const vehicle = await prisma.vehicle.create({
+        data: {
+          truckTypeId: typeId(d.truck),
+          plate: d.plate,
+          activePlate: d.plate.replace(/[\s-]/g, ''),
+          year: 2017,
+          colour: 'White',
+          maxLoadKg: 3000,
+          owner: 'driver',
+          maxDistanceKm: 300,
+          cargoTypes: ['general', 'building'],
+        },
+      });
+      const user = await prisma.user.create({
+        data: {
+          phone: d.phone,
+          phoneVerifiedAt: new Date(),
+          driver: {
+            create: {
+              fullName: d.name,
+              city: d.city,
+              dateOfBirth: new Date('1988-03-14T00:00:00Z'),
+              emergencyName: 'Akosua Mensah',
+              emergencyPhone: '+233245550111',
+              approval: d.approval,
+              submittedAt: new Date(Date.now() - d.sentHoursAgo * 3_600_000),
+              vehicleId: vehicle.id,
+              ...(d.approval === 'approved' && { approvedAt: new Date(), approvedById: tester.id }),
+              ...(d.approval === 'needs_fix' && {
+                sentBackAt: new Date(Date.now() - 3_600_000),
+                sentBackById: tester.id,
+                sentBackReason: 'photo' as const,
+                sentBackMessage:
+                  'Your roadworthy photo is blurred. Take it again and we will recheck it first.',
+              }),
+              journeys: {
+                create: {
+                  maxDistanceKm: 100,
+                  maxHours: 8,
+                  journeyTypes: ['local', 'intercity'],
+                  regions: ['Greater Accra'],
+                  routes: '',
+                },
+              },
+            },
+          },
+        },
+      });
+      const vehiclePart = (k: string) =>
+        ['roadworthy', 'insurance', 'registration'].includes(k) || k.startsWith('truck-');
+      for (const kind of FILE_KINDS) {
+        const png = placeholderPng(480, 300, COLOURS[kind]);
+        const key = `drivers/${user.id}/${kind}/${randomUUID()}.png`;
+        await storage.put(key, png, 'image/png');
+        await prisma.driverFile.create({
+          data: {
+            driverId: user.id,
+            kind: toFileKind(kind),
+            vehicleId: vehiclePart(kind) ? vehicle.id : null,
+            storageKey: key,
+            contentType: 'image/png',
+            sizeBytes: png.length,
+            sha256: createHash('sha256').update(png).digest('hex'),
+            createdAt: new Date(Date.now() - d.sentHoursAgo * 3_600_000),
+          },
+        });
+      }
+      const papers: PaperKind[] = [
+        'ghana_card',
+        'selfie',
+        'licence',
+        'roadworthy',
+        'insurance',
+        'registration',
+      ];
+      await prisma.driverPaper.createMany({
+        data: papers.map((paper) => ({
+          driverId: user.id,
+          paper,
+          vehicleId: ['roadworthy', 'insurance', 'registration'].includes(paper)
+            ? vehicle.id
+            : null,
+          verdict: d.verdict(paper),
+          endsOn:
+            paper === 'licence'
+              ? date(d.ends.licence)
+              : paper === 'roadworthy'
+                ? date(d.ends.roadworthy)
+                : paper === 'insurance' && d.ends.insurance !== null
+                  ? date(d.ends.insurance)
+                  : null,
+          ...(d.verdict(paper) !== 'unchecked' && {
+            checkedAt: new Date(),
+            checkedById: tester.id,
+          }),
+        })),
+      });
+    };
+
+    await driver({
+      phone: '+233245550199',
+      name: 'Kwame Mensah',
+      city: 'Accra',
+      truck: 'Kia Bongo',
+      plate: 'GT 4821-24',
+      approval: 'approved',
+      verdict: () => 'ok',
+      ends: { licence: 611, roadworthy: 146, insurance: 11 },
+      sentHoursAgo: 24 * 30,
+    });
+    await driver({
+      phone: '+233245550177',
+      name: 'Emmanuel Ofori',
+      city: 'Kumasi',
+      truck: 'Kia Mighty',
+      plate: 'AS 7720-23',
+      approval: 'pending',
+      verdict: () => 'unchecked',
+      ends: { licence: 900, roadworthy: 160, insurance: null },
+      sentHoursAgo: 26,
+    });
+    await driver({
+      phone: '+233245550166',
+      name: 'Kojo Asante',
+      city: 'Tema',
+      truck: 'Rhino',
+      plate: 'GT 3391-21',
+      approval: 'needs_fix',
+      verdict: (p) => (p === 'roadworthy' ? 'redo' : 'ok'),
+      ends: { licence: 700, roadworthy: 120, insurance: 300 },
+      sentHoursAgo: 50,
+    });
+
+    console.log('Demo accounts are ready (see src/cli/seed-dev.ts for the list).');
+    console.log(
+      `Dev Tester: ${DEV_TESTER_EMAIL}; password and authenticator key in src/cli/seed-dev.ts`,
+    );
+    console.log(
+      `Authenticator key check: ${base32(fromBase32(DEV_TESTER_TOTP_KEY)) === DEV_TESTER_TOTP_KEY ? 'ok' : 'WRONG'}`,
+    );
+  } finally {
+    await prisma.$disconnect();
+    storage.onApplicationShutdown();
+  }
+}
+
+await main();

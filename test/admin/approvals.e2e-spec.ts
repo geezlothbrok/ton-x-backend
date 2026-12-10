@@ -223,6 +223,33 @@ describe('admin approvals (e2e)', () => {
     await driver.as.post('/drivers/me/registration/resend').send({}).expect(409);
   });
 
+  it('needs one new photo of each paper asked for, not every photo of it', async () => {
+    const { driver } = await registeredDriver(ctx, IP);
+    const id = driver.userId;
+    for (const paper of ['ghana-card', 'registration']) {
+      await admin
+        .put(`/admin/approvals/${id}/papers/${paper}`)
+        .send({ verdict: 'redo' })
+        .expect(200);
+    }
+    await admin
+      .post(`/admin/approvals/${id}/send-back`)
+      .send({ reason: 'photo', message: 'Two photos are not clear.' })
+      .expect(200);
+    const status = await driver.as.get('/drivers/me/registration/status').expect(200);
+    expect((status.body.fixes as { paper: string }[]).map((f) => f.paper)).toEqual([
+      'ghana-card',
+      'registration',
+    ]);
+    await sendPhotos(driver, ['ghana-card-back']);
+    await driver.as
+      .post('/drivers/me/registration/resend')
+      .send({})
+      .expect(422, { code: 'PAPERS_MISSING', documents: ['registration'] });
+    await sendPhotos(driver, ['truck-side']);
+    await driver.as.post('/drivers/me/registration/resend').send({}).expect(200);
+  });
+
   it('lets only one of two admins decide at the same moment', async () => {
     const { driver } = await registeredDriver(ctx, IP);
     await allLookRight(driver.userId);
@@ -275,6 +302,13 @@ describe('admin approvals (e2e)', () => {
       }),
     );
     await looker.get('/admin/papers/ending').expect(403);
+
+    // "You are approved" is shown once, on any phone the driver signs in on.
+    await driver.as.post('/drivers/me/welcomed').expect(200, { ok: true });
+    const seen = await ctx.prisma.driverProfile.findUniqueOrThrow({
+      where: { userId: driver.userId },
+    });
+    expect(seen.welcomedAt).toBeInstanceOf(Date);
     await admin.get(`/admin/approvals/${driver.userId}`).expect(200);
   });
 });

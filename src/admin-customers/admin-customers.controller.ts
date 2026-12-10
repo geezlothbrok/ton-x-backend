@@ -8,6 +8,8 @@ import { apiSchema } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { AdminCustomersService } from './admin-customers.service.js';
+import { Returns } from '../common/api-schema.js';
+import { customerDetail, customerList } from './admin-customers.views.js';
 
 const listQuery = z.object({
   filter: z.enum(['all', 'person', 'business', 'blocked']).default('all'),
@@ -32,7 +34,10 @@ export class AdminCustomersController {
   @ApiQuery({ name: 'filter', required: false, enum: ['all', 'person', 'business', 'blocked'] })
   @ApiQuery({ name: 'q', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  list(@Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
+  @Returns(customerList)
+  list(
+    @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>,
+  ): Promise<z.infer<typeof customerList>> {
     return this.customers.list(q.filter, q.q, q.limit);
   }
 
@@ -40,7 +45,8 @@ export class AdminCustomersController {
   @RequirePermission('customers.view')
   @ApiOperation({ summary: 'One customer' })
   @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
-  detail(@Param('id', idParam) id: string) {
+  @Returns(customerDetail)
+  detail(@Param('id', idParam) id: string): Promise<z.infer<typeof customerDetail>> {
     return this.customers.detail(id);
   }
 
@@ -51,23 +57,25 @@ export class AdminCustomersController {
   @ApiBody({ schema: apiSchema(blockBody) })
   @ApiResponse({ status: 409, description: '`ALREADY_BLOCKED`' })
   @ApiResponse({ status: 422, description: '`REASON_NEEDED`' })
+  @Returns(customerDetail)
   block(
     @CurrentStaff() auth: StaffWithSession,
     @Param('id', idParam) id: string,
     @Body(new ZodPipe(blockBody)) body: z.infer<typeof blockBody>,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof customerDetail>> {
     return this.customers.block(auth.staff, id, body.length, body.reason, client);
   }
 
   @Delete(':id/block')
   @RequirePermission('customers.change')
   @ApiOperation({ summary: 'Lift the block' })
+  @Returns(customerDetail)
   unblock(
     @CurrentStaff() auth: StaffWithSession,
     @Param('id', idParam) id: string,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof customerDetail>> {
     return this.customers.unblock(auth.staff, id, client);
   }
 }

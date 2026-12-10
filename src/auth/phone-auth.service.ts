@@ -33,6 +33,8 @@ const LIMITS = {
 export type VerifyResult =
   | { app: 'customer'; tokens: TokenPair; user: CustomerUserView; isNew: boolean }
   | { app: 'driver'; tokens: TokenPair; user: DriverUserView };
+/** The result for one app, so each sign-in route has its own answer type. */
+export type VerifyResultFor<A extends PhoneApp> = Extract<VerifyResult, { app: A }>;
 
 const source = (app: PhoneApp): 'customer_app' | 'driver_app' =>
   app === 'customer' ? 'customer_app' : 'driver_app';
@@ -109,13 +111,13 @@ export class PhoneAuthService {
     return { resendAfterSec: CODE_RESEND_SEC };
   }
 
-  async verifyCode(
-    app: PhoneApp,
+  async verifyCode<A extends PhoneApp>(
+    app: A,
     phone: string,
     code: string,
     socialTicket: string | undefined,
     client: ClientInfo,
-  ): Promise<VerifyResult> {
+  ): Promise<VerifyResultFor<A>> {
     if (socialTicket) throw apiError(400, 'SOCIAL_FAILED');
     const hit = await this.limits.hit(
       `checks:ip:${client.ip}`,
@@ -168,7 +170,8 @@ export class PhoneAuthService {
     });
     if (used.count === 0) throw apiError(410, 'CODE_EXPIRED');
 
-    return this.signIn(app, phone, client);
+    // signIn builds the result for the app it is given.
+    return (await this.signIn(app, phone, client)) as VerifyResultFor<A>;
   }
 
   private async signIn(app: PhoneApp, phone: string, client: ClientInfo): Promise<VerifyResult> {

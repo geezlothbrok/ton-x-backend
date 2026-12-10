@@ -341,6 +341,20 @@ export class RegistrationService {
     };
   }
 
+  /** The driver has seen "You are approved" (DApproved); the driving app opens from now on. */
+  async welcomed(userId: string) {
+    const profile = await this.prisma.driverProfile.findUnique({ where: { userId } });
+    if (!profile) throw apiError(401, 'NOT_SIGNED_IN');
+    if (profile.approval !== 'approved') throw apiError(409, 'NOT_APPROVED');
+    if (!profile.welcomedAt) {
+      await this.prisma.driverProfile.update({
+        where: { userId },
+        data: { welcomedAt: new Date() },
+      });
+    }
+    return { ok: true as const };
+  }
+
   /** "Send again" after fixing what the admin asked for (DRejected). */
   async resend(userId: string, dates: PaperDates, client: ClientInfo) {
     await this.prisma.$transaction(async (tx) => {
@@ -353,9 +367,12 @@ export class RegistrationService {
       const fresh = new Set(
         files.filter((f) => f.createdAt > profile.sentBackAt!).map((f) => fromFileKind(f.kind)),
       );
+      // Each paper asked for needs at least one new photo (the Ghana Card's front or back,
+      // the registration or a truck photo); the rest of the paper can stay.
       const missing = redo
-        .flatMap((p) => PAPER_INFO[fromPaperKind(p.paper)].parts)
-        .filter((k) => !fresh.has(k));
+        .map((p) => PAPER_INFO[fromPaperKind(p.paper)].parts)
+        .filter((parts) => !parts.some((k) => fresh.has(k)))
+        .map((parts) => parts[0]);
       if (missing.length) throw apiError(422, 'PAPERS_MISSING', { documents: missing });
 
       for (const p of redo) {

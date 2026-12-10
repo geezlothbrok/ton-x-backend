@@ -32,7 +32,9 @@
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
     "staff:create-owner": "nest build && node dist/cli/create-owner.js",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "openapi": "nest build && node dist/cli/openapi.js",
+    "db:seed:dev": "nest build && node dist/cli/seed-dev.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1187.0",

@@ -2,7 +2,6 @@ import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/
 import {
   ApiBody,
   ApiConsumes,
-  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiResponse,
@@ -12,7 +11,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { AppAuth, CurrentApp } from '../auth/app-auth.guard.js';
 import type { AppAuthContext } from '../auth/auth.types.js';
-import { apiSchema } from '../common/api-schema.js';
+import { apiSchema, okResult, Returns } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { MAX_PHOTO_BYTES, readPhoto } from '../storage/photo.js';
@@ -20,6 +19,12 @@ import { DriverPapersService } from './driver-papers.service.js';
 import { FILE_KINDS, type FileKindName } from './papers.js';
 import { registrationBody, resendBody, type RegistrationBody } from './registration.schemas.js';
 import { RegistrationService } from './registration.service.js';
+import {
+  driverPapers,
+  driverTrucks,
+  registrationStatus,
+  uploadResult,
+} from './registration.views.js';
 
 const pending = z.object({ approval: z.literal('pending') });
 
@@ -46,12 +51,13 @@ export class RegistrationController {
   @ApiResponse({ status: 415, description: '`PHOTO_TYPE`' })
   @ApiResponse({ status: 422, description: '`NOT_A_PHOTO`' })
   @ApiResponse({ status: 429, description: '`TOO_MANY_UPLOADS`' })
+  @Returns(uploadResult)
   async upload(
     @CurrentApp() auth: AppAuthContext,
     @Param('document', new ZodPipe(z.enum(FILE_KINDS))) document: FileKindName,
     @Req() req: Request,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof uploadResult>> {
     await this.registration.beforeUpload(auth.userId, document);
     const photo = await readPhoto(req);
     return this.registration.uploadPhoto(auth.userId, document, photo, client);
@@ -64,7 +70,7 @@ export class RegistrationController {
     description: 'Needs all ten photos first. The plate must not belong to a truck in use.',
   })
   @ApiBody({ schema: apiSchema(registrationBody) })
-  @ApiOkResponse({ schema: apiSchema(pending) })
+  @Returns(pending)
   @ApiResponse({ status: 409, description: '`ALREADY_SENT`, `PLATE_TAKEN`' })
   @ApiResponse({
     status: 422,
@@ -74,40 +80,55 @@ export class RegistrationController {
     @CurrentApp() auth: AppAuthContext,
     @Body(new ZodPipe(registrationBody)) body: RegistrationBody,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof pending>> {
     return this.registration.submit(auth.userId, body, client);
   }
 
   @Get('registration/status')
   @ApiOperation({ summary: 'Approval, the checks, and what to fix if it was sent back' })
-  status(@CurrentApp() auth: AppAuthContext) {
+  @Returns(registrationStatus)
+  status(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof registrationStatus>> {
     return this.registration.status(auth.userId);
   }
 
   @Post('registration/resend')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Send again after fixing the papers asked for' })
+  @ApiOperation({
+    summary: 'Send again after fixing the papers asked for',
+    description: 'Each paper asked for needs at least one new photo since it was sent back.',
+  })
   @ApiBody({ schema: apiSchema(resendBody) })
-  @ApiOkResponse({ schema: apiSchema(pending) })
+  @Returns(pending)
   @ApiResponse({ status: 409, description: '`NOT_SENT_BACK`' })
   @ApiResponse({ status: 422, description: '`PAPERS_MISSING`' })
   resend(
     @CurrentApp() auth: AppAuthContext,
     @Body(new ZodPipe(resendBody)) body: z.infer<typeof resendBody>,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof pending>> {
     return this.registration.resend(auth.userId, body.papers, client);
+  }
+
+  @Post('welcomed')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'The driver has seen "You are approved"' })
+  @ApiResponse({ status: 409, description: '`NOT_APPROVED`' })
+  @Returns(okResult)
+  welcomed(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof okResult>> {
+    return this.registration.welcomed(auth.userId);
   }
 
   @Get('documents')
   @ApiOperation({ summary: 'My papers with their end dates, soonest first' })
-  documents(@CurrentApp() auth: AppAuthContext) {
+  @Returns(driverPapers)
+  documents(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof driverPapers>> {
     return this.papers.papers(auth.userId);
   }
 
   @Get('trucks')
   @ApiOperation({ summary: 'My truck' })
-  trucks(@CurrentApp() auth: AppAuthContext) {
+  @Returns(driverTrucks)
+  trucks(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof driverTrucks>> {
     return this.papers.trucks(auth.userId);
   }
 }

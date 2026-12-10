@@ -34,12 +34,20 @@ OWNER_EMAIL=you@company.com OWNER_NAME="Your Name" pnpm staff:create-owner
 
 It prints an authenticator-app link once; add it to an authenticator app straight away.
 
+For demo data while building the apps (development only, refused for a database that is not on this computer):
+
+```bash
+pnpm db:seed:dev         # demo customer, three demo drivers and the "Dev Tester" staff account
+```
+
+The phone numbers, and where the Dev Tester's test password and authenticator key are, are listed at the top of [`src/cli/seed-dev.ts`](src/cli/seed-dev.ts). Run it again to reset them. The Dev Tester is not an owner and does not stop `staff:create-owner`.
+
 | URL                                       | What                                                                     |
 | ----------------------------------------- | ------------------------------------------------------------------------ |
 | http://localhost:3000/api/v1/health       | Liveness: the process is up                                              |
 | http://localhost:3000/api/v1/health/ready | Readiness: database, PostGIS, Redis and file storage answer (503 if not) |
 | http://localhost:3000/api/v1/docs         | Swagger UI (disabled in production)                                      |
-| http://localhost:3000/api/v1/docs-json    | OpenAPI spec, used to generate the frontend's client                     |
+| http://localhost:3000/api/v1/docs-json    | OpenAPI spec (the same as the committed `openapi.json`)                  |
 
 Redis uses host port **6380** rather than 6379, so it does not clash with a Redis server already installed on the machine.
 
@@ -75,19 +83,21 @@ The database password in `docker-compose.yml` and the storage keys in `docker/se
 
 ## Scripts
 
-| Command                          | Does                                                                                                           |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `pnpm start:dev`                 | Run the API with reload on change                                                                              |
-| `pnpm build` / `pnpm start:prod` | Compile to `dist/` / run the compiled API                                                                      |
-| `pnpm test`                      | Unit tests (`src/**/*.spec.ts`)                                                                                |
-| `pnpm test:e2e`                  | HTTP tests against the full app (`test/*.e2e-spec.ts`), on their own `tonx_test` database (needs `pnpm db:up`) |
-| `pnpm lint` / `pnpm typecheck`   | ESLint (type-aware) / TypeScript                                                                               |
-| `pnpm format:check`              | Prettier check (`pnpm format` to fix)                                                                          |
-| `pnpm db:up` / `pnpm db:down`    | Start / stop local PostgreSQL, Redis and storage                                                               |
-| `pnpm db:migrate`                | Create and apply a migration after changing `prisma/schema.prisma`                                             |
-| `pnpm db:deploy`                 | Apply committed migrations only (CI and production)                                                            |
-| `pnpm db:generate`               | Regenerate the Prisma client                                                                                   |
-| `pnpm db:studio`                 | Browse the local database                                                                                      |
+| Command                          | Does                                                                                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `pnpm start:dev`                 | Run the API with reload on change                                                                                 |
+| `pnpm build` / `pnpm start:prod` | Compile to `dist/` / run the compiled API                                                                         |
+| `pnpm test`                      | Unit tests (`src/**/*.spec.ts`)                                                                                   |
+| `pnpm test:e2e`                  | HTTP tests against the full app (`test/*.e2e-spec.ts`), on their own `tonx_test` database (needs `pnpm db:up`)    |
+| `pnpm lint` / `pnpm typecheck`   | ESLint (type-aware) / TypeScript                                                                                  |
+| `pnpm format:check`              | Prettier check (`pnpm format` to fix)                                                                             |
+| `pnpm db:up` / `pnpm db:down`    | Start / stop local PostgreSQL, Redis and storage                                                                  |
+| `pnpm db:migrate`                | Create and apply a migration after changing `prisma/schema.prisma`                                                |
+| `pnpm db:deploy`                 | Apply committed migrations only (CI and production)                                                               |
+| `pnpm db:generate`               | Regenerate the Prisma client                                                                                      |
+| `pnpm db:studio`                 | Browse the local database                                                                                         |
+| `pnpm db:seed:dev`               | Reset the local demo accounts (development only)                                                                  |
+| `pnpm openapi`                   | Write `openapi.json`, the API description the frontend's types are generated from (the tests fail if it is stale) |
 
 ## Structure
 

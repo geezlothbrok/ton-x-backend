@@ -287,6 +287,7 @@ describe('driver registration (e2e)', () => {
         .send(fakeJpeg())
         .expect(409);
       await driver.as.post('/drivers/me/registration').send(form).expect(409);
+      await driver.as.post('/drivers/me/welcomed').expect(409, { code: 'NOT_APPROVED' });
 
       const profile = await driver.as.get('/drivers/me/profile').expect(200);
       expect(profile.body.truckName).toBe('Kia Bongo');

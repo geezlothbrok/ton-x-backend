@@ -14,6 +14,8 @@ import {
   type TruckTypePatch,
 } from './truck-types.schemas.js';
 import { TruckTypesService } from './truck-types.service.js';
+import { Returns } from '../common/api-schema.js';
+import { adminTruckType, adminTruckTypes, appTruckTypes } from './truck-types.views.js';
 
 const idParam = new ZodPipe(z.uuid());
 
@@ -25,7 +27,8 @@ export class TrucksController {
 
   @Get('types')
   @ApiOperation({ summary: 'Truck types shown in the apps, in order (no sign-in needed)' })
-  catalogue() {
+  @Returns(appTruckTypes)
+  catalogue(): Promise<z.infer<typeof appTruckTypes>> {
     return this.types.forApps();
   }
 }
@@ -39,7 +42,8 @@ export class AdminTruckTypesController {
   @Get()
   @RequirePermission('trucks.view')
   @ApiOperation({ summary: 'Every truck type, hidden ones too' })
-  list() {
+  @Returns(adminTruckTypes)
+  list(): Promise<z.infer<typeof adminTruckTypes>> {
     return this.types.list();
   }
 
@@ -47,7 +51,8 @@ export class AdminTruckTypesController {
   @RequirePermission('trucks.view')
   @ApiOperation({ summary: 'One truck type' })
   @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
-  get(@Param('id', idParam) id: string) {
+  @Returns(adminTruckType)
+  get(@Param('id', idParam) id: string): Promise<z.infer<typeof adminTruckType>> {
     return this.types.get(id);
   }
 
@@ -56,11 +61,12 @@ export class AdminTruckTypesController {
   @ApiOperation({ summary: 'Add a truck type (starts hidden from the apps)' })
   @ApiBody({ schema: apiSchema(truckTypeBody) })
   @ApiResponse({ status: 409, description: '`NAME_TAKEN`' })
+  @Returns(adminTruckType, 201)
   create(
     @CurrentStaff() auth: StaffWithSession,
     @Body(new ZodPipe(truckTypeBody)) body: TruckTypeBody,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof adminTruckType>> {
     return this.types.create(auth.staff, body, client);
   }
 
@@ -69,12 +75,13 @@ export class AdminTruckTypesController {
   @ApiOperation({ summary: 'Change a truck type, or hide or show it in the apps' })
   @ApiBody({ schema: apiSchema(truckTypePatch) })
   @ApiResponse({ status: 409, description: '`NAME_TAKEN`' })
+  @Returns(adminTruckType)
   update(
     @CurrentStaff() auth: StaffWithSession,
     @Param('id', idParam) id: string,
     @Body(new ZodPipe(truckTypePatch)) patch: TruckTypePatch,
     @Client() client: ClientInfo,
-  ) {
+  ): Promise<z.infer<typeof adminTruckType>> {
     return this.types.update(auth.staff, id, patch, client);
   }
 }

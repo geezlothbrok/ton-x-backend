@@ -35,7 +35,10 @@ async function main() {
     adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
   });
   try {
-    if ((await prisma.staff.count()) > 0) {
+    // The local Dev Tester (db:seed:dev, development only) does not count.
+    if (
+      (await prisma.staff.count({ where: { NOT: { email: { endsWith: '@dev.tonx.test' } } } })) > 0
+    ) {
       throw new Error('Staff accounts already exist. Invite people from the dashboard instead.');
     }
     const secret = newTotpSecret();
