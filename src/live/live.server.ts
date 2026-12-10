@@ -2,7 +2,7 @@ import {
   Injectable,
   Logger,
   type OnApplicationBootstrap,
-  type OnApplicationShutdown,
+  type BeforeApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
@@ -50,7 +50,7 @@ const refuse = (code: LiveRefusal) => Object.assign(new Error(code), { data: { c
  * database itself (LiveListener), so there is nothing to share between servers.
  */
 @Injectable()
-export class LiveServer implements OnApplicationBootstrap, OnApplicationShutdown {
+export class LiveServer implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly log = new Logger(LiveServer.name);
   private readonly origins: Set<string>;
   private io?: Server;
@@ -85,7 +85,11 @@ export class LiveServer implements OnApplicationBootstrap, OnApplicationShutdown
     this.io = io;
   }
 
-  onApplicationShutdown() {
+  /**
+   * Before Nest closes the HTTP server: that waits for every open connection, and live
+   * connections stay open until closed here, so a restart with phones connected would hang.
+   */
+  beforeApplicationShutdown() {
     const io = this.io;
     if (!io) return;
     io.local.disconnectSockets(true);

@@ -278,4 +278,30 @@ describe('live channel (e2e)', () => {
     const ended = await cs.waitFor('session.ended');
     expect(ended.data).toEqual({ reason: 'expired' });
   });
+
+  it('shuts down while phones are connected (development restarts, deploys)', async () => {
+    const other = await createTestApp();
+    await other.app.listen(0, '127.0.0.1');
+    const port = (other.app.getHttpServer() as unknown as { address(): AddressInfo }).address()
+      .port;
+    const customer = await phoneSignIn(other, nextIp(), 'customer');
+    const s = io(`http://127.0.0.1:${port}`, {
+      path: '/api/v1/live',
+      transports: ['websocket'],
+      reconnection: false,
+      auth: { v: 1, token: customer.accessToken },
+    });
+    open.push(s);
+    await new Promise<void>((resolve, reject) => {
+      s.on('connect', () => resolve());
+      s.on('connect_error', reject);
+    });
+    const dropped = new Promise<string>((resolve) => s.on('disconnect', resolve));
+    const closed = await Promise.race([
+      other.app.close().then(() => 'closed'),
+      new Promise((r) => setTimeout(() => r('still waiting'), 5000)),
+    ]);
+    expect(closed).toBe('closed');
+    expect(await dropped).toBe('io server disconnect');
+  });
 });

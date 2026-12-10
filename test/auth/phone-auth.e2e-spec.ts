@@ -1,6 +1,7 @@
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { TokensService } from '../../src/auth/tokens.service.js';
+import { CryptoService } from '../../src/crypto/crypto.service.js';
 import type { PrismaService } from '../../src/database/prisma.service.js';
 import type { LogSmsSender } from '../../src/sms/sms.module.js';
 import { createTestApp } from '../setup/app.js';
@@ -171,20 +172,24 @@ describe('phone sign-in (e2e)', () => {
     await post('/auth/logout', {}, res.body.accessToken).expect(200);
   });
 
-  it('a used refresh token sent again signs the person out everywhere', async () => {
+  it('a used refresh token sent again after its replacement was used signs the person out everywhere', async () => {
     const phone = uniquePhone();
     const phoneA = await signIn('customer', phone);
     await ageCodes(phone);
     const phoneB = await signIn('driver', phone);
     const swapped = await post('/auth/refresh', { refreshToken: phoneA.tokens.refreshToken });
     expect(swapped.status).toBe(200);
+    // The phone goes on with the new token…
+    const next = await post('/auth/refresh', { refreshToken: swapped.body.refreshToken });
+    expect(next.status).toBe(200);
 
+    // …so the old one coming back is a copy, even within the grace time.
     const replay = await post('/auth/refresh', { refreshToken: phoneA.tokens.refreshToken });
     expect(replay.status).toBe(401);
     expect(replay.body.code).toBe('SESSION_ENDED');
 
     // Every device of this person is signed out: the new tokens and the other app's too.
-    await post('/auth/refresh', { refreshToken: swapped.body.refreshToken }).expect(401);
+    await post('/auth/refresh', { refreshToken: next.body.refreshToken }).expect(401);
     await post('/auth/logout', {}, phoneB.tokens.accessToken).expect(401);
     const record = await prisma.auditEvent.findFirst({
       where: { action: 'auth.refresh_reused', customerId: phoneA.body.user.id },
@@ -192,15 +197,59 @@ describe('phone sign-in (e2e)', () => {
     expect(record).toMatchObject({ security: true, outcome: 'denied' });
   });
 
-  it('two refreshes with the same token at once count as reuse', async () => {
+  it('a refresh whose answer was lost can be sent again within 30 s (D-054)', async () => {
+    const { body, tokens } = await signIn('customer');
+    // The server swaps the token, but the phone never gets the answer.
+    const lost = await post('/auth/refresh', { refreshToken: tokens.refreshToken }).expect(200);
+
+    const retry = await post('/auth/refresh', { refreshToken: tokens.refreshToken });
+    expect(retry.status).toBe(200);
+    expect(retry.body.refreshToken).not.toBe(lost.body.refreshToken);
+    const record = await prisma.auditEvent.findFirst({
+      where: { action: 'auth.refresh_retried', customerId: body.user.id },
+    });
+    expect(record).toMatchObject({ outcome: 'success' });
+
+    // The phone carries on with the retried tokens.
+    const later = await post('/auth/refresh', { refreshToken: retry.body.refreshToken });
+    expect(later.status).toBe(200);
+    // The answer that was lost can no longer be used: it counts as a copy.
+    await post('/auth/refresh', { refreshToken: lost.body.refreshToken }).expect(401);
+    await post('/auth/refresh', { refreshToken: later.body.refreshToken }).expect(401);
+  });
+
+  it('a used refresh token sent again after 30 s signs the person out', async () => {
+    const { tokens } = await signIn('customer');
+    const swapped = await post('/auth/refresh', { refreshToken: tokens.refreshToken }).expect(200);
+    const hash = ctx.app.get(CryptoService).hash('refresh', tokens.refreshToken);
+    await prisma.refreshToken.update({
+      where: { tokenHash: hash },
+      data: { usedAt: new Date(Date.now() - 31_000) },
+    });
+    await post('/auth/refresh', { refreshToken: tokens.refreshToken }).expect(401);
+    await post('/auth/refresh', { refreshToken: swapped.body.refreshToken }).expect(401);
+  });
+
+  it('two refreshes with the same token at once leave one usable token at most', async () => {
     const { tokens } = await signIn('customer');
     const [a, b] = await Promise.all([
       post('/auth/refresh', { refreshToken: tokens.refreshToken }),
       post('/auth/refresh', { refreshToken: tokens.refreshToken }),
     ]);
-    expect([a.status, b.status].sort()).toEqual([200, 401]);
+    expect([a.status, b.status]).toContain(200);
     const winner = a.status === 200 ? a : b;
-    await post('/auth/refresh', { refreshToken: winner.body.refreshToken }).expect(401);
+    const first = await prisma.refreshToken.findUniqueOrThrow({
+      where: { tokenHash: ctx.app.get(CryptoService).hash('refresh', tokens.refreshToken) },
+      include: { session: { include: { refreshTokens: true } } },
+    });
+    const session = first.session;
+    if (a.status === 200 && b.status === 200) {
+      // The second was taken as the phone trying again: the first answer is spent.
+      expect(session.revokedAt).toBeNull();
+      expect(session.refreshTokens.filter((t) => !t.usedAt)).toHaveLength(1);
+    } else {
+      await post('/auth/refresh', { refreshToken: winner.body.refreshToken }).expect(401);
+    }
   });
 
   it('signing out ends the session at once', async () => {

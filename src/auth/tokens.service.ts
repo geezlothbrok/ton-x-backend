@@ -8,7 +8,13 @@ import type { Env } from '../config/env.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { ACCESS_TTL_SEC, actorRole, REFRESH_TTL_MS, type PhoneApp } from './auth.types.js';
+import {
+  ACCESS_TTL_SEC,
+  actorRole,
+  REFRESH_RETRY_GRACE_MS,
+  REFRESH_TTL_MS,
+  type PhoneApp,
+} from './auth.types.js';
 
 const ISSUER = 'tonx-api';
 
@@ -126,38 +132,91 @@ export class TokensService {
     const app = session.app;
     const userId = session.userId;
 
-    if (found.usedAt) {
-      await this.reused(userId, app, session.id, client);
-      throw sessionEnded();
-    }
-    if (session.revokedAt || session.expiresAt <= now || found.expiresAt <= now) {
+    if (session.revokedAt || session.expiresAt <= now) {
+      if (found.usedAt) await this.reused(userId, app, session.id, client);
       throw sessionEnded();
     }
 
+    if (found.usedAt) {
+      // The phone may be trying again after losing the answer: replace the tokens it never
+      // got, if they are still unused. Anything else is a copied token.
+      const latest = await this.retriedWithinGrace(found, now);
+      if (latest && (await this.rotate(latest, session.id, now, client))) {
+        await this.audit.write({
+          actor: { type: app, id: userId, role: actorRole(app), name: actorRole(app) },
+          action: 'auth.refresh_retried',
+          category: 'authentication',
+          resource: { type: 'session', id: session.id },
+          outcome: 'success',
+          reason: `A sign-in token was sent again ${Math.round((now.getTime() - found.usedAt.getTime()) / 1000)} s after it was used, before its replacement was used`,
+          source: app === 'customer' ? 'customer_app' : 'driver_app',
+          client,
+          related: app === 'customer' ? { customerId: userId } : { driverId: userId },
+        });
+        return this.pair(userId, session.id, app, latest.next);
+      }
+      await this.reused(userId, app, session.id, client);
+      throw sessionEnded();
+    }
+    if (found.expiresAt <= now) throw sessionEnded();
+
+    const swap = { id: found.id, next: this.crypto.token() };
+    if (!(await this.rotate(swap, session.id, now, client))) {
+      // Two refreshes with one token at the same moment: only one can win.
+      await this.reused(userId, app, session.id, client);
+      throw sessionEnded();
+    }
+    return this.pair(userId, session.id, app, swap.next);
+  }
+
+  private async pair(userId: string, sessionId: string, app: PhoneApp, refreshToken: string) {
+    return { accessToken: await this.signAccess(userId, sessionId, app), refreshToken };
+  }
+
+  /**
+   * For a used refresh token sent again: its replacement, if the token was used at most
+   * REFRESH_RETRY_GRACE_MS ago and the replacement has not been used or expired. A phone
+   * that lost the answer never got the replacement, so it cannot have used it.
+   */
+  private async retriedWithinGrace(
+    found: { usedAt: Date | null; replacedById: string | null },
+    now: Date,
+  ): Promise<{ id: string; next: string } | null> {
+    if (!found.usedAt || !found.replacedById) return null;
+    if (now.getTime() - found.usedAt.getTime() > REFRESH_RETRY_GRACE_MS) return null;
+    const replacement = await this.prisma.refreshToken.findUnique({
+      where: { id: found.replacedById },
+      select: { id: true, usedAt: true, expiresAt: true },
+    });
+    if (!replacement || replacement.usedAt || replacement.expiresAt <= now) return null;
+    return { id: replacement.id, next: this.crypto.token() };
+  }
+
+  /** Marks one refresh token used and stores its replacement; false if it was already used. */
+  private async rotate(
+    swap: { id: string; next: string },
+    sessionId: string,
+    now: Date,
+    client: ClientInfo,
+  ): Promise<boolean> {
     const expiresAt = new Date(now.getTime() + REFRESH_TTL_MS);
-    const next = this.crypto.token();
-    const swapped = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       // Only one request can use a refresh token, even when two arrive at the same moment.
       const claimed = await tx.refreshToken.updateMany({
-        where: { id: found.id, usedAt: null },
+        where: { id: swap.id, usedAt: null },
         data: { usedAt: now },
       });
       if (claimed.count === 0) return false;
       const created = await tx.refreshToken.create({
-        data: { sessionId: session.id, tokenHash: this.crypto.hash('refresh', next), expiresAt },
+        data: { sessionId, tokenHash: this.crypto.hash('refresh', swap.next), expiresAt },
       });
-      await tx.refreshToken.update({ where: { id: found.id }, data: { replacedById: created.id } });
+      await tx.refreshToken.update({ where: { id: swap.id }, data: { replacedById: created.id } });
       await tx.session.update({
-        where: { id: session.id },
+        where: { id: sessionId },
         data: { lastUsedAt: now, expiresAt, ip: client.ip, device: client.device },
       });
       return true;
     });
-    if (!swapped) {
-      await this.reused(userId, app, session.id, client);
-      throw sessionEnded();
-    }
-    return { accessToken: await this.signAccess(userId, session.id, app), refreshToken: next };
   }
 
   async signOut(auth: { userId: string; sessionId: string; app: PhoneApp }, client: ClientInfo) {
