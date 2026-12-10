@@ -58,4 +58,11 @@ describe('validateEnv', () => {
       /COOKIE_SECURE/,
     );
   });
+
+  it('reads which proxies to trust, and refuses trusting every proxy', () => {
+    expect(validateEnv(base).TRUST_PROXY).toBe(false);
+    expect(validateEnv({ ...base, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(validateEnv({ ...base, TRUST_PROXY: 'loopback' }).TRUST_PROXY).toBe('loopback');
+    expect(() => validateEnv({ ...base, TRUST_PROXY: 'true' })).toThrow(/TRUST_PROXY/);
+  });
 });

@@ -14,5 +14,9 @@ export const TEST_ENV = {
   AUTH_HASH_SECRET: 'test-hash-secret-0123456789abcdefghijklmnopqr',
   AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
   SMS_PROVIDER: 'log',
+  EMAIL_PROVIDER: 'log',
+  ADMIN_APP_URL: 'http://localhost:5173',
   COOKIE_SECURE: 'false',
+  // Lets each test file use its own X-Forwarded-For address, so rate limits stay per file.
+  TRUST_PROXY: 'loopback',
 } as const;

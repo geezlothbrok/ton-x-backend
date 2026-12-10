@@ -33,6 +33,15 @@ export default async function setup(): Promise<void> {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
 
+  // Start every run with empty tables (allowed only in a *_test database; see above).
+  const db = new pg.Client({ connectionString: TEST_ENV.DATABASE_URL });
+  await db.connect();
+  try {
+    await db.query('TRUNCATE users, staff, phone_codes, audit_events RESTART IDENTITY CASCADE');
+  } finally {
+    await db.end();
+  }
+
   // Start every run with empty rate limits and locks, on the test Redis database only.
   const redisUrl = new URL(TEST_ENV.REDIS_URL);
   if (redisUrl.pathname !== '/1') {

@@ -1,0 +1,73 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { ApiBody, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { RequirePermission } from '../access/permission.guard.js';
+import { CurrentStaff } from '../admin-auth/staff-auth.guard.js';
+import type { StaffWithSession } from '../admin-auth/staff-auth.service.js';
+import { apiSchema } from '../common/api-schema.js';
+import { Client, type ClientInfo } from '../common/client-info.js';
+import { ZodPipe } from '../common/zod.pipe.js';
+import { AdminCustomersService } from './admin-customers.service.js';
+
+const listQuery = z.object({
+  filter: z.enum(['all', 'person', 'business', 'blocked']).default('all'),
+  q: z.string().max(80).default(''),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+const blockBody = z.object({
+  length: z.enum(['7d', '30d', 'review']),
+  reason: z.string().max(500),
+});
+const idParam = new ZodPipe(z.uuid());
+
+/** Admin Customers (ACustomers, ACustomer). */
+@ApiTags('admin customers')
+@Controller({ path: 'admin/customers', version: '1' })
+export class AdminCustomersController {
+  constructor(private readonly customers: AdminCustomersService) {}
+
+  @Get()
+  @RequirePermission('customers.view')
+  @ApiOperation({ summary: 'Customers, newest first; search by name or phone' })
+  @ApiQuery({ name: 'filter', required: false, enum: ['all', 'person', 'business', 'blocked'] })
+  @ApiQuery({ name: 'q', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  list(@Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
+    return this.customers.list(q.filter, q.q, q.limit);
+  }
+
+  @Get(':id')
+  @RequirePermission('customers.view')
+  @ApiOperation({ summary: 'One customer' })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  detail(@Param('id', idParam) id: string) {
+    return this.customers.detail(id);
+  }
+
+  @Post(':id/block')
+  @HttpCode(200)
+  @RequirePermission('customers.change')
+  @ApiOperation({ summary: 'Block a customer for 7 days, 30 days or until reviewed' })
+  @ApiBody({ schema: apiSchema(blockBody) })
+  @ApiResponse({ status: 409, description: '`ALREADY_BLOCKED`' })
+  @ApiResponse({ status: 422, description: '`REASON_NEEDED`' })
+  block(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id', idParam) id: string,
+    @Body(new ZodPipe(blockBody)) body: z.infer<typeof blockBody>,
+    @Client() client: ClientInfo,
+  ) {
+    return this.customers.block(auth.staff, id, body.length, body.reason, client);
+  }
+
+  @Delete(':id/block')
+  @RequirePermission('customers.change')
+  @ApiOperation({ summary: 'Lift the block' })
+  unblock(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id', idParam) id: string,
+    @Client() client: ClientInfo,
+  ) {
+    return this.customers.unblock(auth.staff, id, client);
+  }
+}

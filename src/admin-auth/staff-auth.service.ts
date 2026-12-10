@@ -2,14 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import type { Redis } from 'ioredis';
-import { isPermission, ROLE_LABEL, type Permission } from '../access/permissions.js';
-import { AuditService, type AuditActor } from '../audit/audit.service.js';
+import { isPermission, type Permission } from '../access/permissions.js';
+import { AuditService } from '../audit/audit.service.js';
+import { staffActor } from './actor.js';
 import { matchTotp } from '../auth/totp.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Session, Staff } from '../generated/prisma/client.js';
+import type { Prisma, Session, Staff } from '../generated/prisma/client.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { REDIS } from '../redis/redis.module.js';
 
@@ -37,12 +38,7 @@ interface Ticket {
   wrong: number;
 }
 
-const actorOf = (s: Staff): AuditActor => ({
-  type: 'admin',
-  id: s.id,
-  role: ROLE_LABEL[s.role],
-  name: s.fullName,
-});
+const actorOf = staffActor;
 
 /**
  * Staff sign-in (D-007): email and password (Argon2id), then a code from an authenticator
@@ -151,38 +147,59 @@ export class StaffAuthService implements OnModuleInit {
     if ((await this.redis.del(key)) !== 1) throw apiError(401, 'TICKET_EXPIRED');
     await this.redis.set(lastKey, String(step), 'EX', 120);
 
-    const cookieToken = this.crypto.token();
-    const expiresAt = new Date(Date.now() + STAFF_SESSION_MS);
-    await this.prisma.$transaction(async (tx) => {
-      const session = await tx.session.create({
-        data: {
-          app: 'admin',
-          staffId: staff.id,
-          tokenHash: this.crypto.hash('staff-session', cookieToken),
-          device: client.device,
-          ip: client.ip,
-          expiresAt,
-        },
-      });
+    const opened = await this.prisma.$transaction(async (tx) => {
       await tx.staff.update({
         where: { id: staff.id },
-        data: { failedLogins: 0, lockedUntil: null, lastSeenAt: new Date() },
+        data: { failedLogins: 0, lockedUntil: null },
       });
-      await this.audit.write(
-        {
-          actor: actorOf(staff),
-          action: 'staff.signed_in',
-          category: 'authentication',
-          resource: { type: 'session', id: session.id },
-          outcome: 'success',
-          source: 'admin_dashboard',
-          client,
-          related: { staffId: staff.id },
-        },
-        tx,
-      );
+      return this.openSession(tx, staff, client, 'staff.signed_in');
     });
-    return { user: viewOf(staff), cookieToken, expiresAt };
+    return { user: viewOf(staff), ...opened };
+  }
+
+  /** Opens a staff session (cookie token stored as a hash) and records it. */
+  async openSession(
+    tx: Prisma.TransactionClient,
+    staff: Staff,
+    client: ClientInfo,
+    action: 'staff.signed_in' | 'staff.invite_accepted',
+  ): Promise<{ cookieToken: string; expiresAt: Date }> {
+    const cookieToken = this.crypto.token();
+    const expiresAt = new Date(Date.now() + STAFF_SESSION_MS);
+    const session = await tx.session.create({
+      data: {
+        app: 'admin',
+        staffId: staff.id,
+        tokenHash: this.crypto.hash('staff-session', cookieToken),
+        device: client.device,
+        ip: client.ip,
+        expiresAt,
+      },
+    });
+    await tx.staff.update({ where: { id: staff.id }, data: { lastSeenAt: new Date() } });
+    await this.audit.write(
+      {
+        actor: actorOf(staff),
+        action,
+        category: 'authentication',
+        resource: { type: 'session', id: session.id },
+        outcome: 'success',
+        source: 'admin_dashboard',
+        client,
+        related: { staffId: staff.id },
+      },
+      tx,
+    );
+    return { cookieToken, expiresAt };
+  }
+
+  /** Refuses a code from an authenticator app that was already used (replay). */
+  async claimTotpStep(staffId: string, step: number): Promise<boolean> {
+    const key = `totp-last:${staffId}`;
+    const last = Number((await this.redis.get(key)) ?? -1);
+    if (step <= last) return false;
+    await this.redis.set(key, String(step), 'EX', 120);
+    return true;
   }
 
   /** The person behind a session cookie, or null. Ends idle and expired sessions. */
@@ -299,7 +316,7 @@ export class StaffAuthService implements OnModuleInit {
   }
 }
 
-function viewOf(s: Staff): AdminUserView {
+export function viewOf(s: Staff): AdminUserView {
   return {
     id: s.id,
     fullName: s.fullName,

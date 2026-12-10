@@ -1,15 +1,21 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { AccountsModule } from './accounts/accounts.module.js';
 import { AdminAuthModule } from './admin-auth/admin-auth.module.js';
+import { AdminCustomersModule } from './admin-customers/admin-customers.module.js';
 import { AuditModule } from './audit/audit.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { validateEnv } from './config/env.js';
 import { CryptoModule } from './crypto/crypto.service.js';
+import { CustomersModule } from './customers/customers.module.js';
+import { DriversModule } from './drivers/drivers.module.js';
+import { EmailModule } from './email/email.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { RateLimitModule } from './rate-limit/rate-limit.service.js';
 import { RedisModule } from './redis/redis.module.js';
 import { SmsModule } from './sms/sms.module.js';
+import { TeamModule } from './team/team.module.js';
 
 /**
  * Root module. Each business domain (auth, users, vehicles, bookings, dispatch, trips, …)
@@ -27,10 +33,16 @@ import { SmsModule } from './sms/sms.module.js';
     CryptoModule,
     RateLimitModule,
     SmsModule,
+    EmailModule,
     AuditModule,
+    AccountsModule,
     HealthModule,
     AuthModule,
     AdminAuthModule,
+    CustomersModule,
+    DriversModule,
+    AdminCustomersModule,
+    TeamModule,
   ],
 })
 export class AppModule {}

@@ -1,5 +1,6 @@
 import { type INestApplication, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { requestIdMiddleware } from './common/client-info.js';
@@ -15,6 +16,10 @@ export const API_DEFAULT_VERSION = '1';
 export function configureApp(app: INestApplication): void {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
 
+  (app as unknown as NestExpressApplication).set(
+    'trust proxy',
+    config.get('TRUST_PROXY', { infer: true }),
+  );
   app.use(requestIdMiddleware);
   app.use(helmet());
   app.enableCors({

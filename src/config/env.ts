@@ -46,6 +46,25 @@ export const envSchema = z
      */
     SMS_PROVIDER: z.enum(['log']).default('log'),
 
+    /** How email is sent (staff invites, password resets). `log`: development only. */
+    EMAIL_PROVIDER: z.enum(['log']).default('log'),
+
+    /** The admin dashboard's address, for links in staff emails. */
+    ADMIN_APP_URL: z.url().default('http://localhost:5173'),
+
+    /**
+     * Which proxies to trust for the caller's address (X-Forwarded-For), as Express takes it:
+     * "false" (default, direct connections), a hop count such as "1", or "loopback" and
+     * address lists. Rate limits and audit records use the address this gives.
+     */
+    TRUST_PROXY: z
+      .string()
+      .default('false')
+      .transform((v): boolean | number | string =>
+        v === 'false' ? false : /^\d+$/.test(v) ? Number(v) : v,
+      )
+      .refine((v) => v !== 'true', 'name the proxy (hop count or addresses), never "true"'),
+
     /** Send the staff session cookie only over HTTPS. Defaults to on in production. */
     COOKIE_SECURE: z
       .enum(['true', 'false'])
@@ -59,6 +78,13 @@ export const envSchema = z
         code: 'custom',
         path: ['SMS_PROVIDER'],
         message: '"log" never sends texts and is refused in production',
+      });
+    }
+    if (env.EMAIL_PROVIDER === 'log') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message: '"log" never sends email and is refused in production',
       });
     }
     if (env.COOKIE_SECURE === false) {

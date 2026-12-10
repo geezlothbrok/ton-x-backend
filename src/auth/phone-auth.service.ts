@@ -4,6 +4,12 @@ import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import {
+  customerView,
+  driverView,
+  type CustomerUserView,
+  type DriverUserView,
+} from '../accounts/views.js';
 import { Prisma, type CustomerProfile, type DriverProfile } from '../generated/prisma/client.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { SmsSender } from '../sms/sms.module.js';
@@ -23,23 +29,6 @@ const LIMITS = {
   codesPerIp: { limit: 30, windowSec: 60 * 60 },
   checksPerIp: { limit: 60, windowSec: 10 * 60 },
 };
-
-export interface CustomerUserView {
-  id: string;
-  phone: string;
-  fullName?: string;
-  email?: string;
-  bookingFor?: 'personal' | 'business';
-  businessName?: string;
-}
-
-export interface DriverUserView {
-  id: string;
-  phone: string;
-  fullName?: string;
-  approval: DriverProfile['approval'];
-  welcomed: boolean;
-}
 
 export type VerifyResult =
   | { app: 'customer'; tokens: TokenPair; user: CustomerUserView; isNew: boolean }
@@ -266,25 +255,4 @@ export class PhoneAuthService {
     });
     return apiError(429, 'CODE_LOCKED', { lockedUntil: until.toISOString() });
   }
-}
-
-function customerView(id: string, phone: string, p: CustomerProfile): CustomerUserView {
-  return {
-    id,
-    phone,
-    ...(p.fullName && { fullName: p.fullName }),
-    ...(p.email && { email: p.email }),
-    ...(p.bookingFor && { bookingFor: p.bookingFor }),
-    ...(p.businessName && { businessName: p.businessName }),
-  };
-}
-
-function driverView(id: string, phone: string, p: DriverProfile): DriverUserView {
-  return {
-    id,
-    phone,
-    ...(p.fullName && { fullName: p.fullName }),
-    approval: p.approval,
-    welcomed: p.welcomedAt !== null,
-  };
 }

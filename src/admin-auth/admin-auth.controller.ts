@@ -9,6 +9,7 @@ import { ZodPipe } from '../common/zod.pipe.js';
 import type { Env } from '../config/env.js';
 import { CurrentStaff, STAFF_COOKIE, StaffAuth } from './staff-auth.guard.js';
 import { StaffAuthService, type StaffWithSession } from './staff-auth.service.js';
+import { StaffOnboardingService } from './staff-onboarding.service.js';
 
 const loginBody = z.object({
   email: z.string().trim().max(254).pipe(z.email()),
@@ -19,6 +20,10 @@ const codeBody = z.object({
   code: z.string().regex(/^\d{6}$/, 'The code has 6 digits'),
 });
 const renameBody = z.object({ fullName: z.string().trim().min(2).max(80) });
+const tokenBody = z.object({ token: z.string().min(20).max(100) });
+const passwordBody = tokenBody.extend({ password: z.string().min(1).max(200) });
+const forgotBody = z.object({ email: z.string().trim().max(254) });
+const ok = z.object({ ok: z.literal(true) });
 const adminUser = z.object({
   id: z.uuid(),
   fullName: z.string(),
@@ -36,6 +41,7 @@ export class AdminAuthController {
 
   constructor(
     private readonly auth: StaffAuthService,
+    private readonly onboarding: StaffOnboardingService,
     config: ConfigService<Env, true>,
   ) {
     const secure =
@@ -104,5 +110,72 @@ export class AdminAuthController {
     await this.auth.logout(auth, c);
     res.clearCookie(STAFF_COOKIE, this.cookie);
     return { ok: true as const };
+  }
+
+  @Post('invite/check')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Invite page: who the emailed link is for' })
+  @ApiBody({ schema: apiSchema(tokenBody) })
+  @ApiOkResponse({ schema: apiSchema(z.object({ fullName: z.string(), email: z.string() })) })
+  @ApiResponse({ status: 410, description: '`INVITE_EXPIRED` (used, cancelled or over 7 days)' })
+  checkInvite(@Body(new ZodPipe(tokenBody)) b: z.infer<typeof tokenBody>, @Client() c: ClientInfo) {
+    return this.onboarding.checkInvite(b.token, c);
+  }
+
+  @Post('invite/accept')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Invite step 1: choose a password; returns the authenticator link and a ticket',
+  })
+  @ApiBody({ schema: apiSchema(passwordBody) })
+  @ApiOkResponse({
+    schema: apiSchema(z.object({ ticket: z.string(), otpauthUri: z.string(), key: z.string() })),
+  })
+  @ApiResponse({ status: 422, description: '`PASSWORD_TOO_SHORT {least}`, `PASSWORD_HAS_EMAIL`' })
+  acceptInvite(
+    @Body(new ZodPipe(passwordBody)) b: z.infer<typeof passwordBody>,
+    @Client() c: ClientInfo,
+  ) {
+    return this.onboarding.acceptInvite(b.token, b.password, c);
+  }
+
+  @Post('invite/totp')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Invite step 2: one code from the authenticator app; signs in' })
+  @ApiBody({ schema: apiSchema(codeBody) })
+  @ApiOkResponse({ schema: apiSchema(adminUser) })
+  @ApiResponse({ status: 401, description: '`WRONG_CODE`, `TICKET_EXPIRED`' })
+  async confirmInvite(
+    @Body(new ZodPipe(codeBody)) b: z.infer<typeof codeBody>,
+    @Client() c: ClientInfo,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { user, cookieToken, expiresAt } = await this.onboarding.confirmInvite(
+      b.ticket,
+      b.code,
+      c,
+    );
+    res.cookie(STAFF_COOKIE, cookieToken, { ...this.cookie, expires: expiresAt });
+    return user;
+  }
+
+  @Post('forgot')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Email a 1-hour reset link (same answer for every email)' })
+  @ApiBody({ schema: apiSchema(forgotBody) })
+  @ApiOkResponse({ schema: apiSchema(ok) })
+  forgot(@Body(new ZodPipe(forgotBody)) b: z.infer<typeof forgotBody>, @Client() c: ClientInfo) {
+    return this.onboarding.forgot(b.email, c);
+  }
+
+  @Post('reset')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Set a new password from the emailed link; ends every session' })
+  @ApiBody({ schema: apiSchema(passwordBody) })
+  @ApiOkResponse({ schema: apiSchema(ok) })
+  @ApiResponse({ status: 410, description: '`RESET_EXPIRED`' })
+  @ApiResponse({ status: 422, description: '`PASSWORD_TOO_SHORT {least}`, `PASSWORD_HAS_EMAIL`' })
+  reset(@Body(new ZodPipe(passwordBody)) b: z.infer<typeof passwordBody>, @Client() c: ClientInfo) {
+    return this.onboarding.reset(b.token, b.password, c);
   }
 }

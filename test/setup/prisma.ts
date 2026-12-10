@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../src/generated/prisma/client.js';
 import { TEST_ENV } from './test-env.js';
@@ -7,10 +8,10 @@ export function testPrisma(): PrismaClient {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString: TEST_ENV.DATABASE_URL }) });
 }
 
-let n = 0;
-/** A phone number no other test uses: +23320 + 7 digits from the time and a counter. */
+/**
+ * A random Ghana mobile number (+2332 and 8 digits: 100 million choices), so test files
+ * running side by side do not pick the same one. Each run starts from empty tables.
+ */
 export function uniquePhone(): string {
-  n += 1;
-  const digits = String((Date.now() % 100_000) * 100 + (n % 100)).padStart(7, '0');
-  return `+23320${digits}`;
+  return `+2332${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
 }
