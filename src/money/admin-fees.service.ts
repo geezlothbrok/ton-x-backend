@@ -7,6 +7,8 @@ import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma, Staff } from '../generated/prisma/client.js';
+import { feeReceived, feeReminder } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { toCedis } from '../pricing/money.js';
 import { FeesLedger } from './fees-ledger.service.js';
 import {
@@ -69,8 +71,7 @@ const remindedToday = (r: { remindedAt: Date | null }, now: Date) =>
 
 /**
  * Driver fees (AFees; D-055): each driver's weekly statements, payments to check, and late
- * fees that keep drivers offline. Reminders are recorded here; sending the message comes
- * with notifications (Phase 5 step 2).
+ * fees that keep drivers offline. Reminders and "received" tell the driver (D-056).
  */
 @Injectable()
 export class AdminFeesService {
@@ -78,7 +79,23 @@ export class AdminFeesService {
     private readonly prisma: PrismaService,
     private readonly ledger: FeesLedger,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  /** The driver's reminder; one per statement per day. */
+  private remindDriver(tx: Prisma.TransactionClient, r: Row, late: boolean, now: Date) {
+    return this.notifications.notify(tx, {
+      userId: r.driverId,
+      app: 'driver',
+      draft: feeReminder({
+        amount: toCedis(r.amountP),
+        reference: feeReference(r.number),
+        dueOn: r.dueOn,
+        late,
+      }),
+      dedupeKey: `fee_reminder:${r.id}:${ymd(now)}`,
+    });
+  }
 
   async list(q: FeesQuery, now = new Date()): Promise<z.infer<typeof feeListView>> {
     await this.ledger.syncAll(now);
@@ -152,6 +169,13 @@ export class AdminFeesService {
           data: { receivedAt: now, receivedById: staff.id },
         });
       const unlocks = was === 'late';
+      if (r.amountP > 0)
+        await this.notifications.notify(tx, {
+          userId: r.driverId,
+          app: 'driver',
+          draft: feeReceived({ amount: toCedis(r.amountP), reference: feeReference(r.number) }),
+          dedupeKey: `fee_received:${r.id}`,
+        });
       await this.audit.write(
         {
           actor: staffActor(staff),
@@ -179,7 +203,7 @@ export class AdminFeesService {
     });
   }
 
-  /** "Remind": once a day, for fees still owed (the message is sent from step 2). */
+  /** "Remind": once a day, for fees still owed; the driver gets an alert and a list entry. */
   async remind(staff: Staff, ref: string, client: ClientInfo, now = new Date()) {
     return this.prisma.$transaction(async (tx) => {
       const found = await this.find(tx, ref);
@@ -190,6 +214,7 @@ export class AdminFeesService {
         throw apiError(409, 'NOTHING_TO_REMIND');
       if (remindedToday(r, now)) throw apiError(409, 'REMINDED_TODAY');
       await tx.driverFeeStatement.update({ where: { id: r.id }, data: { remindedAt: now } });
+      await this.remindDriver(tx, r, status === 'late', now);
       await this.audit.write(
         {
           actor: staffActor(staff),
@@ -229,7 +254,8 @@ export class AdminFeesService {
           data: { remindedAt: now },
         });
       const correlationId = randomUUID();
-      for (const r of due)
+      for (const r of due) {
+        await this.remindDriver(tx, r, true, now);
         await this.audit.write(
           {
             actor: staffActor(staff),
@@ -245,6 +271,7 @@ export class AdminFeesService {
           },
           tx,
         );
+      }
       return { reminded: due.length, alreadyToday: rows.length - due.length };
     });
   }

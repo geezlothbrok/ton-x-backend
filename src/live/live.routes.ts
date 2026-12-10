@@ -1,4 +1,5 @@
 import { tripNumber } from '../bookings/trip-number.js';
+import { eventIdOf } from '../notifications/notification.rules.js';
 import type { LiveDataOf, LiveType } from './live.events.js';
 
 /**
@@ -33,6 +34,7 @@ export type LiveNotice =
       h: number | null;
       at: string | null;
     }
+  | { t: 'note'; id: string; u: string; a: string; k: string }
   | { t: 'session'; s: string };
 
 export interface Delivery<T extends LiveType = LiveType> {
@@ -136,6 +138,17 @@ export async function deliveriesFor(n: LiveNotice, look: LiveLookup): Promise<De
         out.push(d);
       }
       return out;
+    }
+    case 'note': {
+      if (n.a !== 'customer' && n.a !== 'driver') return [];
+      const d: Delivery<'notification.new'> = {
+        rooms: [`${n.a}:${n.u}`],
+        type: 'notification.new',
+        // The same event id a push for it carries (D-039, D-056).
+        id: eventIdOf(n.id),
+        data: { id: n.id, kind: n.k as LiveDataOf<'notification.new'>['kind'] },
+      };
+      return [d];
     }
     case 'session':
       return [];

@@ -53,6 +53,12 @@ export const envSchema = z
      */
     MAPS_PROVIDER: z.enum(['estimate']).default('estimate'),
 
+    /**
+     * How push notifications are sent (D-056). `log` writes them to the server log and never
+     * sends: development and tests only. The real provider comes in Phase 5 step 3.
+     */
+    PUSH_PROVIDER: z.enum(['log']).default('log'),
+
     /** How email is sent (staff invites, password resets). `log`: development only. */
     EMAIL_PROVIDER: z.enum(['log']).default('log'),
 
@@ -138,6 +144,13 @@ export const envSchema = z
         code: 'custom',
         path: ['MAPS_PROVIDER'],
         message: '"estimate" guesses road distances and is refused in production',
+      });
+    }
+    if (env.PUSH_PROVIDER === 'log') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUSH_PROVIDER'],
+        message: '"log" never sends push notifications and is refused in production',
       });
     }
     if (env.EMAIL_PROVIDER === 'log') {

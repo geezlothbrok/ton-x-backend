@@ -340,6 +340,14 @@ describe('trip (e2e)', () => {
       .send(meta({ receivedBy: 'Kwame Asante', photo: proof.info, signature: SIGNATURE }))
       .expect(200);
     expect(collect.body.status).toBe('collect');
+    const [news] = (await customer.as.get('/customers/me/notifications').expect(200)).body as {
+      title: string;
+      link?: object;
+    }[];
+    expect(news).toMatchObject({
+      title: expect.stringMatching(/^Your goods arrived in /),
+      link: { pathname: '/trips/[id]', params: { id } },
+    });
     await sendPhoto(d, proof);
     await customer.as
       .post(`/trips/${id}/rating`)

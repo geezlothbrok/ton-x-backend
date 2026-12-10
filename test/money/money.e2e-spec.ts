@@ -331,6 +331,22 @@ describe('money (e2e)', () => {
     });
     expect(audit.map((a) => a.action).sort()).toEqual(['fee.received', 'fee.reminded']);
     await finance.post('/admin/fees/TXD-999999/received').expect(404);
+
+    // The driver's list: one reminder for the day, then "received" (D-056).
+    const news = (await d.as.get('/drivers/me/notifications').expect(200)).body as {
+      title: string;
+      body: string;
+      link: string | null;
+    }[];
+    expect(news.map((n) => n.title)).toEqual(['Fees received', 'Your TON X fees are late']);
+    expect(news[1]).toMatchObject({
+      body: `GH₵ 67.50 was due on ${new Date(`${row.dueOn}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}. Pay it to go online again. Reference ${row.id}.`,
+      link: '/fees',
+    });
+    expect(news[0]).toMatchObject({
+      body: `We received GH₵ 67.50 for ${row.id}. Thank you.`,
+      link: '/earnings',
+    });
   });
 
   it('refuses to delete a driver account while fees are owed', async () => {

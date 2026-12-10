@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import pg from 'pg';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { LATER_CURRENT_MINUTES } from '../dispatch/rules.js';
 import { deliveriesFor, type LiveLookup, type LiveNotice } from './live.routes.js';
 import { LiveServer } from './live.server.js';
@@ -70,6 +71,7 @@ export class LiveListener implements OnApplicationBootstrap, OnApplicationShutdo
     config: ConfigService<Env, true>,
     private readonly prisma: PrismaService,
     private readonly server: LiveServer,
+    private readonly notifications: NotificationsService,
   ) {
     this.url = config.get('DATABASE_URL', { infer: true });
   }
@@ -99,6 +101,8 @@ export class LiveListener implements OnApplicationBootstrap, OnApplicationShutdo
       this.server.endSession(notice.s);
       return;
     }
+    // Saved and committed: send its push or text now rather than at the next sweep.
+    if (notice.t === 'note') this.notifications.kick();
     // A driver change moves the trip: forget the cached one so the next position is right.
     if (notice.t === 'booking') this.trips.clear();
     for (const d of await deliveriesFor(notice, this.lookup)) this.server.deliver(d);

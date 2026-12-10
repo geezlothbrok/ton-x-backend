@@ -11,6 +11,8 @@ import { PrismaService } from '../database/prisma.service.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import type { GoodsKindName, WeightName } from '../eligibility/journey.js';
 import { Prisma, type Booking, type BookingOffer, type Staff } from '../generated/prisma/client.js';
+import { tripAccepted } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { DONE_SHOWN_MINUTES } from '../trips/loading.js';
 import { DispatchQueue } from './dispatch.queue.js';
 import {
@@ -92,6 +94,7 @@ export class DispatchService implements OnModuleInit {
     private readonly eligibility: EligibilityService,
     private readonly audit: AuditService,
     private readonly crypto: CryptoService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit() {
@@ -490,6 +493,25 @@ export class DispatchService implements OnModuleInit {
         assignedById: staffId,
         pinEnc: b.pinEnc ?? this.crypto.encrypt(Buffer.from(pin)),
       },
+    });
+    // Tell the customer (D-056); a changed driver tells them again.
+    const [driver, vehicle] = await Promise.all([
+      tx.driverProfile.findUnique({ where: { userId: driverId }, select: { fullName: true } }),
+      tx.vehicle.findUnique({
+        where: { id: vehicleId },
+        select: { truckType: { select: { name: true } } },
+      }),
+    ]);
+    await this.notifications.notify(tx, {
+      userId: b.customerId,
+      app: 'customer',
+      draft: tripAccepted({
+        trip: tripNumber(b.number),
+        driver: driver?.fullName ?? 'Your driver',
+        truck: vehicle?.truckType.name ?? 'your truck',
+        pickupAt: b.pickupAt,
+      }),
+      dedupeKey: `trip_accepted:${b.id}:${driverId}`,
     });
   }
 

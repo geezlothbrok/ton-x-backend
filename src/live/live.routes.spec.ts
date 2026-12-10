@@ -27,6 +27,22 @@ describe('live routes', () => {
     expect(d.rooms).toEqual(['customer:c1', 'driver:d1', 'staff:bookings']);
   });
 
+  it('tells only the person a new notification is for, with the id its push carries', async () => {
+    const [d] = await deliveriesFor(
+      { t: 'note', id: 'n1', u: 'd1', a: 'driver', k: 'fee_reminder' },
+      look(),
+    );
+    expect(d).toEqual({
+      rooms: ['driver:d1'],
+      type: 'notification.new',
+      id: 'notification:n1',
+      data: { id: 'n1', kind: 'fee_reminder' },
+    });
+    expect(
+      await deliveriesFor({ t: 'note', id: 'n2', u: 's1', a: 'staff', k: 'staff_message' }, look()),
+    ).toEqual([]);
+  });
+
   it('sends nothing for a booking that is gone', async () => {
     const out = await deliveriesFor(
       { t: 'booking', id: 'e3', b: 'gone', k: 'cancelled' },

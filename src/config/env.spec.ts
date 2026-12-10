@@ -57,6 +57,11 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER/);
   });
 
+  it('refuses the development push stand-in in production', () => {
+    expect(validateEnv(base).PUSH_PROVIDER).toBe('log');
+    expect(() => validateEnv({ ...base, NODE_ENV: 'production' })).toThrow(/PUSH_PROVIDER/);
+  });
+
   it('refuses an insecure staff cookie in production', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production', COOKIE_SECURE: 'false' })).toThrow(
       /COOKIE_SECURE/,

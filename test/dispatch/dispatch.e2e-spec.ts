@@ -271,6 +271,14 @@ describe('dispatch (e2e)', () => {
     });
     expect(trip.body.pin).toMatch(/^\d{4}$/);
     expect((await a.as.get('/drivers/me/trip').expect(200)).body.id).toBe(id);
+    // The customer's list says who is coming (D-056).
+    const news = (await customer.as.get('/customers/me/notifications').expect(200)).body;
+    expect(news).toContainEqual(
+      expect.objectContaining({
+        title: 'Kofi Mensah is on the way',
+        link: { pathname: '/trips/[id]', params: { id } },
+      }),
+    );
     // The driver's phone never gets the PIN.
     expect(JSON.stringify(won.body)).not.toContain(trip.body.pin as string);
 
@@ -438,6 +446,9 @@ describe('dispatch (e2e)', () => {
       driver: { id: g.userId, name: 'Esi Darko', plate: g.plate },
       truckAt: { position: { lat: expect.any(Number), lng: expect.any(Number) } },
     });
+    expect((await customer.as.get('/customers/me/notifications').expect(200)).body).toContainEqual(
+      expect.objectContaining({ title: 'Esi Darko is on the way' }),
+    );
     const events = (given.body as { events: { text: string }[] }).events;
     expect(events.map((e) => e.text)).toContain('Given to Esi Darko by Abena Dispatcher');
     expect(await offerOf(g)).toBeNull();

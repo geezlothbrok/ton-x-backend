@@ -28,6 +28,8 @@ import type {
   StartBody,
   StepMeta,
 } from './trip.schemas.js';
+import { tripDelivered } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaService | Tx;
@@ -54,6 +56,7 @@ export class TripStepsService {
     private readonly prisma: PrismaService,
     private readonly dispatch: DispatchService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** The trip a step is for: the one under way, or a finished one the driver has open. */
@@ -161,6 +164,19 @@ export class TripStepsService {
       });
       await this.event(tx, b, 'delivered', driverId, body, at, {
         data: { receivedBy: body.receivedBy },
+      });
+      const dropoff = await tx.bookingStop.findFirst({
+        where: { bookingId: b.id, kind: 'dropoff' },
+        select: { area: true, title: true },
+      });
+      await this.notifications.notify(tx, {
+        userId: b.customerId,
+        app: 'customer',
+        draft: tripDelivered({
+          trip: tripNumber(b.number),
+          place: dropoff?.area ?? dropoff?.title ?? 'the drop-off',
+        }),
+        dedupeKey: `trip_delivered:${b.id}`,
       });
     });
   }

@@ -49,6 +49,20 @@ export const liveData = {
   'fleet.position': z.object({ driverId: z.string(), ...point }),
   /** A driver went online or offline (staff with "See the live map"). */
   'fleet.changed': z.object({ driverId: z.string(), online: z.boolean() }),
+  /**
+   * A new notification for this person in this app (D-056). `id` is the notification's id;
+   * a push for it carries the same event id, so the app shows it once.
+   */
+  'notification.new': z.object({
+    id: z.string(),
+    kind: z.enum([
+      'trip_accepted',
+      'trip_delivered',
+      'fee_reminder',
+      'fee_received',
+      'staff_message',
+    ]),
+  }),
   /** News may have been missed (the server lost its feed for a moment): fetch again. */
   resync: z.object({}),
   /** The connection is about to close: `expired` (get a fresh token), `signed_out`. */
@@ -76,6 +90,7 @@ export const liveEvents = z.object({
   'chat.message': envelopeOf(liveData['chat.message']),
   'fleet.position': envelopeOf(liveData['fleet.position']),
   'fleet.changed': envelopeOf(liveData['fleet.changed']),
+  'notification.new': envelopeOf(liveData['notification.new']),
   resync: envelopeOf(liveData.resync),
   'session.ended': envelopeOf(liveData['session.ended']),
 } satisfies Record<LiveType, z.ZodType>);

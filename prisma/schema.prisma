@@ -55,6 +55,8 @@ model User {
   bookings      Booking[]
   promoUses     PromoRedemption[]
   feeStatements DriverFeeStatement[]
+  notifications Notification[]
+  pushTokens    PushToken[]
 
   @@map("users")
 }
@@ -559,6 +561,7 @@ model Staff {
   blocksLifted     AccountBlock[]       @relation("BlockLiftedBy")
   cashChecked      Booking[]            @relation("BookingCashCheckedBy")
   feesReceived     DriverFeeStatement[] @relation("FeeReceivedBy")
+  messagesSent     StaffMessage[]
 
   @@map("staff")
 }
@@ -606,6 +609,7 @@ model Session {
   user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
   staff         Staff?         @relation(fields: [staffId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]
+  pushTokens    PushToken[]
 
   @@index([userId])
   @@index([staffId])
@@ -1277,4 +1281,151 @@ model DriverFeeStatement {
   @@index([driverId, periodStart])
   @@index([dueOn])
   @@map("driver_fee_statements")
+}
+
+// ——— Notifications (Phase 5 step 2, D-056) ———
+
+/// What a notification is about (the text and link are made from it).
+enum NotificationKind {
+  trip_accepted
+  trip_delivered
+  fee_reminder
+  fee_received
+  staff_message
+}
+
+/// Which notification switch it follows (D-039). `essential` cannot be turned off.
+enum NotificationTopic {
+  essential
+  trip
+  general
+  promotions
+}
+
+enum DeliveryChannel {
+  push
+  sms
+}
+
+enum DeliveryStatus {
+  queued
+  sending
+  sent
+  failed
+  /// Not sent on purpose: the switch is off, no phone to push to, no number.
+  skipped
+}
+
+enum PushPlatform {
+  ios
+  android
+}
+
+enum MessageAudience {
+  drivers_online
+  all_drivers
+  all_customers
+  one
+}
+
+enum MessageChannel {
+  app
+  sms
+  both
+}
+
+/// One notification for one person in one app (CNotifications, DNotifications). It is the
+/// in-app list and the outbox: deliveries (push, text) are sent from it by the job queue
+/// after it is saved, so nothing is sent for a change that was rolled back. Its id is the
+/// event id push and the live channel share, so an app shows it once (D-039).
+model Notification {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  userId    String            @map("user_id") @db.Uuid
+  app       AppKind
+  kind      NotificationKind
+  topic     NotificationTopic
+  title     String
+  body      String
+  /// Icon name from the design system.
+  icon      String
+  /// The screen it opens: `{ pathname, params? }`.
+  link      Json?
+  /// The same news is saved once (e.g. one fee reminder per statement per day).
+  dedupeKey String?           @map("dedupe_key")
+  messageId String?           @map("message_id") @db.Uuid
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message    StaffMessage?          @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  deliveries NotificationDelivery[]
+
+  @@unique([userId, app, dedupeKey])
+  @@index([userId, app, createdAt])
+  @@index([messageId])
+  @@map("notifications")
+}
+
+/// The delivery log: one row per notification and channel, retried with growing waits.
+model NotificationDelivery {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  notificationId String          @map("notification_id") @db.Uuid
+  channel        DeliveryChannel
+  status         DeliveryStatus  @default(queued)
+  attempts       Int             @default(0)
+  nextAttemptAt  DateTime        @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  /// A worker is sending it until then; after that another worker may take it again.
+  lockedUntil    DateTime?       @map("locked_until") @db.Timestamptz(3)
+  sentAt         DateTime?       @map("sent_at") @db.Timestamptz(3)
+  /// Why it failed or was skipped (no personal details).
+  lastError      String?         @map("last_error")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, channel])
+  @@index([status, nextAttemptAt])
+  @@map("notification_deliveries")
+}
+
+/// A phone that can get push notifications, tied to the session that registered it: signing
+/// out or a session ending stops push to that phone.
+model PushToken {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  app        AppKind
+  sessionId  String       @map("session_id") @db.Uuid
+  token      String       @unique
+  platform   PushPlatform
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime     @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, app])
+  @@index([sessionId])
+  @@map("push_tokens")
+}
+
+/// A message staff sent from Messages (AMessages): one notification per person.
+model StaffMessage {
+  id        String          @id @default(uuid(7)) @db.Uuid
+  audience  MessageAudience
+  /// The person, for `one`.
+  toUserId  String?         @map("to_user_id") @db.Uuid
+  /// "126 drivers online" · "Kwame Mensah", as it was when sent.
+  label     String
+  channel   MessageChannel
+  title     String
+  body      String
+  count     Int
+  sentById  String?         @map("sent_by_id") @db.Uuid
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  sentBy        Staff?         @relation(fields: [sentById], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([createdAt])
+  @@map("staff_messages")
 }
