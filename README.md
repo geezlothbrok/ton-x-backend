@@ -4,7 +4,7 @@ The API for TON X, a truck-booking and logistics platform for Ghana. It serves t
 
 Built as a NestJS modular monolith: one deployable service, with one module per business area.
 
-> **Status: Phase 3 (database and backend foundation) in progress.** Step 1 is done: Prisma 7 with PostGIS, the Redis client, and a readiness check. Next: the schema for people and access, then sign-in.
+> **Status: Phase 3 (database and backend foundation) in progress.** Steps 1–2 are done: Prisma 7 with PostGIS, the Redis client, a readiness check, and the tables for people, access and the audit log. Next: sign-in.
 
 **Stack:** Node 24 · NestJS 12 (ESM) · TypeScript 6 (strict) · PostgreSQL 17 + PostGIS 3 · Prisma 7 · Redis 8 · Vitest · ESLint · Prettier · Docker
 
@@ -78,7 +78,8 @@ src/
   generated/       Prisma client (generated, not in git)
 prisma/            schema.prisma and SQL migrations
 prisma.config.ts   Prisma settings (reads DATABASE_URL)
-test/              end-to-end tests; test/setup makes the tonx_test database
+test/              end-to-end tests; test/database checks the database rules;
+                   test/setup makes the tonx_test database
 docker/postgres/   PostgreSQL 17 + PostGIS image (runs natively on Apple Silicon)
 Dockerfile         production image (multi-stage, runs as a non-root user)
 ```
@@ -89,4 +90,5 @@ Dockerfile         production image (multi-stage, runs as a non-root user)
 - **Versioned routes:** every controller declares `version: '1'`, so routes are served under `/api/v1/...`.
 - **Config:** read through `ConfigService`, never `process.env` directly (except in `src/config/env.ts`).
 - **Secrets:** only from the environment. Nothing secret is committed.
-- **Database:** queries go through `PrismaService`. PostGIS lives in the `extensions` schema; location columns are `geography(Point, 4326)` and use `$queryRaw` with template values, never string building. Schema changes are committed as migrations.
+- **Database:** queries go through `PrismaService`. PostGIS lives in the `extensions` schema; location columns are `geography(Point, 4326)` and use `$queryRaw` with template values, never string building. Schema changes are committed as migrations. Rules Prisma cannot express (CHECK constraints, the audit log's triggers) are written by hand at the end of a migration; Prisma leaves them alone, so changing them needs a new hand-written migration.
+- **Audit log:** append-only and hash-chained by the database itself. Never try to update or delete records; `audit_chain_breaks()` checks the chain.

@@ -16,3 +16,424 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+// ————————————————————————————————————————————————————————————————————————————
+// People and access (Phase 3 step 2, D-042)
+//
+// Customers and drivers are one `User` (identified by phone number) with a customer
+// profile, a driver profile, or both. Staff are separate accounts (email, password and
+// authenticator app) and never sign in to the phone apps.
+//
+// IDs are UUID version 7 (they sort by creation time). Column and table names are
+// snake_case in the database.
+// ————————————————————————————————————————————————————————————————————————————
+
+/// Which app a session, code or acceptance came from.
+enum AppKind {
+  customer
+  driver
+  admin
+}
+
+model User {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  /// E.164 ("+233245550142"). Unique while set; cleared when the account is deleted.
+  phone           String?   @unique
+  phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Account deleted by the person (DDelete): personal details are erased, the row stays
+  /// so trips and payments keep their history.
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  customer    CustomerProfile?
+  driver      DriverProfile?
+  identities  UserIdentity[]
+  sessions    Session[]
+  blocks      AccountBlock[]
+  acceptances PolicyAcceptance[]
+
+  @@map("users")
+}
+
+enum SocialProvider {
+  google
+  apple
+}
+
+/// A Google or Apple account linked to a user (the phone number is still verified by code).
+model UserIdentity {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  provider  SocialProvider
+  /// The provider's stable account id ("sub"), never the email.
+  subject   String
+  email     String?
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, subject])
+  @@index([userId])
+  @@map("user_identities")
+}
+
+enum BookingFor {
+  personal
+  business
+}
+
+/// Customer app account details and settings (CEditProfile, CSettings).
+model CustomerProfile {
+  userId       String      @id @map("user_id") @db.Uuid
+  fullName     String?     @map("full_name")
+  /// Lower-case.
+  email        String?
+  bookingFor   BookingFor? @map("booking_for")
+  businessName String?     @map("business_name")
+  /// Object-storage key of the profile photo (uploads arrive in Phase 4).
+  photoKey     String?     @map("photo_key")
+
+  tripAlerts   Boolean @default(true) @map("trip_alerts")
+  textMessages Boolean @default(true) @map("text_messages")
+  offers       Boolean @default(false)
+  general      Boolean @default(true)
+  sound        Boolean @default(true)
+  vibration    Boolean @default(true)
+  language     String  @default("en")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_profiles")
+}
+
+/// Where a driver is in sign-up. Only staff move a driver to `approved` or `needs_fix`.
+enum DriverApproval {
+  registering
+  pending
+  needs_fix
+  approved
+}
+
+/// Driver app account details and settings (DAccount, DSettings, DSafety).
+model DriverProfile {
+  userId         String         @id @map("user_id") @db.Uuid
+  /// As on the Ghana Card; only support can change it after approval.
+  fullName       String?        @map("full_name")
+  city           String?
+  approval       DriverApproval @default(registering)
+  approvedAt     DateTime?      @map("approved_at") @db.Timestamptz(3)
+  approvedById   String?        @map("approved_by_id") @db.Uuid
+  /// When the "You are approved" screen was seen.
+  welcomedAt     DateTime?      @map("welcomed_at") @db.Timestamptz(3)
+  emergencyName  String?        @map("emergency_name")
+  emergencyPhone String?        @map("emergency_phone")
+
+  loudRing        Boolean @default(true) @map("loud_ring")
+  voiceDirections Boolean @default(true) @map("voice_directions")
+  longTrips       Boolean @default(true) @map("long_trips")
+  sound           Boolean @default(true)
+  vibration       Boolean @default(true)
+  tripUpdates     Boolean @default(true) @map("trip_updates")
+  general         Boolean @default(true)
+  promotions      Boolean @default(false)
+  language        String  @default("en")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  approvedBy Staff? @relation("DriverApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([approval])
+  @@map("driver_profiles")
+}
+
+/// Which side of the account a block applies to.
+enum BlockScope {
+  customer
+  driver
+}
+
+enum BlockLength {
+  days_7  @map("7d")
+  days_30 @map("30d")
+  review
+}
+
+/// Blocks staff put on a customer or driver, with their history (ACustomer, ADriver).
+model AccountBlock {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  scope       BlockScope
+  length      BlockLength
+  reason      String
+  /// Null for "until someone reviews it".
+  until       DateTime?   @db.Timestamptz(3)
+  createdById String      @map("created_by_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  liftedAt    DateTime?   @map("lifted_at") @db.Timestamptz(3)
+  liftedById  String?     @map("lifted_by_id") @db.Uuid
+
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdBy Staff  @relation("BlockCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  liftedBy  Staff? @relation("BlockLiftedBy", fields: [liftedById], references: [id], onDelete: Restrict)
+
+  @@index([userId, scope])
+  @@map("account_blocks")
+}
+
+/// The role a staff member started from (ATeam). Their own permission list is what counts.
+enum StaffRole {
+  owner
+  dispatcher
+  support
+  finance
+}
+
+enum StaffStatus {
+  invited
+  active
+  off
+}
+
+/// Admin dashboard accounts (D-007, D-031).
+model Staff {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  /// Lower-case.
+  email         String      @unique
+  fullName      String      @map("full_name")
+  role          StaffRole
+  /// Permission names such as "bookings.assign" (D-031); checked by the server on every request.
+  permissions   String[]
+  status        StaffStatus @default(invited)
+  /// Argon2id. Null until the invite is accepted.
+  passwordHash  String?     @map("password_hash")
+  /// Authenticator-app secret, encrypted with the server's key (never stored in plain text).
+  totpSecret    Bytes?      @map("totp_secret")
+  totpEnabledAt DateTime?   @map("totp_enabled_at") @db.Timestamptz(3)
+  failedLogins  Int         @default(0) @map("failed_logins")
+  lockedUntil   DateTime?   @map("locked_until") @db.Timestamptz(3)
+  lastSeenAt    DateTime?   @map("last_seen_at") @db.Timestamptz(3)
+  invitedById   String?     @map("invited_by_id") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  invitedBy       Staff?          @relation("StaffInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  invited         Staff[]         @relation("StaffInvitedBy")
+  tokens          StaffToken[]
+  sessions        Session[]
+  approvedDrivers DriverProfile[] @relation("DriverApprovedBy")
+  blocksCreated   AccountBlock[]  @relation("BlockCreatedBy")
+  blocksLifted    AccountBlock[]  @relation("BlockLiftedBy")
+
+  @@map("staff")
+}
+
+enum StaffTokenPurpose {
+  invite
+  password_reset
+}
+
+/// One-time links emailed to staff. Only a hash of the token is stored.
+model StaffToken {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  staffId   String            @map("staff_id") @db.Uuid
+  purpose   StaffTokenPurpose
+  tokenHash String            @unique @map("token_hash")
+  expiresAt DateTime          @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?         @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+  @@map("staff_tokens")
+}
+
+/// One signed-in device. App sessions renew through refresh tokens; staff sessions use an
+/// httpOnly cookie whose token hash is kept here.
+model Session {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  app          AppKind
+  userId       String?   @map("user_id") @db.Uuid
+  staffId      String?   @map("staff_id") @db.Uuid
+  /// Staff cookie token (hash only). Null for app sessions.
+  tokenHash    String?   @unique @map("token_hash")
+  /// "Pixel 8, Android 17" or the browser, for "Signed-in devices".
+  device       String?
+  ip           String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt   DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// signed_out, refresh_reused, blocked, deleted, staff_off, expired…
+  revokeReason String?   @map("revoke_reason")
+
+  user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  staff         Staff?         @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@index([staffId])
+  @@map("sessions")
+}
+
+/// Rotating refresh tokens for the phone apps. Each use replaces the token; a used token
+/// presented again means it was copied, and the person is signed out everywhere (D-041).
+model RefreshToken {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(3)
+  replacedById String?   @unique @map("replaced_by_id") @db.Uuid
+
+  session    Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  replacedBy RefreshToken? @relation("RefreshRotation", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces   RefreshToken? @relation("RefreshRotation")
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+enum PhoneCodePurpose {
+  sign_in
+  change_phone
+}
+
+/// Text-message codes (6 digits, 5 minutes, 5 tries; D-041). Only a hash of the code is kept.
+model PhoneCode {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  phone       String
+  app         AppKind
+  purpose     PhoneCodePurpose
+  codeHash    String           @map("code_hash")
+  attempts    Int              @default(0)
+  maxAttempts Int              @default(5) @map("max_attempts")
+  expiresAt   DateTime         @map("expires_at") @db.Timestamptz(3)
+  consumedAt  DateTime?        @map("consumed_at") @db.Timestamptz(3)
+  ip          String?
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([phone, app, createdAt(sort: Desc)])
+  @@map("phone_codes")
+}
+
+/// Which version of each policy page a person agreed to, and when (D-021).
+model PolicyAcceptance {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  app        AppKind
+  /// "safety", "conduct", "prohibited-cargo", "terms", "privacy"…
+  policyId   String   @map("policy_id")
+  version    String
+  acceptedAt DateTime @default(now()) @map("accepted_at") @db.Timestamptz(3)
+  ip         String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, app, policyId, version])
+  @@map("policy_acceptances")
+}
+
+// ————————————————————————————————————————————————————————————————————————————
+// Audit log (Spec §22, D-035)
+//
+// Append-only and hash-chained. The database itself refuses updates, refuses deleting
+// records younger than 90 days, computes each record's hash and links it to the one before
+// (see the migration). Related ids are plain columns, not foreign keys: a record must
+// outlive whatever it describes.
+// ————————————————————————————————————————————————————————————————————————————
+
+enum ActorType {
+  customer
+  driver
+  admin
+  system
+}
+
+enum AuditCategory {
+  authentication
+  account
+  booking
+  trip
+  payment
+  vehicle
+  complaint
+  support
+  administration
+  security
+  system
+}
+
+enum AuditOutcome {
+  success
+  failure
+  denied
+  partial
+}
+
+enum AuditSource {
+  customer_app    @map("customer-app")
+  driver_app      @map("driver-app")
+  admin_dashboard @map("admin-dashboard")
+  api
+  background_job  @map("background-job")
+  integration
+}
+
+model AuditEvent {
+  /// Made by the writer, so a retried write is not recorded twice.
+  id            String        @id @db.Uuid
+  /// Order of the chain; set by the database when the record is written.
+  seq           BigInt        @unique @default(autoincrement())
+  occurredAt    DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actorType     ActorType     @map("actor_type")
+  actorId       String?       @map("actor_id") @db.Uuid
+  /// Role at the time: "Dispatcher", "Customer", or the job name.
+  actorRole     String        @map("actor_role")
+  actorName     String        @map("actor_name")
+  /// Standard name such as "customer.blocked".
+  action        String
+  category      AuditCategory
+  resourceType  String        @map("resource_type")
+  resourceId    String        @map("resource_id")
+  resourceName  String?       @map("resource_name")
+  outcome       AuditOutcome
+  reason        String?
+  /// [{ field, label, before, after, personal }] with secrets removed.
+  changes       Json          @default("[]")
+  /// Security record: only staff with audit.view_security see it.
+  security      Boolean       @default(false)
+  source        AuditSource
+  requestId     String?       @map("request_id")
+  correlationId String?       @map("correlation_id")
+  bookingId     String?       @map("booking_id")
+  tripId        String?       @map("trip_id")
+  customerId    String?       @map("customer_id") @db.Uuid
+  driverId      String?       @map("driver_id") @db.Uuid
+  vehicleId     String?       @map("vehicle_id")
+  staffId       String?       @map("staff_id") @db.Uuid
+  ip            String?
+  device        String?
+  /// Hash of the record before this one (64 zeros for the first). Set by the database.
+  prevHash      String        @unique @default("") @map("prev_hash")
+  /// SHA-256 of this record and prevHash, hex. Set by the database.
+  hash          String        @unique @default("")
+
+  @@index([occurredAt(sort: Desc)])
+  @@index([category, occurredAt(sort: Desc)])
+  @@index([action])
+  @@index([actorId])
+  @@index([customerId])
+  @@index([driverId])
+  @@index([staffId])
+  @@index([bookingId])
+  @@index([correlationId])
+  @@map("audit_events")
+}
