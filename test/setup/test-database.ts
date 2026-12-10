@@ -33,6 +33,23 @@ export default async function setup(): Promise<void> {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
 
+  const PRICING_DEFAULTS_SQL = `
+    INSERT INTO pricing_rules (id, fee_basis_points, free_loading_min, waiting_per_min_p,
+      helper_each_p, late_cancel_p, busy_max_hundredths, updated_at, updated_by_id)
+    VALUES (1, 1500, 30, 100, 5000, 4000, 150, now(), NULL)
+    ON CONFLICT (id) DO UPDATE SET fee_basis_points = 1500, free_loading_min = 30,
+      waiting_per_min_p = 100, helper_each_p = 5000, late_cancel_p = 4000,
+      busy_max_hundredths = 150, updated_at = now(), updated_by_id = NULL;
+    INSERT INTO truck_prices (truck_type_id, base_p, per_km_p)
+    SELECT t.id, p.base * 100, p.per_km * 100 FROM truck_types t
+    JOIN (VALUES ('abossey okai macho', 70, 8), ('mini truck', 50, 6), ('kia bongo', 80, 9),
+      ('kia mighty', 120, 12), ('rhino', 220, 17), ('covered truck', 240, 18),
+      ('freezer truck', 320, 22), ('food and livestock truck', 230, 18),
+      ('tipper truck', 260, 20), ('flatbed tow truck', 200, 14), ('hook tow truck', 160, 12),
+      ('low bed', 900, 38), ('20ft container truck', 600, 28), ('40ft container truck', 850, 35),
+      ('flat body trailer', 780, 33)) AS p(name_key, base, per_km) ON p.name_key = t.name_key
+    ON CONFLICT (truck_type_id) DO UPDATE SET base_p = EXCLUDED.base_p, per_km_p = EXCLUDED.per_km_p;`;
+
   // Start every run with empty tables (allowed only in a *_test database; see above).
   const db = new pg.Client({ connectionString: TEST_ENV.DATABASE_URL });
   await db.connect();
@@ -42,6 +59,9 @@ export default async function setup(): Promise<void> {
     );
     // Truck types made by tests are named "Test …"; the 15 from the migration stay.
     await db.query(`DELETE FROM truck_types WHERE name LIKE 'Test %'`);
+    // The truncate above empties pricing_rules too (it points at staff), so the starting
+    // prices from the pricing migration are put back, and changed truck prices reset.
+    await db.query(PRICING_DEFAULTS_SQL);
   } finally {
     await db.end();
   }

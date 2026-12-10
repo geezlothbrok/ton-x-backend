@@ -5397,6 +5397,137 @@
         ]
       }
     },
+    "/api/v1/trucks/catalog": {
+      "get": {
+        "description": "Only types shown in the apps that have a price. Fares come from POST /quotes.",
+        "operationId": "Trucks_catalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "enum": [
+                              "light",
+                              "cargo",
+                              "towing",
+                              "container"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "shortName": {
+                            "type": "string"
+                          },
+                          "homeImage": {
+                            "type": "string"
+                          },
+                          "listImage": {
+                            "type": "string"
+                          },
+                          "defaultTruckTypeId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "shortName",
+                          "homeImage",
+                          "listImage",
+                          "defaultTruckTypeId"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "truckTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "categoryId": {
+                            "type": "string",
+                            "enum": [
+                              "light",
+                              "cargo",
+                              "towing",
+                              "container"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "capacity": {
+                            "type": "string"
+                          },
+                          "goodFor": {
+                            "type": "string"
+                          },
+                          "image": {
+                            "type": "string"
+                          },
+                          "maxTonnes": {
+                            "type": "number"
+                          },
+                          "baseFare": {
+                            "type": "number"
+                          },
+                          "perKm": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "categoryId",
+                          "name",
+                          "capacity",
+                          "goodFor",
+                          "image",
+                          "baseFare",
+                          "perKm"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "helperEach": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "categories",
+                    "truckTypes",
+                    "helperEach"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "summary": "Truck types customers can book, with their prices (no sign-in needed)",
+        "tags": [
+          "trucks"
+        ]
+      }
+    },
     "/api/v1/admin/truck-types": {
       "get": {
         "operationId": "AdminTruckTypes_list",
@@ -5805,7 +5936,7 @@
             "description": "`NOT_ALLOWED` (needs trucks.edit)"
           },
           "409": {
-            "description": "`NAME_TAKEN`"
+            "description": "`NAME_TAKEN`, or `NO_PRICE`: set its prices on Pricing first"
           }
         },
         "security": [
@@ -8592,6 +8723,743 @@
         "summary": "Papers of approved drivers ending in the next days, soonest first",
         "tags": [
           "admin approvals"
+        ]
+      }
+    },
+    "/api/v1/admin/pricing": {
+      "get": {
+        "operationId": "Pricing_view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rules": {
+                      "type": "object",
+                      "properties": {
+                        "feePct": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 30
+                        },
+                        "freeLoadingMin": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 180
+                        },
+                        "waitingPerMin": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "helperEach": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 500
+                        },
+                        "lateCancel": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 500
+                        },
+                        "busyMax": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "feePct",
+                        "freeLoadingMin",
+                        "waitingPerMin",
+                        "helperEach",
+                        "lateCancel",
+                        "busyMax"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "trucks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "typeId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "base": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "perKm": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "hidden": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "typeId",
+                          "name",
+                          "base",
+                          "perKm",
+                          "hidden"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "rules",
+                    "trucks",
+                    "updatedAt",
+                    "updatedBy"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs pricing.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "The rules for every trip and the price of each truck type",
+        "tags": [
+          "admin pricing"
+        ]
+      },
+      "put": {
+        "description": "Refused if someone saved since `basedOn`. A base fare or price per km changing by more than 25%, or any change to our fee, needs `confirmBig`. A type shown in the apps must keep a price.",
+        "operationId": "Pricing_save",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rules": {
+                    "type": "object",
+                    "properties": {
+                      "feePct": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 30
+                      },
+                      "freeLoadingMin": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 180
+                      },
+                      "waitingPerMin": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 20
+                      },
+                      "helperEach": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 500
+                      },
+                      "lateCancel": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 500
+                      },
+                      "busyMax": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 3
+                      }
+                    },
+                    "required": [
+                      "feePct",
+                      "freeLoadingMin",
+                      "waitingPerMin",
+                      "helperEach",
+                      "lateCancel",
+                      "busyMax"
+                    ]
+                  },
+                  "trucks": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "typeId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "base": {
+                          "nullable": true,
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 10000
+                        },
+                        "perKm": {
+                          "nullable": true,
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 500
+                        }
+                      },
+                      "required": [
+                        "typeId",
+                        "base",
+                        "perKm"
+                      ]
+                    }
+                  },
+                  "basedOn": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "confirmBig": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "rules",
+                  "trucks",
+                  "basedOn",
+                  "confirmBig"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rules": {
+                      "type": "object",
+                      "properties": {
+                        "feePct": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 30
+                        },
+                        "freeLoadingMin": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 180
+                        },
+                        "waitingPerMin": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "helperEach": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 500
+                        },
+                        "lateCancel": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 500
+                        },
+                        "busyMax": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 3
+                        }
+                      },
+                      "required": [
+                        "feePct",
+                        "freeLoadingMin",
+                        "waitingPerMin",
+                        "helperEach",
+                        "lateCancel",
+                        "busyMax"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "trucks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "typeId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "base": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "perKm": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "hidden": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "typeId",
+                          "name",
+                          "base",
+                          "perKm",
+                          "hidden"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "rules",
+                    "trucks",
+                    "updatedAt",
+                    "updatedBy"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs pricing.change)"
+          },
+          "409": {
+            "description": "`CHANGED_SINCE`, `BIG_CHANGE`"
+          },
+          "422": {
+            "description": "`INVALID`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Save the prices",
+        "tags": [
+          "admin pricing"
+        ]
+      }
+    },
+    "/api/v1/quotes": {
+      "post": {
+        "description": "Worked out on the server from the saved prices and a road route. A booking made with `quoteId` within 15 minutes keeps these prices.",
+        "operationId": "Quotes_quote",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pickup": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": 4.5,
+                        "maximum": 11.3
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -3.4,
+                        "maximum": 1.3
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude"
+                    ]
+                  },
+                  "dropoff": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": 4.5,
+                        "maximum": 11.3
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -3.4,
+                        "maximum": 1.3
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude"
+                    ]
+                  },
+                  "stops": {
+                    "default": [],
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "latitude": {
+                          "type": "number",
+                          "minimum": 4.5,
+                          "maximum": 11.3
+                        },
+                        "longitude": {
+                          "type": "number",
+                          "minimum": -3.4,
+                          "maximum": 1.3
+                        }
+                      },
+                      "required": [
+                        "latitude",
+                        "longitude"
+                      ]
+                    }
+                  },
+                  "helpers": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4
+                  }
+                },
+                "required": [
+                  "pickup",
+                  "dropoff"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "quoteId": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "distanceKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "durationMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "estimate": {
+                      "type": "boolean"
+                    },
+                    "prices": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "total": {
+                            "type": "number"
+                          },
+                          "baseFare": {
+                            "type": "number"
+                          },
+                          "distanceFare": {
+                            "type": "number"
+                          },
+                          "helpersFare": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "baseFare",
+                          "distanceFare",
+                          "helpersFare"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "quoteId",
+                    "expiresAt",
+                    "distanceKm",
+                    "durationMin",
+                    "estimate",
+                    "prices"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "429": {
+            "description": "`TOO_MANY_QUOTES`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Fares for every truck type on this route",
+        "tags": [
+          "booking"
+        ]
+      }
+    },
+    "/api/v1/places/search": {
+      "get": {
+        "operationId": "Quotes_search",
+        "parameters": [
+          {
+            "name": "lng",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "lat",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "subtitle": {
+                        "type": "string"
+                      },
+                      "area": {
+                        "type": "string"
+                      },
+                      "coord": {
+                        "type": "object",
+                        "properties": {
+                          "latitude": {
+                            "type": "number",
+                            "minimum": 4.5,
+                            "maximum": 11.3
+                          },
+                          "longitude": {
+                            "type": "number",
+                            "minimum": -3.4,
+                            "maximum": 1.3
+                          }
+                        },
+                        "required": [
+                          "latitude",
+                          "longitude"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "search"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "subtitle",
+                      "coord",
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "429": {
+            "description": "`TOO_MANY_SEARCHES`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Places matching the words typed, nearest first when `lat`/`lng` are given",
+        "tags": [
+          "booking"
+        ]
+      }
+    },
+    "/api/v1/places/reverse": {
+      "get": {
+        "operationId": "Quotes_reverse",
+        "parameters": [
+          {
+            "name": "lng",
+            "required": true,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "lat",
+            "required": true,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "subtitle": {
+                      "type": "string"
+                    },
+                    "area": {
+                      "type": "string"
+                    },
+                    "coord": {
+                      "type": "object",
+                      "properties": {
+                        "latitude": {
+                          "type": "number",
+                          "minimum": 4.5,
+                          "maximum": 11.3
+                        },
+                        "longitude": {
+                          "type": "number",
+                          "minimum": -3.4,
+                          "maximum": 1.3
+                        }
+                      },
+                      "required": [
+                        "latitude",
+                        "longitude"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "search"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "subtitle",
+                    "coord",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "429": {
+            "description": "`TOO_MANY_SEARCHES`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The address of a pin on the map",
+        "tags": [
+          "booking"
         ]
       }
     }

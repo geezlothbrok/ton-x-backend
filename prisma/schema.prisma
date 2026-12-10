@@ -235,8 +235,41 @@ model TruckType {
   updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   vehicles Vehicle[]
+  price    TruckPrice?
 
   @@map("truck_types")
+}
+
+/// The rules for every trip (APricing "Rules for every trip", D-033, D-049). Always one
+/// row. Money is in pesewas (GH₵ 1 = 100), shares in hundredths, so no rounding drifts.
+model PricingRules {
+  id                Int      @id @default(1)
+  /// Our fee as hundredths of a percent: 1500 = 15%.
+  feeBasisPoints    Int      @map("fee_basis_points")
+  freeLoadingMin    Int      @map("free_loading_min")
+  waitingPerMinP    Int      @map("waiting_per_min_p")
+  helperEachP       Int      @map("helper_each_p")
+  lateCancelP       Int      @map("late_cancel_p")
+  /// Highest busy-time multiple in hundredths: 150 = 1.5 times; 100 = none.
+  busyMaxHundredths Int      @map("busy_max_hundredths")
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById       String?  @map("updated_by_id") @db.Uuid
+
+  updatedBy Staff? @relation("PricingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("pricing_rules")
+}
+
+/// A truck type's price (APricing "Price by truck"). A type without one cannot be shown.
+model TruckPrice {
+  truckTypeId String   @id @map("truck_type_id") @db.Uuid
+  baseP       Int      @map("base_p")
+  perKmP      Int      @map("per_km_p")
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  truckType TruckType @relation(fields: [truckTypeId], references: [id], onDelete: Cascade)
+
+  @@map("truck_prices")
 }
 
 enum VehicleOwner {
@@ -508,6 +541,7 @@ model Staff {
   sentBackDrivers DriverProfile[] @relation("DriverSentBackBy")
   papersChecked   DriverPaper[]   @relation("PaperCheckedBy")
   renewalsChecked PaperRenewal[]  @relation("RenewalCheckedBy")
+  pricingUpdates  PricingRules[]  @relation("PricingUpdatedBy")
   vehiclesChecked Vehicle[]       @relation("VehicleCapabilitiesVerifiedBy")
   blocksCreated   AccountBlock[]  @relation("BlockCreatedBy")
   blocksLifted    AccountBlock[]  @relation("BlockLiftedBy")

@@ -86,6 +86,12 @@ describe('admin truck types (e2e)', () => {
       .patch(`/admin/truck-types/${id}`)
       .send({ canCarry: 'Up to 10 tonnes', licenceClass: 'Class C' })
       .expect(200);
+    // Customers cannot book a type without a price (D-049).
+    await editor
+      .patch(`/admin/truck-types/${id}`)
+      .send({ hidden: false })
+      .expect(409, { code: 'NO_PRICE' });
+    await ctx.prisma.truckPrice.create({ data: { truckTypeId: id, baseP: 30000, perKmP: 2000 } });
     const shown = await editor
       .patch(`/admin/truck-types/${id}`)
       .send({ hidden: false })

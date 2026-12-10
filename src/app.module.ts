@@ -20,6 +20,9 @@ import { SmsModule } from './sms/sms.module.js';
 import { ApprovalsModule } from './approvals/approvals.module.js';
 import { RegistrationModule } from './registration/registration.module.js';
 import { RenewalsModule } from './renewals/renewals.module.js';
+import { MapsModule } from './maps/maps.module.js';
+import { PricingModule } from './pricing/pricing.module.js';
+import { QuotesModule } from './quotes/quotes.module.js';
 import { TrucksModule } from './trucks/trucks.module.js';
 import { TeamModule } from './team/team.module.js';
 
@@ -56,6 +59,10 @@ import { TeamModule } from './team/team.module.js';
     // Before ApprovalsModule: /admin/approvals/renewals must match before /admin/approvals/:id.
     RenewalsModule,
     ApprovalsModule,
+    // Phase 4 (D-049)
+    MapsModule,
+    PricingModule,
+    QuotesModule,
   ],
 })
 export class AppModule {}

@@ -98,6 +98,18 @@ const WORDS: Record<string, Words> = {
       : `Checked a renewed paper of ${nameOf(e)}`;
   },
   'driver.approved': (e) => `Approved ${nameOf(e)}`,
+  // Prices: "Changed Rhino price per km from GH₵ 16 to GH₵ 17" (APricing's line)
+  'pricing.changed': (e) => {
+    const word = (c: AuditChange) =>
+      c.field.includes('.') ? c.label : c.label.charAt(0).toLowerCase() + c.label.slice(1);
+    const [c] = e.changes;
+    if (e.changes.length === 1 && c) {
+      return c.before === null
+        ? `Set the ${word(c)} to ${c.after ?? ''}`
+        : `Changed ${word(c)} from ${c.before} to ${c.after ?? ''}`;
+    }
+    return `Changed ${e.changes.length} prices: ${e.changes.map(word).join(', ')}`;
+  },
   'driver.sent_back': (e) => `Sent the registration of ${nameOf(e)} back`,
   // Truck types
   'truck_type.created': (e) => `Added the truck type ${nameOf(e)}`,

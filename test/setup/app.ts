@@ -7,6 +7,8 @@ import { CryptoService } from '../../src/crypto/crypto.service.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { LogSmsSender } from '../../src/sms/sms.module.js';
 import { StorageService } from '../../src/storage/storage.service.js';
+import type { Redis } from 'ioredis';
+import { REDIS } from '../../src/redis/redis.module.js';
 
 /** The whole API, set up exactly as main.ts does, plus handles tests need. */
 export async function createTestApp() {
@@ -21,5 +23,6 @@ export async function createTestApp() {
     crypto: app.get(CryptoService),
     sms: app.get(LogSmsSender),
     storage: app.get(StorageService),
+    redis: app.get<Redis>(REDIS),
   };
 }

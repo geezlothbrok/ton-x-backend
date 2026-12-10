@@ -23,3 +23,33 @@ export const appTruckType = z.object({
   maxTonnes: z.number().optional(),
 });
 export const appTruckTypes = z.array(appTruckType);
+
+/** The customer app's truck list (CHome, CTrucks*; D-049). */
+export const truckCatalog = z.object({
+  categories: z.array(
+    z.object({
+      id: z.enum(TRUCK_CATEGORIES),
+      name: z.string(),
+      shortName: z.string(),
+      homeImage: z.string(),
+      listImage: z.string(),
+      /** Chosen when the group opens (as in the designs). */
+      defaultTruckTypeId: z.uuid(),
+    }),
+  ),
+  truckTypes: z.array(
+    z.object({
+      id: z.uuid(),
+      categoryId: z.enum(TRUCK_CATEGORIES),
+      name: z.string(),
+      capacity: z.string(),
+      goodFor: z.string(),
+      image: z.string(),
+      maxTonnes: z.number().optional(),
+      baseFare: z.number(),
+      perKm: z.number(),
+    }),
+  ),
+  /** GH₵ per loading helper. */
+  helperEach: z.number(),
+});

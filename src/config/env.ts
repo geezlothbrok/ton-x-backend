@@ -46,6 +46,13 @@ export const envSchema = z
      */
     SMS_PROVIDER: z.enum(['log']).default('log'),
 
+    /**
+     * Road distances and place search. `estimate` is the development stand-in (straight
+     * line × 1.18, the designs' place list) and is refused in production; Google Maps
+     * Platform is added when its key exists (D-049).
+     */
+    MAPS_PROVIDER: z.enum(['estimate']).default('estimate'),
+
     /** How email is sent (staff invites, password resets). `log`: development only. */
     EMAIL_PROVIDER: z.enum(['log']).default('log'),
 
@@ -101,6 +108,13 @@ export const envSchema = z
         code: 'custom',
         path: ['SMS_PROVIDER'],
         message: '"log" never sends texts and is refused in production',
+      });
+    }
+    if (env.MAPS_PROVIDER === 'estimate') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAPS_PROVIDER'],
+        message: '"estimate" guesses road distances and is refused in production',
       });
     }
     if (env.EMAIL_PROVIDER === 'log') {

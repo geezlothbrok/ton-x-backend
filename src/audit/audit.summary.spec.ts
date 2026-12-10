@@ -51,6 +51,24 @@ describe('audit summaries (D-035)', () => {
         ],
       }),
     ).toBe('Sent a new driver licence for checking');
+    const price = { ...base, action: 'pricing.changed', resourceType: 'pricing' };
+    expect(
+      summaryOf({
+        ...price,
+        changes: [
+          { field: 'x.perKm', label: 'Rhino price per km', before: 'GH₵ 16', after: 'GH₵ 17' },
+        ],
+      }),
+    ).toBe('Changed Rhino price per km from GH₵ 16 to GH₵ 17');
+    expect(
+      summaryOf({
+        ...price,
+        changes: [
+          { field: 'feePct', label: 'Our fee', before: '15%', after: '16%' },
+          { field: 'x.base', label: 'Rhino base fare', before: 'GH₵ 220', after: 'GH₵ 230' },
+        ],
+      }),
+    ).toBe('Changed 2 prices: our fee, Rhino base fare');
   });
 
   it('never puts a phone number or email in the line every viewer sees', () => {

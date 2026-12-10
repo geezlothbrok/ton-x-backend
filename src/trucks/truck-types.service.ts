@@ -5,6 +5,7 @@ import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma, type Staff, type TruckType } from '../generated/prisma/client.js';
+import { toCedis } from '../pricing/money.js';
 import type { TruckTypeBody, TruckTypePatch } from './truck-types.schemas.js';
 
 /** ATrucks / ATruckType view. */
@@ -39,6 +40,38 @@ const LABELS: Record<keyof Omit<TruckTypeBody, 'id'>, string> = {
 
 const nameKey = (name: string) => name.trim().toLowerCase();
 
+/** The four groups as the customer app shows them (CHome tiles, CTrucks* chips). */
+const CATEGORIES = [
+  {
+    id: 'light',
+    name: 'Light trucks',
+    shortName: 'Light',
+    homeImage: 'light-abossey-okai-macho',
+    listImage: 'light-kia-bongo',
+  },
+  {
+    id: 'cargo',
+    name: 'Cargo trucks',
+    shortName: 'Cargo',
+    homeImage: 'cargo-covered-truck',
+    listImage: 'cargo-rhino',
+  },
+  {
+    id: 'towing',
+    name: 'Towing',
+    shortName: 'Towing',
+    homeImage: 'towing-flatbed-tow-truck',
+    listImage: 'towing-flatbed-tow-truck',
+  },
+  {
+    id: 'container',
+    name: 'Containers',
+    shortName: 'Containers',
+    homeImage: 'container-container-20ft',
+    listImage: 'container-container-20ft',
+  },
+] as const;
+
 /** Truck types (D-030): every change is in the audit log. */
 @Injectable()
 export class TruckTypesService {
@@ -53,6 +86,42 @@ export class TruckTypesService {
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
     return types.map(appView);
+  }
+
+  /**
+   * The customer app's truck list (CHome, CTrucks*): types shown in the apps that have a
+   * price, grouped by the four categories, with the helper price (D-049).
+   */
+  async catalog() {
+    const [types, rules] = await Promise.all([
+      this.prisma.truckType.findMany({
+        where: { hidden: false, price: { isNot: null } },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: { price: true },
+      }),
+      this.prisma.pricingRules.findUniqueOrThrow({ where: { id: 1 } }),
+    ]);
+    const categories = CATEGORIES.flatMap((c) => {
+      const mine = types.filter((t) => t.category === c.id);
+      if (!mine.length) return [];
+      const preferred = mine.find((t) => t.art === c.listImage) ?? mine[0];
+      return [{ ...c, defaultTruckTypeId: preferred.id }];
+    });
+    return {
+      categories,
+      truckTypes: types.map((t) => ({
+        id: t.id,
+        categoryId: t.category,
+        name: t.name,
+        capacity: t.canCarry,
+        goodFor: t.goodFor,
+        image: t.art ?? CATEGORIES.find((c) => c.id === t.category)!.listImage,
+        ...(t.maxKg !== null && { maxTonnes: t.maxKg / 1000 }),
+        baseFare: toCedis(t.price!.baseP),
+        perKm: toCedis(t.price!.perKmP),
+      })),
+      helperEach: toCedis(rules.helperEachP),
+    };
   }
 
   async list() {
@@ -112,7 +181,11 @@ export class TruckTypesService {
           SELECT id FROM truck_types WHERE id = ${id}::uuid FOR UPDATE`;
         if (!rows.length) throw apiError(404, 'NOT_FOUND');
         const before = await tx.truckType.findUniqueOrThrow({ where: { id } });
-        // Showing a type will also need its prices once pricing exists (Phase 4, NO_PRICE).
+        // Customers cannot book a type without a price (D-033, D-049).
+        if (patch.hidden === false && before.hidden) {
+          const price = await tx.truckPrice.findUnique({ where: { truckTypeId: id } });
+          if (!price) throw apiError(409, 'NO_PRICE');
+        }
         const t = await tx.truckType.update({
           where: { id },
           data: { ...patch, ...(patch.name !== undefined && { nameKey: nameKey(patch.name) }) },

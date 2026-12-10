@@ -23,7 +23,10 @@ describe('admin audit log (e2e)', () => {
   let readerId: string;
   /** audit.view + audit.view_security, without personal details. */
   let guard: Admin;
-  /** Every permission (an owner). */
+  /**
+   * Every permission but one it never uses, so it never counts as "full access" for the
+   * team test running at the same time (LAST_FULL_ACCESS).
+   */
   let owner: Admin;
   let ownerId: string;
   /** No audit permission at all. */
@@ -43,7 +46,7 @@ describe('admin audit log (e2e)', () => {
       await createStaff(ctx, { permissions: ['audit.view', 'audit.view_security'] }),
     );
     const o = await createStaff(ctx, {
-      permissions: PERMISSIONS,
+      permissions: PERMISSIONS.filter((p) => p !== 'pricing.change'),
       role: 'owner',
       name: `=Owner ${tag}`,
     });
@@ -119,7 +122,7 @@ describe('admin audit log (e2e)', () => {
     });
     expect(JSON.stringify(seen.body)).not.toContain(phone);
 
-    // Every permission: shown, and the viewing is recorded once in 10 minutes.
+    // With audit.view_sensitive: shown, and the viewing is recorded once in 10 minutes.
     const full = await owner.get(`/admin/audit/events/${wrong.id}`).expect(200);
     expect(full.body.changes[0]).toMatchObject({ after: phone, personal: true });
     expect(full.body.network).toEqual({ ip: IP, device: expect.any(String) });

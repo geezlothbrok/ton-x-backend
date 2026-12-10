@@ -15,7 +15,12 @@ import {
 } from './truck-types.schemas.js';
 import { TruckTypesService } from './truck-types.service.js';
 import { Returns } from '../common/api-schema.js';
-import { adminTruckType, adminTruckTypes, appTruckTypes } from './truck-types.views.js';
+import {
+  adminTruckType,
+  adminTruckTypes,
+  appTruckTypes,
+  truckCatalog,
+} from './truck-types.views.js';
 
 const idParam = new ZodPipe(z.uuid());
 
@@ -30,6 +35,16 @@ export class TrucksController {
   @Returns(appTruckTypes)
   catalogue(): Promise<z.infer<typeof appTruckTypes>> {
     return this.types.forApps();
+  }
+
+  @Get('catalog')
+  @ApiOperation({
+    summary: 'Truck types customers can book, with their prices (no sign-in needed)',
+    description: 'Only types shown in the apps that have a price. Fares come from POST /quotes.',
+  })
+  @Returns(truckCatalog)
+  catalog(): Promise<z.infer<typeof truckCatalog>> {
+    return this.types.catalog();
   }
 }
 
@@ -74,7 +89,10 @@ export class AdminTruckTypesController {
   @RequirePermission('trucks.edit')
   @ApiOperation({ summary: 'Change a truck type, or hide or show it in the apps' })
   @ApiBody({ schema: apiSchema(truckTypePatch) })
-  @ApiResponse({ status: 409, description: '`NAME_TAKEN`' })
+  @ApiResponse({
+    status: 409,
+    description: '`NAME_TAKEN`, or `NO_PRICE`: set its prices on Pricing first',
+  })
   @Returns(adminTruckType)
   update(
     @CurrentStaff() auth: StaffWithSession,
