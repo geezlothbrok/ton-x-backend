@@ -37,7 +37,11 @@ export default async function setup(): Promise<void> {
   const db = new pg.Client({ connectionString: TEST_ENV.DATABASE_URL });
   await db.connect();
   try {
-    await db.query('TRUNCATE users, staff, phone_codes, audit_events RESTART IDENTITY CASCADE');
+    await db.query(
+      'TRUNCATE users, staff, phone_codes, audit_events, vehicles RESTART IDENTITY CASCADE',
+    );
+    // Truck types made by tests are named "Test …"; the 15 from the migration stay.
+    await db.query(`DELETE FROM truck_types WHERE name LIKE 'Test %'`);
   } finally {
     await db.end();
   }

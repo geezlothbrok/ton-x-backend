@@ -32,7 +32,7 @@ describe('Health (e2e)', () => {
     const res = await request(app.getHttpServer()).get('/api/v1/health/ready').expect(200);
     expect(res.body).toEqual({
       status: 'ok',
-      checks: { database: 'up', postgis: 'up', redis: 'up' },
+      checks: { database: 'up', postgis: 'up', redis: 'up', storage: 'up' },
     });
   });
 

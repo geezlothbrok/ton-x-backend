@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "tonx-local",
+      "credentials": [{ "accessKey": "tonx_local", "secretKey": "tonx_local_dev_storage" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

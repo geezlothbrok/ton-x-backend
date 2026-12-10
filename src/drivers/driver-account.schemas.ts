@@ -8,7 +8,7 @@ export const driverProfile = z.object({
   city: z.string(),
   emergency: z.object({ name: z.string(), phone: z.string() }).nullable(),
   rating: z.number().describe('0 until rated trips exist (Phase 4)'),
-  truckName: z.string().describe('Empty until a truck is registered (step 5)'),
+  truckName: z.string().describe('The registered truck type; empty before registration'),
 });
 
 /** The driver may change the city and the emergency contact; the name only through support. */

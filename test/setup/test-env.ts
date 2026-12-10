@@ -19,4 +19,10 @@ export const TEST_ENV = {
   COOKIE_SECURE: 'false',
   // Lets each test file use its own X-Forwarded-For address, so rate limits stay per file.
   TRUST_PROXY: 'loopback',
+  // Local SeaweedFS from docker-compose, in its own bucket so tests never touch dev files.
+  STORAGE_ENDPOINT: 'http://127.0.0.1:8333',
+  STORAGE_BUCKET: 'tonx-test',
+  STORAGE_ACCESS_KEY: 'tonx_local',
+  STORAGE_SECRET_KEY: 'tonx_local_dev_storage',
+  STORAGE_CREATE_BUCKET: 'true',
 } as const;

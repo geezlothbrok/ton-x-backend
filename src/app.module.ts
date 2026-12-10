@@ -13,8 +13,12 @@ import { EmailModule } from './email/email.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { RateLimitModule } from './rate-limit/rate-limit.service.js';
+import { StorageModule } from './storage/storage.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { SmsModule } from './sms/sms.module.js';
+import { ApprovalsModule } from './approvals/approvals.module.js';
+import { RegistrationModule } from './registration/registration.module.js';
+import { TrucksModule } from './trucks/trucks.module.js';
 import { TeamModule } from './team/team.module.js';
 
 /**
@@ -30,6 +34,7 @@ import { TeamModule } from './team/team.module.js';
     }),
     DatabaseModule,
     RedisModule,
+    StorageModule,
     CryptoModule,
     RateLimitModule,
     SmsModule,
@@ -43,6 +48,9 @@ import { TeamModule } from './team/team.module.js';
     DriversModule,
     AdminCustomersModule,
     TeamModule,
+    TrucksModule,
+    RegistrationModule,
+    ApprovalsModule,
   ],
 })
 export class AppModule {}

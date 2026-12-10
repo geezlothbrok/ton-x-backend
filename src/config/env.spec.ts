@@ -6,6 +6,10 @@ const base = {
   AUTH_ACCESS_SECRET: 'a'.repeat(32),
   AUTH_HASH_SECRET: 'h'.repeat(32),
   AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+  STORAGE_ENDPOINT: 'http://127.0.0.1:8333',
+  STORAGE_BUCKET: 'tonx-dev',
+  STORAGE_ACCESS_KEY: 'key',
+  STORAGE_SECRET_KEY: 'secret',
 };
 
 describe('validateEnv', () => {
@@ -64,5 +68,25 @@ describe('validateEnv', () => {
     expect(validateEnv({ ...base, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
     expect(validateEnv({ ...base, TRUST_PROXY: 'loopback' }).TRUST_PROXY).toBe('loopback');
     expect(() => validateEnv({ ...base, TRUST_PROXY: 'true' })).toThrow(/TRUST_PROXY/);
+  });
+
+  it('refuses plain-http storage and bucket creation in production', () => {
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      SMS_PROVIDER: 'log',
+    };
+    expect(() => validateEnv(prod)).toThrow(/STORAGE_ENDPOINT: must use https/);
+    expect(() =>
+      validateEnv({
+        ...prod,
+        STORAGE_ENDPOINT: 'https://s3.example.com',
+        STORAGE_CREATE_BUCKET: 'true',
+      }),
+    ).toThrow(/STORAGE_CREATE_BUCKET/);
+  });
+
+  it('rejects an invalid bucket name', () => {
+    expect(() => validateEnv({ ...base, STORAGE_BUCKET: 'Has Spaces' })).toThrow(/STORAGE_BUCKET/);
   });
 });

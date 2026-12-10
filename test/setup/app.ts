@@ -6,6 +6,7 @@ import { configureApp } from '../../src/app.setup.js';
 import { CryptoService } from '../../src/crypto/crypto.service.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { LogSmsSender } from '../../src/sms/sms.module.js';
+import { StorageService } from '../../src/storage/storage.service.js';
 
 /** The whole API, set up exactly as main.ts does, plus handles tests need. */
 export async function createTestApp() {
@@ -19,5 +20,6 @@ export async function createTestApp() {
     prisma: app.get(PrismaService),
     crypto: app.get(CryptoService),
     sms: app.get(LogSmsSender),
+    storage: app.get(StorageService),
   };
 }

@@ -2,12 +2,13 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { PrismaService } from '../database/prisma.service.js';
 import { REDIS } from '../redis/redis.module.js';
+import { StorageService } from '../storage/storage.service.js';
 
 export type CheckState = 'up' | 'down';
 
 export interface Readiness {
   ok: boolean;
-  checks: { database: CheckState; postgis: CheckState; redis: CheckState };
+  checks: { database: CheckState; postgis: CheckState; redis: CheckState; storage: CheckState };
 }
 
 /** Each check must answer within this time, so a hung dependency can't hang the probe. */
@@ -20,14 +21,16 @@ export class HealthService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly storage: StorageService,
   ) {}
 
   /**
-   * Can this instance serve traffic? Runs the checks in parallel. The reasons for a failure
+   * Can this instance serve traffic? Runs the checks (database, PostGIS, Redis, file
+   * storage) in parallel. The reasons for a failure
    * go to the server log only; callers just see "up" or "down".
    */
   async readiness(): Promise<Readiness> {
-    const [database, postgis, redis] = await Promise.all([
+    const [database, postgis, redis, storage] = await Promise.all([
       this.check('database', async () => {
         await this.prisma.$queryRaw`SELECT 1`;
       }),
@@ -38,10 +41,11 @@ export class HealthService {
         const reply: string = await this.redis.ping();
         if (reply !== 'PONG') throw new Error(`unexpected PING reply: ${reply}`);
       }),
+      this.check('storage', () => this.storage.ping()),
     ]);
     return {
-      ok: database === 'up' && postgis === 'up' && redis === 'up',
-      checks: { database, postgis, redis },
+      ok: [database, postgis, redis, storage].every((c) => c === 'up'),
+      checks: { database, postgis, redis, storage },
     };
   }
 

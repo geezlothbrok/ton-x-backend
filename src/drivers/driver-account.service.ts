@@ -32,13 +32,13 @@ export class DriverAccountService {
   private async load(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { driver: true },
+      include: { driver: { include: { vehicle: { include: { truckType: true } } } } },
     });
     if (!user?.phone || !user.driver) throw apiError(401, 'NOT_SIGNED_IN');
     return { phone: user.phone, profile: user.driver };
   }
 
-  private view(phone: string, p: DriverProfile) {
+  private view(phone: string, p: DriverProfile, truckName: string) {
     return {
       fullName: p.fullName ?? '',
       phone,
@@ -48,13 +48,13 @@ export class DriverAccountService {
           ? { name: p.emergencyName, phone: p.emergencyPhone }
           : null,
       rating: 0,
-      truckName: '',
+      truckName,
     };
   }
 
   async profile(userId: string) {
     const { phone, profile } = await this.load(userId);
-    return this.view(phone, profile);
+    return this.view(phone, profile, profile.vehicle?.truckType.name ?? '');
   }
 
   async saveProfile(userId: string, patch: DriverProfilePatch, client: ClientInfo) {
@@ -103,7 +103,7 @@ export class DriverAccountService {
       );
       return next;
     });
-    return this.view(phone, profile);
+    return this.view(phone, profile, before.vehicle?.truckType.name ?? '');
   }
 
   async settings(userId: string) {

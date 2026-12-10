@@ -23,6 +23,9 @@ export class ReadinessChecksDto {
 
   @ApiProperty({ enum: ['up', 'down'], example: 'up' })
   redis!: 'up' | 'down';
+
+  @ApiProperty({ enum: ['up', 'down'], example: 'up', description: 'Private file storage' })
+  storage!: 'up' | 'down';
 }
 
 export class ReadinessResponseDto {

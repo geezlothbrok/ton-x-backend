@@ -27,10 +27,10 @@ describe('audit log (database rules)', () => {
   const breaks = () =>
     db.$queryRaw<{ break_seq: bigint; problem: string }[]>`SELECT * FROM audit_chain_breaks()`;
 
-  beforeAll(async () => {
+  // The table is shared with test files running at the same time (the global setup empties
+  // it once per run), so these tests never empty it or assume nothing else writes.
+  beforeAll(() => {
     db = testPrisma();
-    // Allowed only because the database name ends in _test.
-    await db.$executeRaw`TRUNCATE audit_events`;
   });
 
   afterAll(async () => {
@@ -38,9 +38,14 @@ describe('audit log (database rules)', () => {
   });
 
   it('links each record to the one before it, starting from 64 zeros', async () => {
-    const a = await db.auditEvent.create({ data: event() });
-    const b = await db.auditEvent.create({ data: event() });
-    expect(a.prevHash).toBe('0'.repeat(64));
+    await db.auditEvent.create({ data: event() });
+    const first = await db.auditEvent.findFirstOrThrow({ orderBy: { seq: 'asc' } });
+    expect(first.prevHash).toBe('0'.repeat(64));
+    // In one transaction the chain lock is held throughout, so b directly follows a.
+    const [a, b] = await db.$transaction(async (tx) => [
+      await tx.auditEvent.create({ data: event() }),
+      await tx.auditEvent.create({ data: event() }),
+    ]);
     expect(a.hash).toMatch(/^[0-9a-f]{64}$/);
     expect(b.prevHash).toBe(a.hash);
     expect(b.seq > a.seq).toBe(true);

@@ -3,6 +3,7 @@ import { AuditService } from '../audit/audit.service.js';
 import type { PhoneApp } from '../auth/auth.types.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import { customerActor, driverActor } from './views.js';
 
 /**
@@ -13,23 +14,39 @@ import { customerActor, driverActor } from './views.js';
  * The `users` row stays (without personal details) so past trips and payments still add up;
  * the number can sign up again as a new account. Accepted policy versions are kept as the
  * record of what was agreed.
+ *
+ * Deleting the driver side also deletes their paper and truck photos from storage, and
+ * retires their truck so its plate can be registered again by the truck's next driver.
  */
 @Injectable()
 export class AccountDeletionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   async deleteSide(userId: string, app: PhoneApp, client: ClientInfo): Promise<void> {
+    let photos: string[] = [];
     await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUniqueOrThrow({
         where: { id: userId },
         include: { customer: true, driver: true },
       });
       const name = (app === 'customer' ? user.customer : user.driver)?.fullName;
-      if (app === 'customer') await tx.customerProfile.deleteMany({ where: { userId } });
-      else await tx.driverProfile.deleteMany({ where: { userId } });
+      if (app === 'customer') {
+        await tx.customerProfile.deleteMany({ where: { userId } });
+      } else {
+        const files = await tx.driverFile.findMany({ where: { driverId: userId } });
+        photos = files.map((f) => f.storageKey);
+        if (user.driver?.vehicleId) {
+          await tx.vehicle.update({
+            where: { id: user.driver.vehicleId },
+            data: { activePlate: null, retiredAt: new Date() },
+          });
+        }
+        await tx.driverProfile.deleteMany({ where: { userId } });
+      }
 
       const otherSideLeft = app === 'customer' ? user.driver !== null : user.customer !== null;
       const now = new Date();
@@ -63,5 +80,7 @@ export class AccountDeletionService {
         tx,
       );
     });
+    // Only after the deletion is saved; a leftover file is logged, never kept on purpose.
+    await this.storage.removeQuietly(photos);
   }
 }

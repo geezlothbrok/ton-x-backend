@@ -65,6 +65,29 @@ export const envSchema = z
       )
       .refine((v) => v !== 'true', 'name the proxy (hop count or addresses), never "true"'),
 
+    /**
+     * Private file storage (ID papers, truck photos), any service speaking the Amazon S3
+     * protocol. Files are never public: the API stores them and hands out links that
+     * expire after a few minutes. Local development uses SeaweedFS from docker-compose.
+     */
+    STORAGE_ENDPOINT: z.url({ protocol: /^https?$/ }),
+    STORAGE_REGION: z.string().min(1).default('us-east-1'),
+    STORAGE_BUCKET: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'must be a valid bucket name'),
+    STORAGE_ACCESS_KEY: z.string().min(1),
+    STORAGE_SECRET_KEY: z.string().min(1),
+    /** Bucket in the path (http://host/bucket/key): needed by most self-hosted services. */
+    STORAGE_FORCE_PATH_STYLE: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /** Create the bucket at startup when it is missing. Development and tests only. */
+    STORAGE_CREATE_BUCKET: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+
     /** Send the staff session cookie only over HTTPS. Defaults to on in production. */
     COOKIE_SECURE: z
       .enum(['true', 'false'])
@@ -92,6 +115,20 @@ export const envSchema = z
         code: 'custom',
         path: ['COOKIE_SECURE'],
         message: 'must be on in production',
+      });
+    }
+    if (!env.STORAGE_ENDPOINT.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STORAGE_ENDPOINT'],
+        message: 'must use https in production',
+      });
+    }
+    if (env.STORAGE_CREATE_BUCKET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STORAGE_CREATE_BUCKET'],
+        message: 'the production bucket is set up with its own rules, never by the API',
       });
     }
     if (env.AUTH_ACCESS_SECRET === env.AUTH_HASH_SECRET) {

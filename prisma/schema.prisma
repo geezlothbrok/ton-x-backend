@@ -153,17 +153,28 @@ enum DriverApproval {
 
 /// Driver app account details and settings (DAccount, DSettings, DSafety).
 model DriverProfile {
-  userId         String         @id @map("user_id") @db.Uuid
+  userId          String          @id @map("user_id") @db.Uuid
   /// As on the Ghana Card; only support can change it after approval.
-  fullName       String?        @map("full_name")
-  city           String?
-  approval       DriverApproval @default(registering)
-  approvedAt     DateTime?      @map("approved_at") @db.Timestamptz(3)
-  approvedById   String?        @map("approved_by_id") @db.Uuid
+  fullName        String?         @map("full_name")
+  city            String?
+  approval        DriverApproval  @default(registering)
+  approvedAt      DateTime?       @map("approved_at") @db.Timestamptz(3)
+  approvedById    String?         @map("approved_by_id") @db.Uuid
   /// When the "You are approved" screen was seen.
-  welcomedAt     DateTime?      @map("welcomed_at") @db.Timestamptz(3)
-  emergencyName  String?        @map("emergency_name")
-  emergencyPhone String?        @map("emergency_phone")
+  welcomedAt      DateTime?       @map("welcomed_at") @db.Timestamptz(3)
+  emergencyName   String?         @map("emergency_name")
+  emergencyPhone  String?         @map("emergency_phone")
+  /// As typed at registration; 18 or older (checked by the server and the database).
+  dateOfBirth     DateTime?       @map("date_of_birth") @db.Date
+  /// "Send for approval" (DMoney). Approvals are checked oldest first.
+  submittedAt     DateTime?       @map("submitted_at") @db.Timestamptz(3)
+  /// The admin's last "Send back" (AReject): what the driver reads in the app.
+  sentBackAt      DateTime?       @map("sent_back_at") @db.Timestamptz(3)
+  sentBackById    String?         @map("sent_back_by_id") @db.Uuid
+  sentBackReason  SendBackReason? @map("sent_back_reason")
+  sentBackMessage String?         @map("sent_back_message")
+  /// The truck the driver drives now.
+  vehicleId       String?         @unique @map("vehicle_id") @db.Uuid
 
   loudRing        Boolean @default(true) @map("loud_ring")
   voiceDirections Boolean @default(true) @map("voice_directions")
@@ -178,14 +189,207 @@ model DriverProfile {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  approvedBy Staff? @relation("DriverApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  approvedBy Staff?              @relation("DriverApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  sentBackBy Staff?              @relation("DriverSentBackBy", fields: [sentBackById], references: [id], onDelete: SetNull)
+  vehicle    Vehicle?            @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  journeys   DriverJourneyPrefs?
+  files      DriverFile[]
+  papers     DriverPaper[]
 
-  @@index([approval])
+  @@index([approval, submittedAt])
   @@map("driver_profiles")
 }
 
 /// Which side of the account a block applies to.
+// ——— Trucks, vehicles and driver papers (Phase 3 step 5, D-045) ———
+
+enum TruckCategory {
+  light
+  cargo
+  towing
+  container
+}
+
+/// The truck types customers book and drivers register (ATrucks, DVehicleType).
+model TruckType {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  name         String
+  /// lower-case name, so "Kia Bongo" and "kia bongo" cannot both exist.
+  nameKey      String        @unique @map("name_key")
+  category     TruckCategory
+  /// "Up to 1.5 tonnes", shown to customers.
+  canCarry     String        @map("can_carry")
+  goodFor      String        @map("good_for")
+  /// Optional admin note; the class is checked in person at approval (D-030).
+  licenceClass String        @default("") @map("licence_class")
+  /// The designed drawing's name; none until one is drawn.
+  art          String?
+  /// Most it carries, for the driver's list; empty where weight is not the limit.
+  maxKg        Int?          @map("max_kg")
+  /// Hidden types cannot be chosen; a new type starts hidden until it has prices.
+  hidden       Boolean       @default(true)
+  sortOrder    Int           @default(0) @map("sort_order")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  vehicles Vehicle[]
+
+  @@map("truck_types")
+}
+
+enum VehicleOwner {
+  driver
+  other
+}
+
+/// Spec §18 A: the goods a truck can carry.
+enum CargoType {
+  general
+  building
+  food
+  cold
+  livestock
+  vehicles
+  containers
+}
+
+enum JourneyType {
+  local
+  intercity
+  interregional
+  overnight
+  multiday
+}
+
+/// One truck. Its §18 capabilities are what the driver declared until an admin verifies them.
+model Vehicle {
+  id                       String       @id @default(uuid(7)) @db.Uuid
+  truckTypeId              String       @map("truck_type_id") @db.Uuid
+  /// As printed: "GT 4821-24".
+  plate                    String
+  /// Plate without spaces or dashes while the truck is in use; empty once retired, so
+  /// the same truck can be registered again by its next driver.
+  activePlate              String?      @unique @map("active_plate")
+  year                     Int
+  colour                   String
+  maxLoadKg                Int          @map("max_load_kg")
+  owner                    VehicleOwner
+  ownerName                String?      @map("owner_name")
+  ownerPhone               String?      @map("owner_phone")
+  /// Furthest in one trip; empty = no limit.
+  maxDistanceKm            Int?         @map("max_distance_km")
+  cargoTypes               CargoType[]  @map("cargo_types")
+  restrictions             String       @default("")
+  capabilitiesVerifiedAt   DateTime?    @map("capabilities_verified_at") @db.Timestamptz(3)
+  capabilitiesVerifiedById String?      @map("capabilities_verified_by_id") @db.Uuid
+  retiredAt                DateTime?    @map("retired_at") @db.Timestamptz(3)
+  createdAt                DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  truckType  TruckType      @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
+  verifiedBy Staff?         @relation("VehicleCapabilitiesVerifiedBy", fields: [capabilitiesVerifiedById], references: [id], onDelete: SetNull)
+  driver     DriverProfile?
+  files      DriverFile[]
+  papers     DriverPaper[]
+
+  @@index([truckTypeId])
+  @@map("vehicles")
+}
+
+/// Spec §18 A: what the driver wants to do (the truck's limits are on the vehicle).
+model DriverJourneyPrefs {
+  userId        String        @id @map("user_id") @db.Uuid
+  /// Furthest the driver wants to go; empty = no limit. Never more than the truck's.
+  maxDistanceKm Int?          @map("max_distance_km")
+  maxHours      Int           @map("max_hours")
+  journeyTypes  JourneyType[] @map("journey_types")
+  regions       String[]
+  routes        String        @default("")
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  driver DriverProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@map("driver_journey_prefs")
+}
+
+/// One photo the driver sent (DDocs, DTruck); the newest of each kind replaces the last.
+enum DriverFileKind {
+  ghana_card_front @map("ghana-card-front")
+  ghana_card_back  @map("ghana-card-back")
+  licence
+  roadworthy
+  insurance
+  registration
+  selfie
+  truck_front      @map("truck-front")
+  truck_side       @map("truck-side")
+  truck_back       @map("truck-back")
+}
+
+model DriverFile {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  driverId    String         @map("driver_id") @db.Uuid
+  kind        DriverFileKind
+  /// Set at "Send for approval" for the truck's papers and photos.
+  vehicleId   String?        @map("vehicle_id") @db.Uuid
+  /// Where it is in private storage. Never shown; staff get a link that expires.
+  storageKey  String         @unique @map("storage_key")
+  contentType String         @map("content_type")
+  sizeBytes   Int            @map("size_bytes")
+  sha256      String
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  driver  DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+  vehicle Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+
+  @@unique([driverId, kind])
+  @@map("driver_files")
+}
+
+/// The six papers an admin checks (AReview), each made of one or more photos.
+enum PaperKind {
+  ghana_card   @map("ghana-card")
+  selfie
+  licence
+  roadworthy
+  insurance
+  registration
+}
+
+enum PaperVerdict {
+  unchecked
+  ok
+  redo
+}
+
+enum SendBackReason {
+  photo
+  expired
+  name
+  truck
+}
+
+model DriverPaper {
+  driverId    String       @map("driver_id") @db.Uuid
+  paper       PaperKind
+  vehicleId   String?      @map("vehicle_id") @db.Uuid
+  verdict     PaperVerdict @default(unchecked)
+  /// Licence, roadworthy and insurance only.
+  endsOn      DateTime?    @map("ends_on") @db.Date
+  checkedAt   DateTime?    @map("checked_at") @db.Timestamptz(3)
+  checkedById String?      @map("checked_by_id") @db.Uuid
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  driver    DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+  vehicle   Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  checkedBy Staff?        @relation("PaperCheckedBy", fields: [checkedById], references: [id], onDelete: SetNull)
+
+  @@id([driverId, paper])
+  @@index([endsOn])
+  @@map("driver_papers")
+}
+
 enum BlockScope {
   customer
   driver
@@ -260,6 +464,9 @@ model Staff {
   tokens          StaffToken[]
   sessions        Session[]
   approvedDrivers DriverProfile[] @relation("DriverApprovedBy")
+  sentBackDrivers DriverProfile[] @relation("DriverSentBackBy")
+  papersChecked   DriverPaper[]   @relation("PaperCheckedBy")
+  vehiclesChecked Vehicle[]       @relation("VehicleCapabilitiesVerifiedBy")
   blocksCreated   AccountBlock[]  @relation("BlockCreatedBy")
   blocksLifted    AccountBlock[]  @relation("BlockLiftedBy")
 
