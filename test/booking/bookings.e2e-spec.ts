@@ -299,10 +299,13 @@ describe('bookings (e2e)', () => {
     expect(s.body).toMatchObject({ bookingId: id, status: 'searching' });
     expect(s.body.progress).toBeGreaterThan(0);
 
-    // Nobody is offered bookings before dispatch (step 3): after 2 minutes, no driver.
+    // No driver is online near the pickup: when the search window ends, no driver.
     await ctx.prisma.booking.updateMany({
       where: { number: Number(id.slice(3)) },
-      data: { searchStartedAt: new Date(Date.now() - 3 * 60_000) },
+      data: {
+        searchStartedAt: new Date(Date.now() - 3 * 60_000),
+        searchEndsAt: new Date(Date.now() - 30_000),
+      },
     });
     await customer.as
       .get(`/bookings/${id}/status`)

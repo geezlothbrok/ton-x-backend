@@ -1,0 +1,609 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { driverActor } from '../accounts/views.js';
+import { staffActor } from '../admin-auth/actor.js';
+import { AuditService } from '../audit/audit.service.js';
+import { numberOf, tripNumber } from '../bookings/trip-number.js';
+import { apiError } from '../common/api-error.js';
+import type { ClientInfo } from '../common/client-info.js';
+import { CryptoService } from '../crypto/crypto.service.js';
+import { PrismaService } from '../database/prisma.service.js';
+import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
+import type { GoodsKindName, WeightName } from '../eligibility/journey.js';
+import { Prisma, type Booking, type BookingOffer, type Staff } from '../generated/prisma/client.js';
+import { DispatchQueue } from './dispatch.queue.js';
+import {
+  ANSWER_GRACE_SECONDS,
+  FRESH_SECONDS,
+  LATER_CURRENT_MINUTES,
+  LATER_GAP_HOURS,
+  LATER_SEARCH_MINUTES,
+  OFFER_SECONDS,
+  RADII_KM,
+  RETRY_SECONDS,
+  SEARCH_SECONDS,
+  pickRadius,
+  searchOver,
+} from './rules.js';
+
+type Tx = Prisma.TransactionClient;
+type Db = PrismaService | Tx;
+
+/** Booking states where a driver has the load (D-006 ACCEPTED up to DELIVERED). */
+export const WITH_DRIVER = [
+  'accepted',
+  'arrived_pickup',
+  'in_transit',
+  'arrived_dropoff',
+  'delivered',
+] as const;
+/** States a search runs in. */
+const SEARCHING = ['requested', 'offered'] as const;
+
+/** Booking goods in the database → the names the eligibility rules use. */
+export const GOODS_NAME = {
+  spare_parts: 'spare-parts',
+  furniture: 'furniture',
+  food: 'food',
+  building: 'building',
+  vehicle: 'vehicle',
+  container: 'container',
+} as const satisfies Record<string, GoodsKindName>;
+export const WEIGHT_NAME = {
+  under_1t: 'under-1t',
+  one_to_5t: '1-5t',
+  over_5t: 'over-5t',
+} as const satisfies Record<string, WeightName>;
+
+/** A driver who could be offered (or given) a load, nearest first. */
+export interface Nearby {
+  driverId: string;
+  vehicleId: string;
+  /** Straight-line metres to the pickup. */
+  metres: number;
+}
+
+const journeyFor = (b: Booking) =>
+  journeyOf(Math.round(b.distanceM / 1000), Math.round(b.durationS / 60), {
+    kind: GOODS_NAME[b.goodsKind],
+    weight: WEIGHT_NAME[b.weight],
+  });
+
+const later = (minutes: number, from = new Date()) => new Date(from.getTime() + minutes * 60_000);
+
+/**
+ * Dispatch (Phase 4 step 3, D-051): offers a booking to one driver at a time for 20
+ * seconds, nearest first, 10 km around the pickup and then 25 km, until a driver accepts,
+ * 5 drivers were asked, or the search time ends (D-049).
+ *
+ * Safe when several things happen at once: every step locks the booking row, every
+ * driver-side change locks the driver's row, and each change is a conditional update
+ * (only from the expected state). So two drivers can never both win a load, and a driver
+ * can never hold two loads or two open offers.
+ */
+@Injectable()
+export class DispatchService implements OnModuleInit {
+  private readonly logger = new Logger('Dispatch');
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly queue: DispatchQueue,
+    private readonly eligibility: EligibilityService,
+    private readonly audit: AuditService,
+    private readonly crypto: CryptoService,
+  ) {}
+
+  onModuleInit() {
+    this.queue.on('advance', async ({ bookingId }) => {
+      if (bookingId) await this.advance(bookingId);
+    });
+    this.queue.on('sweep', () => this.sweep());
+  }
+
+  // ——— Searching ———
+
+  /**
+   * Take the next step for a booking now (call after the booking's transaction is saved).
+   * A failure here never fails the customer's request: the sweep picks it up.
+   */
+  async kick(bookingId: string) {
+    try {
+      await this.advance(bookingId);
+    } catch (e) {
+      this.logger.warn(`Dispatch step failed for ${bookingId}: ${(e as Error).message}`);
+      await this.queue.advanceAt(bookingId, later(5 / 60)).catch(() => undefined);
+    }
+  }
+
+  /** One step of a search; schedules the next one. */
+  async advance(bookingId: string) {
+    const next = await this.prisma.$transaction((tx) => this.step(tx, bookingId), {
+      timeout: 15_000,
+    });
+    if (next) await this.queue.advanceAt(bookingId, next);
+  }
+
+  /** Returns when to look again, or null when the search is over. */
+  private async step(tx: Tx, bookingId: string): Promise<Date | null> {
+    await this.lockBooking(tx, bookingId);
+    const b = await tx.booking.findUnique({
+      where: { id: bookingId },
+      include: { stops: { where: { seq: 0 } } },
+    });
+    if (!b || !SEARCHING.includes(b.status as never) || !b.searchEndsAt) return null;
+    const now = new Date();
+
+    const pending = await tx.bookingOffer.findFirst({ where: { bookingId, status: 'pending' } });
+    if (pending) {
+      const ends = pending.expiresAt.getTime() + ANSWER_GRACE_SECONDS * 1000;
+      if (ends > now.getTime()) return new Date(ends);
+      await this.endOffer(tx, pending, 'expired');
+      await tx.booking.update({ where: { id: bookingId }, data: { status: 'requested' } });
+    }
+
+    const tried = await tx.bookingOffer.count({ where: { bookingId, round: b.searchStartedAt } });
+    if (searchOver(tried, b.searchEndsAt, now, b.pickupAt !== null)) {
+      await tx.booking.update({ where: { id: bookingId }, data: { status: 'no_driver_found' } });
+      await tx.bookingEvent.create({
+        data: { bookingId, kind: 'no_driver_found', actorType: 'system' },
+      });
+      return null;
+    }
+
+    const pickup = b.stops[0];
+    const nearby = await this.nearby(tx, b, pickup, {
+      maxKm: RADII_KM[RADII_KM.length - 1],
+      forOffer: true,
+    });
+    const { list } = pickRadius(RADII_KM.map((km) => nearby.filter((n) => n.metres <= km * 1000)));
+    for (const c of list) {
+      const offer = await this.offerTo(tx, b, c, now);
+      if (offer) return new Date(offer.expiresAt.getTime() + ANSWER_GRACE_SECONDS * 1000);
+    }
+    // Nobody free yet: note that we looked, so the catch-up does not look again at once.
+    await tx.booking.update({ where: { id: bookingId }, data: { updatedAt: now } });
+    return new Date(Math.min(now.getTime() + RETRY_SECONDS * 1000, b.searchEndsAt.getTime()));
+  }
+
+  /**
+   * Drivers of the booking's truck type around the pickup who are online (position
+   * fresh), free, and can take the journey (Spec §18, checked again here). Nearest first.
+   * `forOffer` also leaves out drivers answering another offer and drivers already asked
+   * in this search.
+   */
+  async nearby(
+    db: Db,
+    b: Booking,
+    at: { lat: number; lng: number },
+    o: { maxKm: number; forOffer: boolean; limit?: number },
+  ): Promise<Nearby[]> {
+    const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${at.lng}, ${at.lat}), 4326)::geography`;
+    // A driver with another load in the window this trip needs is not free.
+    const busyUntil = new Date(
+      (b.pickupAt ?? new Date()).getTime() + b.durationS * 1000 + 90 * 60_000,
+    );
+    const rows = await db.$queryRaw<Nearby[]>`
+      SELECT p.driver_id AS "driverId", d.vehicle_id AS "vehicleId",
+        ST_Distance(p.location, ${point})::float8 AS "metres"
+      FROM driver_presence p
+      JOIN driver_profiles d ON d.user_id = p.driver_id
+      JOIN vehicles v ON v.id = d.vehicle_id
+      WHERE p.online
+        AND p.received_at > now() - make_interval(secs => ${FRESH_SECONDS})
+        AND v.truck_type_id = ${b.truckTypeId}::uuid AND v.retired_at IS NULL
+        AND ST_DWithin(p.location, ${point}, ${o.maxKm * 1000})
+        ${
+          o.forOffer
+            ? Prisma.sql`AND p.offer_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM booking_offers x WHERE x.booking_id = ${b.id}::uuid
+          AND x.round = ${b.searchStartedAt} AND x.driver_id = p.driver_id)`
+            : Prisma.empty
+        }
+        AND NOT EXISTS (SELECT 1 FROM booking_events e WHERE e.booking_id = ${b.id}::uuid
+          AND e.kind = 'driver_cancelled' AND e.actor_id = p.driver_id)
+        AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
+          AND x.id <> ${b.id}::uuid
+          AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
+          AND (x.pickup_at IS NULL OR x.pickup_at < ${busyUntil}))
+      ORDER BY "metres"
+      LIMIT ${o.limit ?? 30}`;
+    if (rows.length === 0) return [];
+    const verdicts = await this.eligibility.explain(b.truckTypeId, journeyFor(b), db);
+    const ok = new Set(verdicts.filter((v) => v.reason === null).map((v) => v.vehicleId));
+    return rows.filter((r) => ok.has(r.vehicleId));
+  }
+
+  /** Ask one driver; null if they just became busy (another offer got there first). */
+  private async offerTo(tx: Tx, b: Booking, c: Nearby, now: Date): Promise<BookingOffer | null> {
+    const id = randomUUID();
+    const { count } = await tx.driverPresence.updateMany({
+      where: { driverId: c.driverId, online: true, offerId: null },
+      data: { offerId: id },
+    });
+    if (count === 0) return null;
+    const offer = await tx.bookingOffer.create({
+      data: {
+        id,
+        bookingId: b.id,
+        driverId: c.driverId,
+        vehicleId: c.vehicleId,
+        round: b.searchStartedAt,
+        distanceM: Math.round(c.metres * 1.18),
+        sentAt: now,
+        expiresAt: new Date(now.getTime() + OFFER_SECONDS * 1000),
+      },
+    });
+    await tx.booking.update({ where: { id: b.id }, data: { status: 'offered' } });
+    await tx.bookingEvent.create({
+      data: {
+        bookingId: b.id,
+        kind: 'offered',
+        actorType: 'system',
+        data: { driverId: c.driverId },
+      },
+    });
+    return offer;
+  }
+
+  /** Close an open offer and free the driver for the next one. */
+  private async endOffer(
+    tx: Tx,
+    offer: BookingOffer,
+    status: 'expired' | 'declined' | 'withdrawn' | 'accepted',
+  ) {
+    const { count } = await tx.bookingOffer.updateMany({
+      where: { id: offer.id, status: 'pending' },
+      data: { status, answeredAt: new Date() },
+    });
+    await tx.driverPresence.updateMany({ where: { offerId: offer.id }, data: { offerId: null } });
+    if (count && (status === 'expired' || status === 'declined'))
+      await tx.bookingEvent.create({
+        data: {
+          bookingId: offer.bookingId,
+          kind: status === 'expired' ? 'offer_expired' : 'offer_declined',
+          actorType: status === 'expired' ? 'system' : 'driver',
+          actorId: status === 'expired' ? null : offer.driverId,
+          data: { driverId: offer.driverId },
+        },
+      });
+  }
+
+  /** The booking was cancelled or given to someone: close any open offer. */
+  async release(tx: Tx, bookingId: string) {
+    const open = await tx.bookingOffer.findMany({ where: { bookingId, status: 'pending' } });
+    for (const o of open) await this.endOffer(tx, o, 'withdrawn');
+  }
+
+  /** Start a new search round (after "Try again" or a driver cancelling). */
+  newRound(pickupAt: Date | null, now = new Date()) {
+    const minimum = new Date(now.getTime() + SEARCH_SECONDS * 1000);
+    return {
+      searchStartedAt: now,
+      searchEndsAt: pickupAt && pickupAt > minimum ? pickupAt : minimum,
+    };
+  }
+
+  // ——— Drivers answering ———
+
+  async currentOffer(driverId: string) {
+    const p = await this.prisma.driverPresence.findUnique({ where: { driverId } });
+    if (!p?.offerId) return null;
+    const offer = await this.prisma.bookingOffer.findUnique({ where: { id: p.offerId } });
+    if (offer?.status !== 'pending' || offer.expiresAt <= new Date()) return null;
+    return offer;
+  }
+
+  /** DRequest "Accept". Returns the booking id; only one driver can ever win a load. */
+  async accept(driverId: string, offerId: string, client: ClientInfo) {
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        const first = await tx.bookingOffer.findUnique({ where: { id: offerId } });
+        if (!first || first.driverId !== driverId) throw apiError(404, 'NOT_FOUND');
+        await this.lockBooking(tx, first.bookingId);
+        await this.lockDriver(tx, driverId);
+        const offer = await tx.bookingOffer.findUniqueOrThrow({ where: { id: offerId } });
+        const b = await tx.booking.findUniqueOrThrow({ where: { id: offer.bookingId } });
+        const now = Date.now();
+        const late = now > offer.expiresAt.getTime() + ANSWER_GRACE_SECONDS * 1000;
+        if (offer.status !== 'pending' || late || b.status !== 'offered')
+          throw apiError(409, 'OFFER_ENDED');
+        // Spec §18: checked again at accept (papers may have ended, a block may be new).
+        const why = await this.whyNotVehicle(tx, b, offer.vehicleId);
+        if (why || (await this.busyElsewhere(tx, driverId, b))) {
+          await this.endOffer(tx, offer, 'declined');
+          await tx.booking.update({ where: { id: b.id }, data: { status: 'requested' } });
+          return { refused: why ?? 'busy', bookingId: b.id };
+        }
+        await this.endOffer(tx, offer, 'accepted');
+        await this.giveTo(tx, b, driverId, offer.vehicleId, null);
+        await tx.bookingEvent.create({
+          data: { bookingId: b.id, kind: 'accepted', actorType: 'driver', actorId: driverId },
+        });
+        const name = await this.driverName(tx, driverId);
+        await this.audit.write(
+          {
+            actor: driverActor(driverId, name),
+            action: 'booking.accepted',
+            category: 'booking',
+            resource: { type: 'booking', id: b.id, name: tripNumber(b.number) },
+            outcome: 'success',
+            source: 'driver_app',
+            client,
+            related: { bookingId: b.id, customerId: b.customerId, driverId },
+          },
+          tx,
+        );
+        return { refused: null, bookingId: b.id };
+      },
+      { timeout: 15_000 },
+    );
+    if (result.refused) {
+      await this.kick(result.bookingId);
+      throw apiError(409, result.refused === 'busy' ? 'DRIVER_BUSY' : 'NOT_ELIGIBLE');
+    }
+    return result.bookingId;
+  }
+
+  /** DRequest "Skip": the next driver is asked straight away. Safe to send twice. */
+  async skip(driverId: string, offerId: string) {
+    const bookingId = await this.prisma.$transaction(async (tx) => {
+      const first = await tx.bookingOffer.findUnique({ where: { id: offerId } });
+      if (!first || first.driverId !== driverId) throw apiError(404, 'NOT_FOUND');
+      await this.lockBooking(tx, first.bookingId);
+      const offer = await tx.bookingOffer.findUniqueOrThrow({ where: { id: offerId } });
+      if (offer.status !== 'pending') return null;
+      await this.endOffer(tx, offer, 'declined');
+      await tx.booking.updateMany({
+        where: { id: offer.bookingId, status: 'offered' },
+        data: { status: 'requested' },
+      });
+      return offer.bookingId;
+    });
+    if (bookingId) await this.kick(bookingId);
+  }
+
+  /** Going offline answers any open offer with "skip". */
+  async skipOpenOffer(driverId: string) {
+    const p = await this.prisma.driverPresence.findUnique({ where: { driverId } });
+    if (p?.offerId) await this.skip(driverId, p.offerId);
+  }
+
+  // ——— Staff ———
+
+  /** ADispatch "Closest free drivers": online, free and able, nearest first (up to 50 km). */
+  async candidates(id: string) {
+    const b = await this.prisma.booking.findUnique({
+      where: { number: numberOf(id) },
+      include: { stops: { where: { seq: 0 } } },
+    });
+    if (!b) throw apiError(404, 'NOT_FOUND');
+    const list = await this.nearby(this.prisma, b, b.stops[0], {
+      maxKm: 50,
+      forOffer: false,
+      limit: 10,
+    });
+    return { booking: b, list };
+  }
+
+  /**
+   * ADispatch "Give to this driver", also to change the driver before pickup. The driver
+   * must drive this truck type, be able to take the journey (Spec §18) and be free; for
+   * a load for now they must also be online.
+   */
+  async assign(staff: Staff, id: string, driverId: string, client: ClientInfo) {
+    const bookingId = await this.prisma.$transaction(
+      async (tx) => {
+        const found = await tx.booking.findUnique({ where: { number: numberOf(id) } });
+        if (!found) throw apiError(404, 'NOT_FOUND');
+        await this.lockBooking(tx, found.id);
+        await this.lockDriver(tx, driverId);
+        const b = await tx.booking.findUniqueOrThrow({ where: { id: found.id } });
+        const open = ['requested', 'offered', 'no_driver_found'].includes(b.status);
+        if (!open && b.status !== 'accepted') throw apiError(409, 'TRIP_FINISHED');
+        if (b.driverId === driverId) throw apiError(409, 'SAME_DRIVER');
+
+        const d = await tx.driverProfile.findUnique({
+          where: { userId: driverId },
+          include: { vehicle: true, presence: true },
+        });
+        if (!d) throw apiError(404, 'NOT_FOUND');
+        if (!d.vehicle || d.vehicle.retiredAt || d.vehicle.truckTypeId !== b.truckTypeId)
+          throw apiError(409, 'WRONG_TRUCK');
+        const why = await this.whyNotVehicle(tx, b, d.vehicle.id);
+        if (why) throw apiError(409, 'NOT_ELIGIBLE', { reason: why });
+        const fresh =
+          d.presence?.online &&
+          d.presence.receivedAt &&
+          d.presence.receivedAt > new Date(Date.now() - FRESH_SECONDS * 1000);
+        if (!b.pickupAt && !fresh) throw apiError(409, 'DRIVER_OFFLINE');
+        // Answering an offer for another load counts as taken; this load's own offer does not.
+        const otherOffer = d.presence?.offerId
+          ? await tx.bookingOffer.findFirst({
+              where: { id: d.presence.offerId, bookingId: { not: b.id } },
+            })
+          : null;
+        if (otherOffer || (await this.busyElsewhere(tx, driverId, b)))
+          throw apiError(409, 'DRIVER_TAKEN');
+
+        await this.release(tx, b.id);
+        const before = b.driverId;
+        await this.giveTo(tx, b, driverId, d.vehicle.id, staff.id);
+        await tx.bookingEvent.create({
+          data: {
+            bookingId: b.id,
+            kind: before ? 'driver_changed' : 'assigned',
+            actorType: 'admin',
+            actorId: staff.id,
+            data: { driverId, ...(before && { from: before }) },
+          },
+        });
+        const names = await tx.driverProfile.findMany({
+          where: { userId: { in: [driverId, ...(before ? [before] : [])] } },
+          select: { userId: true, fullName: true },
+        });
+        const nameOf = (uid: string | null) =>
+          names.find((n) => n.userId === uid)?.fullName ?? 'Driver';
+        await this.audit.write(
+          {
+            actor: staffActor(staff),
+            action: before ? 'booking.driver_changed' : 'booking.assigned',
+            category: 'booking',
+            resource: { type: 'booking', id: b.id, name: tripNumber(b.number) },
+            outcome: 'success',
+            source: 'admin_dashboard',
+            changes: [
+              {
+                field: 'driver',
+                label: 'Driver',
+                before: before ? nameOf(before) : null,
+                after: nameOf(driverId),
+              },
+            ],
+            client,
+            related: { bookingId: b.id, customerId: b.customerId, driverId },
+          },
+          tx,
+        );
+        return b.id;
+      },
+      { timeout: 15_000 },
+    );
+    return bookingId;
+  }
+
+  // ——— Shared ———
+
+  /**
+   * The load now belongs to this driver (D-006 ACCEPTED). A new PIN is made for the
+   * pickup unless the load already had one (a changed driver keeps the customer's PIN).
+   */
+  async giveTo(tx: Tx, b: Booking, driverId: string, vehicleId: string, staffId: string | null) {
+    const pin = String(randomInt(0, 10_000)).padStart(4, '0');
+    await tx.booking.update({
+      where: { id: b.id },
+      data: {
+        status: 'accepted',
+        driverId,
+        vehicleId,
+        acceptedAt: new Date(),
+        assignedById: staffId,
+        pinEnc: b.pinEnc ?? this.crypto.encrypt(Buffer.from(pin)),
+      },
+    });
+  }
+
+  /** The pickup PIN, for the customer (never sent to the driver). */
+  pinOf(b: Booking) {
+    return b.pinEnc ? this.crypto.decrypt(b.pinEnc).toString() : '';
+  }
+
+  /** Why this truck cannot take the booking's journey now (null = it can). */
+  async whyNotVehicle(db: Db, b: Booking, vehicleId: string) {
+    const all = await this.eligibility.explain(b.truckTypeId, journeyFor(b), db);
+    const v = all.find((x) => x.vehicleId === vehicleId);
+    return v ? v.reason : 'driver_inactive';
+  }
+
+  /** The driver has another load in the time this one needs. */
+  async busyElsewhere(db: Db, driverId: string, b: Booking) {
+    const start = b.pickupAt ?? new Date();
+    const gap = LATER_GAP_HOURS * 3_600_000;
+    const other = await db.booking.findFirst({
+      where: {
+        driverId,
+        id: { not: b.id },
+        status: { in: [...WITH_DRIVER] },
+        OR: [
+          { pickupAt: null },
+          {
+            pickupAt: {
+              gt: new Date(start.getTime() - gap),
+              lt: new Date(start.getTime() + Math.max(gap, b.durationS * 1000 + 90 * 60_000)),
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    return other !== null;
+  }
+
+  /** The trip a driver is on now: a load for now, or a later one within the hour. */
+  currentTrip(db: Db, driverId: string) {
+    return db.booking.findFirst({
+      where: {
+        driverId,
+        status: { in: [...WITH_DRIVER] },
+        OR: [{ pickupAt: null }, { pickupAt: { lte: later(LATER_CURRENT_MINUTES) } }],
+      },
+      orderBy: { acceptedAt: 'asc' },
+    });
+  }
+
+  private async driverName(db: Db, driverId: string) {
+    const d = await db.driverProfile.findUnique({
+      where: { userId: driverId },
+      select: { fullName: true },
+    });
+    return d?.fullName ?? null;
+  }
+
+  lockBooking(tx: Tx, id: string) {
+    return tx.$queryRaw`SELECT 1 FROM bookings WHERE id = ${id}::uuid FOR UPDATE`;
+  }
+
+  /** One change at a time per driver (offers, accepts, assigning, taking loads ahead). */
+  lockDriver(tx: Tx, driverId: string) {
+    return tx.$queryRaw`SELECT 1 FROM driver_profiles WHERE user_id = ${driverId}::uuid FOR UPDATE`;
+  }
+
+  /**
+   * Catches up on anything a lost timer would have done: later loads due for a search,
+   * searches past their time, offers past their 20 seconds. Runs every 30 seconds (and
+   * before a customer's bookings are read, so their screen is never behind).
+   */
+  async catchUp(customerId?: string) {
+    const who = customerId ? Prisma.sql`AND customer_id = ${customerId}::uuid` : Prisma.empty;
+    const due = await this.prisma.$queryRaw<{ id: string }[]>`
+      UPDATE bookings
+      SET search_started_at = now(),
+          search_ends_at = GREATEST(pickup_at, now() + make_interval(secs => 60)),
+          updated_at = now()
+      WHERE status = 'requested' AND search_ends_at IS NULL AND pickup_at IS NOT NULL
+        AND pickup_at <= now() + make_interval(mins => ${LATER_SEARCH_MINUTES}) ${who}
+      RETURNING id`;
+    if (due.length)
+      await this.prisma.bookingEvent.createMany({
+        data: due.map((b) => ({
+          bookingId: b.id,
+          kind: 'search_started' as const,
+          actorType: 'system' as const,
+        })),
+      });
+    const stuck = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT b.id FROM bookings b
+      WHERE b.status IN ('requested', 'offered') AND b.search_ends_at IS NOT NULL ${who}
+        AND (b.search_ends_at <= now()
+          OR EXISTS (SELECT 1 FROM booking_offers o WHERE o.booking_id = b.id
+            AND o.status = 'pending'
+            AND o.expires_at < now() - make_interval(secs => ${ANSWER_GRACE_SECONDS}))
+          OR (b.status = 'requested'
+            AND b.updated_at < now() - make_interval(secs => ${RETRY_SECONDS + 5})))
+      LIMIT 100`;
+    for (const b of [...due, ...stuck]) await this.kick(b.id);
+  }
+
+  /** Every 30 seconds: catch up, and take drivers offline whose phone stopped sending. */
+  async sweep() {
+    await this.catchUp();
+    await this.prisma.$executeRaw`
+      UPDATE driver_presence p
+      SET online = false, online_since = NULL, lat = NULL, lng = NULL, location = NULL,
+          accuracy_m = NULL, heading = NULL, speed_kmh = NULL, updated_at = now()
+      WHERE p.online AND p.offer_id IS NULL
+        AND (p.received_at IS NULL OR p.received_at < now() - make_interval(mins => 30))
+        AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
+          AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
+          AND (x.pickup_at IS NULL OR x.pickup_at < now() + make_interval(mins => ${LATER_CURRENT_MINUTES})))`;
+  }
+}

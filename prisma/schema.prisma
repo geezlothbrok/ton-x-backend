@@ -199,6 +199,9 @@ model DriverProfile {
   files      DriverFile[]
   papers     DriverPaper[]
   renewals   PaperRenewal[]
+  presence   DriverPresence?
+  bookings   Booking[]
+  offers     BookingOffer[]
 
   @@index([approval, submittedAt])
   @@map("driver_profiles")
@@ -329,6 +332,8 @@ model Vehicle {
   driver     DriverProfile?
   files      DriverFile[]
   papers     DriverPaper[]
+  bookings   Booking[]
+  offers     BookingOffer[]
 
   @@index([truckTypeId])
   @@map("vehicles")
@@ -536,20 +541,21 @@ model Staff {
   createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  invitedBy       Staff?          @relation("StaffInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
-  invited         Staff[]         @relation("StaffInvitedBy")
-  tokens          StaffToken[]
-  sessions        Session[]
-  approvedDrivers DriverProfile[] @relation("DriverApprovedBy")
-  sentBackDrivers DriverProfile[] @relation("DriverSentBackBy")
-  papersChecked   DriverPaper[]   @relation("PaperCheckedBy")
-  renewalsChecked PaperRenewal[]  @relation("RenewalCheckedBy")
-  pricingUpdates  PricingRules[]  @relation("PricingUpdatedBy")
-  promosCreated   Promo[]         @relation("PromoCreatedBy")
-  promosStopped   Promo[]         @relation("PromoStoppedBy")
-  vehiclesChecked Vehicle[]       @relation("VehicleCapabilitiesVerifiedBy")
-  blocksCreated   AccountBlock[]  @relation("BlockCreatedBy")
-  blocksLifted    AccountBlock[]  @relation("BlockLiftedBy")
+  invitedBy        Staff?          @relation("StaffInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  invited          Staff[]         @relation("StaffInvitedBy")
+  tokens           StaffToken[]
+  sessions         Session[]
+  approvedDrivers  DriverProfile[] @relation("DriverApprovedBy")
+  sentBackDrivers  DriverProfile[] @relation("DriverSentBackBy")
+  papersChecked    DriverPaper[]   @relation("PaperCheckedBy")
+  renewalsChecked  PaperRenewal[]  @relation("RenewalCheckedBy")
+  pricingUpdates   PricingRules[]  @relation("PricingUpdatedBy")
+  promosCreated    Promo[]         @relation("PromoCreatedBy")
+  promosStopped    Promo[]         @relation("PromoStoppedBy")
+  bookingsAssigned Booking[]       @relation("BookingAssignedBy")
+  vehiclesChecked  Vehicle[]       @relation("VehicleCapabilitiesVerifiedBy")
+  blocksCreated    AccountBlock[]  @relation("BlockCreatedBy")
+  blocksLifted     AccountBlock[]  @relation("BlockLiftedBy")
 
   @@map("staff")
 }
@@ -809,6 +815,29 @@ enum BookingEventKind {
   no_driver_found
   rescheduled
   cancelled
+  /// Dispatch (step 3, D-051).
+  offered
+  offer_declined
+  offer_expired
+  accepted
+  /// A later load taken by a driver ahead of the day, and given back.
+  taken_ahead
+  given_back
+  /// Staff gave the load to a driver (ADispatch), or changed the driver.
+  assigned
+  driver_changed
+  /// The driver cancelled; the load is offered again at the same price (D-006).
+  driver_cancelled
+}
+
+/// One load offered to one driver for 20 seconds (D-049).
+enum OfferStatus {
+  pending
+  accepted
+  declined
+  expired
+  /// The booking was cancelled or given to someone else while the offer was open.
+  withdrawn
 }
 
 /// One booking ("TX-20501"). Prices are copied from the quote, so later price changes
@@ -847,23 +876,118 @@ model Booking {
   idempotencyKey  String        @map("idempotency_key")
   /// SHA-256 of the request, so a key cannot be reused for a different booking.
   requestHash     String        @map("request_hash")
+  /// The current search ends here ("No driver found"); empty while a later load waits
+  /// to be taken ahead of the day.
+  searchEndsAt    DateTime?     @map("search_ends_at") @db.Timestamptz(3)
+  /// The driver and truck once a driver took the load (D-006 ACCEPTED and after).
+  driverId        String?       @map("driver_id") @db.Uuid
+  vehicleId       String?       @map("vehicle_id") @db.Uuid
+  acceptedAt      DateTime?     @map("accepted_at") @db.Timestamptz(3)
+  /// Staff who gave the load to the driver (ADispatch); empty when the driver accepted.
+  assignedById    String?       @map("assigned_by_id") @db.Uuid
+  /// Pickup PIN the customer reads out to the driver (encrypted; checked in step 4).
+  pinEnc          Bytes?        @map("pin_enc")
   cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   cancelReason    String?       @map("cancel_reason")
   cancelText      String?       @map("cancel_text")
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  customer  User             @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  truckType TruckType        @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
-  promo     Promo?           @relation(fields: [promoId], references: [id], onDelete: Restrict)
-  stops     BookingStop[]
-  events    BookingEvent[]
-  promoUse  PromoRedemption?
+  customer   User                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  truckType  TruckType             @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
+  promo      Promo?                @relation(fields: [promoId], references: [id], onDelete: Restrict)
+  driver     DriverProfile?        @relation(fields: [driverId], references: [userId], onDelete: Restrict)
+  vehicle    Vehicle?              @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  assignedBy Staff?                @relation("BookingAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  stops      BookingStop[]
+  events     BookingEvent[]
+  promoUse   PromoRedemption?
+  offers     BookingOffer[]
+  points     DriverLocationPoint[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])
   @@index([status, createdAt])
+  @@index([driverId, status])
+  @@index([status, pickupAt])
   @@map("bookings")
+}
+
+/// One driver asked to take one booking (DRequest). A driver has at most one open offer
+/// (`driver_presence.offer_id` is unique), and a booking at most one (dispatch locks it).
+model BookingOffer {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  bookingId  String      @map("booking_id") @db.Uuid
+  driverId   String      @map("driver_id") @db.Uuid
+  vehicleId  String      @map("vehicle_id") @db.Uuid
+  /// The search this offer belongs to (the booking's `search_started_at` when sent).
+  round      DateTime    @db.Timestamptz(3)
+  status     OfferStatus @default(pending)
+  /// Road distance estimate from the driver to the pickup when sent.
+  distanceM  Int         @map("distance_m")
+  sentAt     DateTime    @default(now()) @map("sent_at") @db.Timestamptz(3)
+  expiresAt  DateTime    @map("expires_at") @db.Timestamptz(3)
+  answeredAt DateTime?   @map("answered_at") @db.Timestamptz(3)
+
+  booking Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  driver  DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+  vehicle Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, round])
+  @@index([driverId, sentAt])
+  @@map("booking_offers")
+}
+
+/// A driver's online status and last checked position (DOnline, ALive). One row per
+/// driver. The position is only stored while online, and only the latest one: trip
+/// history goes to `driver_location_points` (D-051).
+model DriverPresence {
+  driverId       String                                            @id @map("driver_id") @db.Uuid
+  online         Boolean                                           @default(false)
+  onlineSince    DateTime?                                         @map("online_since") @db.Timestamptz(3)
+  lat            Float?
+  lng            Float?
+  /// Same point for PostGIS distance searches; written together with lat/lng.
+  location       Unsupported("extensions.geography(Point, 4326)")?
+  accuracyM      Int?                                              @map("accuracy_m")
+  heading        Int?
+  speedKmh       Int?                                              @map("speed_kmh")
+  /// When the phone took the last accepted point, and when the server got it.
+  locatedAt      DateTime?                                         @map("located_at") @db.Timestamptz(3)
+  receivedAt     DateTime?                                         @map("received_at") @db.Timestamptz(3)
+  /// Points refused since going online (jumps, old or future times), for ALive.
+  refusedPoints  Int                                               @default(0) @map("refused_points")
+  lastRefusedAt  DateTime?                                         @map("last_refused_at") @db.Timestamptz(3)
+  lastRefusedWhy String?                                           @map("last_refused_why")
+  /// The offer this driver is answering now (at most one).
+  offerId        String?                                           @unique @map("offer_id") @db.Uuid
+  updatedAt      DateTime                                          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  driver DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+
+  @@index([location], type: Gist)
+  @@index([online])
+  @@map("driver_presence")
+}
+
+/// Checked positions during a trip (to the pickup and on the way), for the customer's map
+/// and disputes. Not kept while a driver is only online (D-051).
+model DriverLocationPoint {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  bookingId  String   @map("booking_id") @db.Uuid
+  driverId   String   @map("driver_id") @db.Uuid
+  lat        Float
+  lng        Float
+  accuracyM  Int      @map("accuracy_m")
+  heading    Int?
+  speedKmh   Int?     @map("speed_kmh")
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, recordedAt])
+  @@map("driver_location_points")
 }
 
 /// Pickup (seq 0), stops, then the drop-off, as the customer chose them.

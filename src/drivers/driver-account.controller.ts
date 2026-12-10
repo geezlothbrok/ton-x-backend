@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Patch } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AccountDeletionService } from '../accounts/account-deletion.service.js';
 import { AppAuth, CurrentApp } from '../auth/app-auth.guard.js';
@@ -68,8 +68,9 @@ export class DriverAccountController {
   @ApiOperation({
     summary: 'Delete the driver account',
     description:
-      'Removes the driver side; a customer account on the same number stays. Checks for an open trip and unpaid fees come with trips and fees (Phase 4).',
+      'Removes the driver side; a customer account on the same number stays. Loads the driver took go back to other drivers (D-051). Unpaid fees are checked once fees exist (step 4).',
   })
+  @ApiResponse({ status: 409, description: '`ON_TRIP` (after arriving at a pickup, step 4)' })
   @Returns(okResult)
   async remove(
     @CurrentApp() auth: AppAuthContext,

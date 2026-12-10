@@ -18,6 +18,9 @@ import { toCedis, toPesewas } from '../pricing/money.js';
 import { PromosService } from '../promos/promos.service.js';
 import { QuotesService, type SavedQuote } from '../quotes/quotes.service.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
+import { DispatchService } from '../dispatch/dispatch.service.js';
+import { LATER_CURRENT_MINUTES, SEARCH_SECONDS, searchProgress } from '../dispatch/rules.js';
+import { numberOf, tripNumber } from './trip-number.js';
 import type {
   AdminBookingsQuery,
   CancelBody,
@@ -25,11 +28,6 @@ import type {
   PlaceIn,
 } from './bookings.schemas.js';
 
-/**
- * How long a booking for now looks for a driver before "No driver found". Dispatch
- * (step 3) will offer it to one driver at a time inside this window (5 × 20 s, D-049).
- */
-export const SEARCH_SECONDS = 120;
 /** A later pickup must be at least this far ahead (CSchedule), and at most 2 days on. */
 export const LEAD_MINUTES = 60;
 const LATER_DAYS = 2;
@@ -63,16 +61,12 @@ const WEIGHT_WORDS: Record<WeightBand, string> = {
   over_5t: 'Over 5 t',
 };
 
-const OPEN: BookingStatus[] = ['requested', 'no_driver_found'];
+const OPEN: BookingStatus[] = ['requested', 'offered', 'no_driver_found'];
+/** A customer can cancel until the driver arrives (fees for late cancels come with step 4). */
+const CANCELLABLE: BookingStatus[] = [...OPEN, 'accepted'];
 const CANCELLED: BookingStatus[] = ['cancelled_by_customer', 'cancelled_by_driver'];
 
-/** "TX-20501" ↔ 20501. */
-export const tripNumber = (n: number) => `TX-${n}`;
-const numberOf = (id: string) => {
-  const m = /^TX-(\d{1,9})$/.exec(id);
-  if (!m) throw apiError(404, 'NOT_FOUND');
-  return Number(m[1]);
-};
+export { tripNumber } from './trip-number.js';
 
 const ymdOf = (d: Date) => d.toISOString().slice(0, 10);
 const hhmmOf = (d: Date) => d.toISOString().slice(11, 16);
@@ -95,15 +89,19 @@ function pickupAtOf(day: string, time: string): Date | null {
 const hashOf = (body: CreateBookingBody) =>
   createHash('sha256').update(JSON.stringify(body)).digest('hex');
 
-type WithStops = Booking & { stops: BookingStop[] };
+type WithStops = Booking & { stops: BookingStop[]; driver?: { fullName: string | null } | null };
+
+/** A later load a driver took is theirs to drive when it is this close (D-051). */
+const isCurrent = (b: Booking, now = Date.now()) =>
+  !b.pickupAt || b.pickupAt.getTime() <= now + LATER_CURRENT_MINUTES * 60_000;
 
 /**
  * Bookings (Phase 4 step 2, D-050). A booking keeps the prices of the quote it was made
  * from, is checked again for journey eligibility when it is made (Spec §18 D), and is
  * safe to send twice: the app's Idempotency-Key gives back the same booking.
  *
- * Until dispatch exists (step 3) nobody is offered a booking, so a booking for now ends
- * as "No driver found" after SEARCH_SECONDS, and a later one when its time passes.
+ * Finding a driver is dispatch's work (step 3, D-051): a booking for now is offered as
+ * soon as it is saved; a later one 30 minutes before its pickup, unless a driver took it.
  */
 @Injectable()
 export class BookingsService {
@@ -114,6 +112,7 @@ export class BookingsService {
     private readonly eligibility: EligibilityService,
     private readonly promos: PromosService,
     private readonly limits: RateLimitService,
+    private readonly dispatch: DispatchService,
   ) {}
 
   // ——— Customer ———
@@ -214,6 +213,8 @@ export class BookingsService {
             promoId,
             idempotencyKey: key,
             requestHash,
+            // A load for now is offered straight away; a later one 30 minutes before pickup.
+            searchEndsAt: pickupAt ? null : new Date(Date.now() + SEARCH_SECONDS * 1000),
             stops: {
               create: places.map(({ kind, p }, seq) => ({
                 seq,
@@ -275,6 +276,7 @@ export class BookingsService {
         );
         return created;
       });
+      if (!booking.pickupAt) await this.dispatch.kick(booking.id);
       return { bookingId: tripNumber(booking.number) };
     } catch (e) {
       // The same booking sent twice at once: the second insert hits the unique key.
@@ -288,25 +290,29 @@ export class BookingsService {
   }
 
   async summary(userId: string, id: string) {
-    await this.settle(userId);
+    await this.dispatch.catchUp(userId);
     return this.summaryOf(await this.own(userId, id));
   }
 
   async status(userId: string, id: string) {
-    await this.settle(userId);
+    await this.dispatch.catchUp(userId);
     const b = await this.own(userId, id);
-    return { bookingId: id, status: this.customerStatus(b), progress: this.progress(b) };
+    return { bookingId: id, status: this.customerStatus(b), progress: await this.progress(b) };
   }
 
   async cancel(userId: string, id: string, body: CancelBody, client: ClientInfo) {
     const number = numberOf(id);
     await this.prisma.$transaction(async (tx) => {
-      const b = await tx.booking.findFirst({ where: { number, customerId: userId } });
-      if (!b) throw apiError(404, 'NOT_FOUND');
+      const found = await tx.booking.findFirst({ where: { number, customerId: userId } });
+      if (!found) throw apiError(404, 'NOT_FOUND');
+      // The same lock dispatch takes, so a driver cannot accept while this cancels.
+      await this.dispatch.lockBooking(tx, found.id);
+      const b = await tx.booking.findUniqueOrThrow({ where: { id: found.id } });
       if (CANCELLED.includes(b.status)) return; // already cancelled: nothing to do
       const now = new Date();
+      await this.dispatch.release(tx, b.id);
       const { count } = await tx.booking.updateMany({
-        where: { id: b.id, status: { in: OPEN } },
+        where: { id: b.id, status: { in: CANCELLABLE } },
         data: {
           status: 'cancelled_by_customer',
           cancelledAt: now,
@@ -323,7 +329,10 @@ export class BookingsService {
           kind: 'cancelled',
           actorType: 'customer',
           actorId: userId,
-          ...(body.reason && { data: { reason: body.reason.code } }),
+          data: {
+            ...(body.reason && { reason: body.reason.code }),
+            ...(b.driverId && { hadDriver: true }),
+          },
         },
       });
       await this.audit.write(
@@ -336,7 +345,11 @@ export class BookingsService {
           source: 'customer_app',
           ...(body.reason && { reason: body.reason.code }),
           client,
-          related: { bookingId: b.id, customerId: userId },
+          related: {
+            bookingId: b.id,
+            customerId: userId,
+            ...(b.driverId && { driverId: b.driverId }),
+          },
         },
         tx,
       );
@@ -344,18 +357,25 @@ export class BookingsService {
     return { ok: true as const };
   }
 
+  /** COnWay "Cancel trip": the same as cancelling the booking; no fee before step 4. */
+  async cancelTrip(userId: string, id: string, body: CancelBody, client: ClientInfo) {
+    await this.cancel(userId, id, body, client);
+    return { ok: true as const, fee: 0 };
+  }
+
   /** "Try again" after no driver was found: a new search at the same price. */
   async retry(userId: string, id: string) {
-    await this.settle(userId);
+    await this.dispatch.catchUp(userId);
     const b = await this.own(userId, id);
     const { count } = await this.prisma.booking.updateMany({
       where: { id: b.id, status: 'no_driver_found', pickupAt: null },
-      data: { status: 'requested', searchStartedAt: new Date() },
+      data: { status: 'requested', ...this.dispatch.newRound(null) },
     });
     if (count === 0) throw apiError(409, 'WRONG_STATE');
     await this.prisma.bookingEvent.create({
       data: { bookingId: b.id, kind: 'search_started', actorType: 'customer', actorId: userId },
     });
+    await this.dispatch.kick(b.id);
     return { bookingId: id };
   }
 
@@ -368,21 +388,38 @@ export class BookingsService {
   ) {
     const pickupAt = pickupAtOf(when.day, when.time);
     if (!pickupAt) throw apiError(422, 'INVALID', { field: 'when' });
-    await this.settle(userId);
-    const b = await this.own(userId, id);
+    await this.dispatch.catchUp(userId);
+    const own = await this.own(userId, id);
     const updated = await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.booking.updateMany({
-        where: { id: b.id, status: 'requested', pickupAt: { not: null } },
-        data: { pickupAt },
+      await this.dispatch.lockBooking(tx, own.id);
+      const b = await tx.booking.findUniqueOrThrow({ where: { id: own.id } });
+      // A driver who took the load agreed to the old time: it goes back to the list of
+      // later loads (D-051). Within the hour the driver is on the way: too late to move it.
+      const open = b.status === 'requested' || b.status === 'offered';
+      const taken = b.status === 'accepted' && !isCurrent(b);
+      if (!b.pickupAt || !(open || taken)) throw apiError(409, 'WRONG_STATE');
+      await this.dispatch.release(tx, b.id);
+      await tx.booking.update({
+        where: { id: b.id },
+        data: {
+          pickupAt,
+          status: 'requested',
+          // The search starts again 30 minutes before the new time.
+          searchEndsAt: null,
+          ...(taken && { driverId: null, vehicleId: null, acceptedAt: null, assignedById: null }),
+        },
       });
-      if (count === 0) throw apiError(409, 'WRONG_STATE');
       await tx.bookingEvent.create({
         data: {
           bookingId: b.id,
           kind: 'rescheduled',
           actorType: 'customer',
           actorId: userId,
-          data: { from: b.pickupAt?.toISOString() ?? null, to: pickupAt.toISOString() },
+          data: {
+            from: b.pickupAt.toISOString(),
+            to: pickupAt.toISOString(),
+            ...(taken && { driverReleased: true }),
+          },
         },
       });
       await this.audit.write(
@@ -402,7 +439,11 @@ export class BookingsService {
             },
           ],
           client,
-          related: { bookingId: b.id, customerId: userId },
+          related: {
+            bookingId: b.id,
+            customerId: userId,
+            ...(taken && b.driverId && { driverId: b.driverId }),
+          },
         },
         tx,
       );
@@ -412,32 +453,53 @@ export class BookingsService {
   }
 
   /**
-   * The Trips tab. Active: bookings for later that are still on (live trips come with
-   * step 4). Past: cancelled bookings, newest first (finished trips come with step 4).
+   * The Trips tab. Active: trips with a driver on the way, and bookings for later that
+   * are still on (with the driver's name once one took it). Past: cancelled bookings,
+   * newest first (finished trips come with step 4).
    */
   async trips(userId: string, scope: 'active' | 'past') {
-    await this.settle(userId);
+    await this.dispatch.catchUp(userId);
     const rows = await this.prisma.booking.findMany({
       where:
         scope === 'active'
-          ? { customerId: userId, status: 'requested', pickupAt: { not: null } }
+          ? {
+              customerId: userId,
+              OR: [
+                { status: { in: ['requested', 'offered'] }, pickupAt: { not: null } },
+                { status: 'accepted' },
+              ],
+            }
           : { customerId: userId, status: { in: CANCELLED } },
       orderBy: scope === 'active' ? { pickupAt: 'asc' } : { createdAt: 'desc' },
-      include: { stops: { orderBy: { seq: 'asc' } }, truckType: true },
+      include: {
+        stops: { orderBy: { seq: 'asc' } },
+        truckType: true,
+        driver: { select: { fullName: true } },
+      },
       take: 100,
     });
+    const now = Date.now();
     return rows.map((b) => {
       const { pickup, dropoff } = this.ends(b.stops);
+      const onTheWay = b.status === 'accepted' && isCurrent(b, now);
+      const firstName = b.driver?.fullName?.trim().split(/\s+/)[0];
       return {
         id: tripNumber(b.number),
-        listStatus: scope === 'active' ? ('scheduled' as const) : ('cancelled' as const),
+        listStatus:
+          scope === 'past'
+            ? ('cancelled' as const)
+            : onTheWay
+              ? ('active' as const)
+              : ('scheduled' as const),
         pickup: placeOut(pickup),
         dropoff: placeOut(dropoff),
         truckName: b.truckType.name,
         truckImage: b.truckType.art ?? '',
         // Cancelling before a driver set off is free.
         total: scope === 'active' ? toCedis(b.totalP) : 0,
-        date: (scope === 'active' ? b.pickupAt! : b.createdAt).toISOString(),
+        date: (scope === 'active' ? (b.pickupAt ?? b.createdAt) : b.createdAt).toISOString(),
+        ...(onTheWay && { tripStatus: 'to_pickup' as const }),
+        ...(firstName && { driverFirstName: firstName }),
       };
     });
   }
@@ -445,12 +507,11 @@ export class BookingsService {
   // ——— Admin ———
 
   async adminList(q: AdminBookingsQuery) {
-    await this.settle();
+    await this.dispatch.catchUp();
     const where: Prisma.BookingWhereInput = {
       createdAt: { gte: periodStart(q.period) },
-      ...adminStatusWhere(q.status),
+      AND: [adminStatusWhere(q.status), searchWhere(q.q)],
       ...(q.money === 'waiting' && { id: { in: [] } }), // money changes come with step 4
-      ...searchWhere(q.q),
     };
     const [rows, total] = await Promise.all([
       this.prisma.booking.findMany({
@@ -483,7 +544,7 @@ export class BookingsService {
   }
 
   async adminOne(id: string) {
-    await this.settle();
+    await this.dispatch.catchUp();
     const b = await this.prisma.booking.findUnique({
       where: { number: numberOf(id) },
       include: {
@@ -491,9 +552,40 @@ export class BookingsService {
         truckType: true,
         customer: { include: { customer: true } },
         events: { orderBy: { at: 'asc' } },
+        driver: { include: { presence: true, user: { select: { phone: true } } } },
+        vehicle: true,
       },
     });
     if (!b) throw apiError(404, 'NOT_FOUND');
+    const staffIds = [
+      ...new Set(b.events.filter((e) => e.actorType === 'admin').map((e) => e.actorId)),
+    ];
+    const driverIds = [
+      ...new Set(
+        b.events
+          .map(
+            (e) =>
+              (e.data as { driverId?: string } | null)?.driverId ??
+              (e.actorType === 'driver' ? e.actorId : null),
+          )
+          .filter((x): x is string => Boolean(x)),
+      ),
+    ];
+    const [staff, drivers] = await Promise.all([
+      this.prisma.staff.findMany({
+        where: { id: { in: staffIds.filter((x): x is string => Boolean(x)) } },
+        select: { id: true, fullName: true },
+      }),
+      this.prisma.driverProfile.findMany({
+        where: { userId: { in: driverIds } },
+        select: { userId: true, fullName: true },
+      }),
+    ]);
+    const names: Names = {
+      staff: new Map(staff.map((x) => [x.id, x.fullName])),
+      driver: new Map(drivers.map((x) => [x.userId, x.fullName ?? 'Driver'])),
+    };
+    const p = b.driver?.presence;
     const { pickup, dropoff } = this.ends(b.stops);
     // Promos are paid by TON X: the driver's share is worked out on the fare before the
     // promo, and the discount comes off what the driver owes (D-050, for the owner).
@@ -522,9 +614,26 @@ export class BookingsService {
       },
       events: b.events.map((e) => ({
         at: e.at.toISOString(),
-        text: eventWords(e.kind, e.data, b.pickupAt),
+        text: eventWords(e, b.pickupAt, names),
       })),
       route: b.stops.map((s) => ({ lat: s.lat, lng: s.lng })),
+      ...(b.driver &&
+        b.vehicle && {
+          driver: {
+            id: b.driver.userId,
+            name: b.driver.fullName ?? 'Driver',
+            phone: b.driver.user.phone ?? '',
+            plate: b.vehicle.plate,
+          },
+        }),
+      // Where the driver's truck is, while the driver has the load and is online.
+      ...(b.driver &&
+        p?.online &&
+        p.lat != null &&
+        p.lng != null &&
+        !CANCELLED.includes(b.status) && {
+          truckAt: { position: { lat: p.lat, lng: p.lng }, heading: p.heading ?? 0 },
+        }),
       ...(waiting && { waitingSince: b.searchStartedAt.toISOString() }),
       ...(b.pickupAt && { pickupAt: b.pickupAt.toISOString() }),
       ...(b.note && { note: b.note }),
@@ -532,28 +641,6 @@ export class BookingsService {
   }
 
   // ——— Shared ———
-
-  /**
-   * Ends searches that found nobody (no dispatch yet): a booking for now after
-   * SEARCH_SECONDS, a later one when its time has passed. Run before reading bookings.
-   */
-  async settle(customerId?: string) {
-    const ended = await this.prisma.$queryRaw<{ id: string }[]>`
-      UPDATE bookings SET status = 'no_driver_found', updated_at = now()
-      WHERE status = 'requested'
-        AND ((pickup_at IS NULL AND search_started_at < now() - make_interval(secs => ${SEARCH_SECONDS}))
-          OR (pickup_at IS NOT NULL AND pickup_at < now()))
-        ${customerId ? Prisma.sql`AND customer_id = ${customerId}::uuid` : Prisma.empty}
-      RETURNING id`;
-    if (ended.length)
-      await this.prisma.bookingEvent.createMany({
-        data: ended.map((b) => ({
-          bookingId: b.id,
-          kind: 'no_driver_found' as const,
-          actorType: 'system' as const,
-        })),
-      });
-  }
 
   private async byKey(userId: string, key: string, requestHash: string) {
     const b = await this.prisma.booking.findUnique({
@@ -578,7 +665,7 @@ export class BookingsService {
   private async own(userId: string, id: string): Promise<WithStops> {
     const b = await this.prisma.booking.findFirst({
       where: { number: numberOf(id), customerId: userId },
-      include: { stops: { orderBy: { seq: 'asc' } } },
+      include: { stops: { orderBy: { seq: 'asc' } }, driver: { select: { fullName: true } } },
     });
     if (!b) throw apiError(404, 'NOT_FOUND');
     return b;
@@ -602,6 +689,12 @@ export class BookingsService {
       when: b.pickupAt
         ? { mode: 'later' as const, day: ymdOf(b.pickupAt), time: hhmmOf(b.pickupAt) }
         : { mode: 'now' as const },
+      // A driver took the later load (CScheduled "Your driver has been told").
+      ...(b.driverId &&
+        !CANCELLED.includes(b.status) &&
+        b.driver?.fullName && {
+          driverName: b.driver.fullName,
+        }),
       ...(CANCELLED.includes(b.status) && { cancelled: true }),
     };
   }
@@ -611,13 +704,17 @@ export class BookingsService {
     if (b.status === 'no_driver_found') return 'no_driver' as const;
     if (b.status === 'requested' || b.status === 'offered')
       return b.pickupAt ? ('scheduled' as const) : ('searching' as const);
+    // A later load a driver took stays "booked for later" until the hour before pickup.
+    if (b.status === 'accepted' && !isCurrent(b)) return 'scheduled' as const;
     return 'driver_found' as const;
   }
 
-  private progress(b: Booking) {
-    if (b.status !== 'requested' || b.pickupAt) return 1;
-    const share = (Date.now() - b.searchStartedAt.getTime()) / (SEARCH_SECONDS * 1000);
-    return Math.round(Math.min(0.95, Math.max(0.08, share)) * 100) / 100;
+  private async progress(b: Booking) {
+    if ((b.status !== 'requested' && b.status !== 'offered') || b.pickupAt) return 1;
+    const tried = await this.prisma.bookingOffer.count({
+      where: { bookingId: b.id, round: b.searchStartedAt },
+    });
+    return searchProgress(tried, b.searchStartedAt, b.searchEndsAt, new Date());
   }
 }
 
@@ -645,12 +742,13 @@ const adminPlace = (s: BookingStop) => ({
 function adminStatus(b: Booking) {
   switch (b.status) {
     case 'requested':
-      return b.pickupAt ? ('scheduled' as const) : ('no_driver' as const);
+      // A later load waits quietly until its search starts 30 minutes before pickup.
+      return b.pickupAt && !b.searchEndsAt ? ('scheduled' as const) : ('no_driver' as const);
     case 'offered':
     case 'no_driver_found':
       return 'no_driver' as const;
     case 'accepted':
-      return 'to_pickup' as const;
+      return isCurrent(b) ? ('to_pickup' as const) : ('scheduled' as const);
     case 'arrived_pickup':
       return 'at_pickup' as const;
     case 'in_transit':
@@ -672,14 +770,20 @@ function adminStatusWhere(f: AdminBookingsQuery['status']): Prisma.BookingWhereI
     case 'no_driver':
       return {
         OR: [
+          { status: 'requested', searchEndsAt: { not: null } },
           { status: 'requested', pickupAt: null },
           { status: { in: ['offered', 'no_driver_found'] } },
         ],
       };
     case 'scheduled':
-      return { status: 'requested', pickupAt: { not: null } };
+      return {
+        OR: [
+          { status: 'requested', pickupAt: { not: null }, searchEndsAt: null },
+          { status: 'accepted', pickupAt: { gt: laterThan() } },
+        ],
+      };
     case 'to_pickup':
-      return { status: { in: ['accepted', 'arrived_pickup'] } };
+      return { status: { in: ['accepted', 'arrived_pickup'] }, OR: currentOnly() };
     case 'on_the_way':
       return { status: { in: ['in_transit', 'arrived_dropoff'] } };
     case 'delivered':
@@ -697,16 +801,43 @@ function periodStart(p: AdminBookingsQuery['period']) {
   return new Date(now.getTime() - 7 * 86_400_000);
 }
 
-/** Trip number ("TX-20501", "20501") or the customer's name. Plates come with dispatch. */
+/** A later load a driver took counts as "to pickup" from an hour before (D-051). */
+const laterThan = () => new Date(Date.now() + LATER_CURRENT_MINUTES * 60_000);
+const currentOnly = (): Prisma.BookingWhereInput[] => [
+  { pickupAt: null },
+  { pickupAt: { lte: laterThan() } },
+];
+
+/** Trip number ("TX-20501", "20501"), the customer's name or the truck's plate. */
 function searchWhere(q: string): Prisma.BookingWhereInput {
   if (!q) return {};
   const n = /^(?:TX-?)?(\d{1,9})$/i.exec(q);
   if (n) return { number: Number(n[1]) };
-  return { customer: { customer: { fullName: { contains: q, mode: 'insensitive' } } } };
+  return {
+    OR: [
+      { customer: { customer: { fullName: { contains: q, mode: 'insensitive' } } } },
+      { vehicle: { plate: { contains: q.replace(/\s+/g, ' '), mode: 'insensitive' } } },
+    ],
+  };
 }
 
-function eventWords(kind: string, data: Prisma.JsonValue, pickupAt: Date | null) {
-  const d = (data ?? {}) as Record<string, string | null>;
+interface Names {
+  staff: Map<string, string>;
+  driver: Map<string, string>;
+}
+
+function eventWords(
+  e: { kind: string; data: Prisma.JsonValue; actorType: string; actorId: string | null },
+  pickupAt: Date | null,
+  names: Names,
+) {
+  const { kind } = e;
+  const d = (e.data ?? {}) as Record<string, string | boolean | null>;
+  const driver = (id?: unknown) =>
+    (typeof id === 'string' && names.driver.get(id)) ||
+    (e.actorType === 'driver' && e.actorId && names.driver.get(e.actorId)) ||
+    'a driver';
+  const staff = (e.actorId && names.staff.get(e.actorId)) || 'staff';
   const at = (iso?: string | null) =>
     iso
       ? new Date(iso).toLocaleString('en-GB', {
@@ -726,9 +857,31 @@ function eventWords(kind: string, data: Prisma.JsonValue, pickupAt: Date | null)
     case 'no_driver_found':
       return 'No driver found';
     case 'rescheduled':
-      return `Pickup time changed to ${at(d.to)}`;
+      return d.driverReleased
+        ? `Pickup time changed to ${at(d.to as string)}; the driver was released`
+        : `Pickup time changed to ${at(d.to as string)}`;
     case 'cancelled':
-      return 'Cancelled by the customer';
+      return d.hadDriver
+        ? 'Cancelled by the customer after a driver accepted'
+        : 'Cancelled by the customer';
+    case 'offered':
+      return `Offered to ${driver(d.driverId)}`;
+    case 'offer_declined':
+      return `${driver(d.driverId)} skipped it`;
+    case 'offer_expired':
+      return `${driver(d.driverId)} did not answer in time`;
+    case 'accepted':
+      return `Accepted by ${driver(d.driverId)}`;
+    case 'taken_ahead':
+      return `Taken ahead of time by ${driver(d.driverId)}`;
+    case 'given_back':
+      return `Given back by ${driver(d.driverId)}`;
+    case 'assigned':
+      return `Given to ${driver(d.driverId)} by ${staff}`;
+    case 'driver_changed':
+      return `Driver changed to ${driver(d.driverId)} by ${staff}`;
+    case 'driver_cancelled':
+      return `${driver(d.driverId)} cancelled; looking for another driver`;
     default:
       return kind;
   }

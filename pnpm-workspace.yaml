@@ -9,3 +9,6 @@ allowBuilds:
   # argon2 ships prebuilt binaries (macOS, Linux glibc and musl); its install script only
   # compiles from source when none fits, which needs build tools. Keep it off.
   argon2: false
+  # Optional native speed-up for msgpackr (BullMQ). msgpackr works without it in plain
+  # JavaScript; the install script only matters when no prebuilt binary fits. Keep it off.
+  msgpackr-extract: false

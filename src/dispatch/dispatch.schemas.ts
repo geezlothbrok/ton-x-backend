@@ -1,0 +1,286 @@
+import { z } from 'zod';
+import { latLng } from '../maps/geo.js';
+
+// ——— Requests ———
+
+/**
+ * One position from the phone. Ranges are loose on purpose: a point outside Ghana or too
+ * imprecise is refused and counted by the server's checks (D-051), not answered with 400,
+ * so the admin live map can see a phone sending bad positions.
+ */
+export const pointIn = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  /** Metres, as the phone reports it. */
+  accuracy: z.number().min(0).max(100_000),
+  /** Degrees from north. */
+  heading: z.number().min(-1).max(360).nullable().optional(),
+  /** Metres per second, as the phone reports it. */
+  speed: z.number().min(-1).max(200).nullable().optional(),
+  /** When the phone took it (ISO). */
+  at: z.iso.datetime({ offset: true }),
+});
+
+export const onlineBody = z.object({ position: pointIn });
+export type OnlineBody = z.infer<typeof onlineBody>;
+
+/** Positions saved since the last send, oldest or newest first (the server sorts them). */
+export const locationBody = z.object({ points: z.array(pointIn).min(1).max(20) });
+export type LocationBody = z.infer<typeof locationBody>;
+
+export const driverCancelBody = z.object({
+  reason: z
+    .object({
+      code: z.string().regex(/^[a-z_]{2,40}$/),
+      text: z.string().trim().max(300).optional(),
+    })
+    .optional(),
+});
+export type DriverCancelBody = z.infer<typeof driverCancelBody>;
+
+export const nearbyQuery = z.object({
+  lat: z.coerce.number(),
+  lng: z.coerce.number(),
+});
+
+export const assignBody = z.object({
+  driverId: z.uuid(),
+  /** Booking for a caller (D-040); not used until the admin "New booking" form exists. */
+  callerPhone: z.string().max(20).optional(),
+});
+export type AssignBody = z.infer<typeof assignBody>;
+
+// ——— Answers ———
+
+const coord = z.object({ latitude: z.number(), longitude: z.number() });
+const drivePlace = z.object({
+  title: z.string(),
+  subtitle: z.string(),
+  coord,
+  note: z.string().optional(),
+});
+const person = z.object({
+  name: z.string(),
+  firstName: z.string(),
+  initials: z.string(),
+  phone: z.string(),
+});
+
+/** DOffline / DOnline. */
+export const driverStatusView = z.object({
+  online: z.boolean(),
+  /** Cedis kept today. */
+  todayKeep: z.number(),
+  area: z.string(),
+  /** The last position the server accepted; absent while offline. */
+  position: z.object({ coord, heading: z.number() }).optional(),
+  busyAreas: z.array(z.object({ name: z.string(), coord, strong: z.boolean().optional() })),
+  blocked: z.object({ reason: z.string(), until: z.string() }).optional(),
+});
+
+export const locationResult = z.object({
+  accepted: z.number().int(),
+  /** Points refused by the checks (imprecise, future, old, outside Ghana, out of order, jump). */
+  refused: z.number().int(),
+  onTrip: z.boolean(),
+});
+
+/** DRequest: a load offered for 20 seconds. */
+export const offerView = z.object({
+  id: z.string(),
+  expiresAt: z.string(),
+  /** Seconds left, by the server's clock (phone clocks are often off). */
+  expiresInSec: z.number().int(),
+  cash: z.number(),
+  keep: z.number(),
+  pickup: drivePlace,
+  dropoff: drivePlace,
+  toPickupKm: z.number(),
+  toPickupMin: z.number().int(),
+  tripKm: z.number().int(),
+  tripMin: z.number().int(),
+  load: z.string(),
+  helpers: z.number().int(),
+  /** Rating 0: no ratings yet (ratings come with step 4). */
+  customer: z.object({ firstName: z.string(), rating: z.number() }),
+  truckImage: z.string(),
+});
+
+/** DToPickup and on. Arriving, loading and the rest come with step 4. */
+export const driverTripView = z.object({
+  id: z.string(),
+  status: z.enum([
+    'to_pickup',
+    'at_pickup',
+    'in_transit',
+    'at_dropoff',
+    'collect',
+    'done',
+    'cancelled',
+  ]),
+  customer: person.extend({ rating: z.number() }),
+  receiver: person,
+  pickup: drivePlace,
+  dropoff: drivePlace,
+  load: z.string(),
+  helpers: z.number().int(),
+  price: z.object({
+    baseFare: z.number(),
+    distanceKm: z.number(),
+    distanceFare: z.number(),
+    helpersFare: z.number(),
+    total: z.number(),
+    fee: z.number(),
+    keep: z.number(),
+  }),
+  position: z.object({ coord, heading: z.number() }),
+  route: z.array(coord),
+  remaining: z.array(coord),
+  etaMin: z.number().int(),
+  remainingKm: z.number(),
+  nav: z.object({ instruction: z.string(), road: z.string() }),
+  freeLoadingEndsAt: z.string().optional(),
+  feeDueOn: z.string(),
+  tripKm: z.number().int(),
+  tripMin: z.number().int(),
+  truckImage: z.string(),
+  rated: z.boolean().optional(),
+});
+
+/** DTripsAhead. */
+export const aheadLoadView = z.object({
+  id: z.string(),
+  startsAt: z.string(),
+  pickup: z.object({ title: z.string(), subtitle: z.string() }),
+  dropoff: z.object({ title: z.string(), subtitle: z.string() }),
+  keep: z.number(),
+  mine: z.boolean(),
+});
+
+/** CHome: a free truck nearby, blurred to about 100 m, with an id that changes each time. */
+export const nearbyTruckView = z.object({
+  id: z.string(),
+  truckTypeId: z.string(),
+  categoryId: z.enum(['light', 'cargo', 'towing', 'container']),
+  coord,
+  heading: z.number(),
+  etaMin: z.number().int(),
+});
+
+const customerPlace = z.object({
+  id: z.string(),
+  title: z.string(),
+  subtitle: z.string(),
+  area: z.string().optional(),
+  coord: latLng,
+  note: z.string().optional(),
+});
+
+/** COnWay and the live trip. */
+export const customerTripView = z.object({
+  id: z.string(),
+  status: z.enum([
+    'to_pickup',
+    'at_pickup',
+    'in_transit',
+    'at_dropoff',
+    'delivered',
+    'paid',
+    'cancelled',
+    'driver_cancelled',
+  ]),
+  driver: z.object({
+    id: z.string(),
+    name: z.string(),
+    firstName: z.string(),
+    initials: z.string(),
+    /** 0: no ratings yet (ratings come with step 4). */
+    rating: z.number(),
+    tripCount: z.number().int(),
+    phone: z.string(),
+    photoUrl: z.string().optional(),
+    checks: z.array(z.string()),
+  }),
+  vehicle: z.object({
+    truckTypeId: z.string(),
+    name: z.string(),
+    plate: z.string(),
+    image: z.string(),
+  }),
+  pickup: customerPlace,
+  dropoff: customerPlace,
+  stops: z.array(customerPlace),
+  /** Read out to the driver at loading. */
+  pin: z.string(),
+  truck: z.object({ coord, heading: z.number(), updatedAt: z.string() }),
+  driverStartArea: z.string(),
+  route: z.array(coord),
+  remaining: z.array(coord),
+  etaMin: z.number().int(),
+  remainingKm: z.number(),
+  distanceKm: z.number().int(),
+  durationMin: z.number().int(),
+  signalLost: z.object({ since: z.string(), nearArea: z.string() }).optional(),
+  driverCancelReason: z.string().optional(),
+  freeLoadingMin: z.number().int(),
+  waitingPerMin: z.number(),
+  lateCancelFee: z.number(),
+  price: z.object({
+    total: z.number(),
+    baseFare: z.number(),
+    distanceFare: z.number(),
+    helpersFare: z.number(),
+    helpers: z.number().int(),
+    discount: z.number(),
+    promoCode: z.string().optional(),
+    waitingFee: z.number(),
+  }),
+  loadingPhotos: z.array(z.object({ label: z.string(), url: z.string().optional() })),
+  shareUrl: z.string(),
+  createdAt: z.string(),
+  goods: z.object({ kind: z.string(), weight: z.string(), helpers: z.number().int() }),
+  cancelled: z.object({ at: z.string(), fee: z.number() }).optional(),
+});
+
+/** ADispatch "Closest free drivers". */
+export const candidateView = z.object({
+  driverId: z.string(),
+  name: z.string(),
+  truck: z.string(),
+  km: z.number().int(),
+  minutes: z.number().int(),
+  /** Offers accepted in the last 30 days, %; 100 for a driver never asked. */
+  score: z.number().int(),
+});
+
+/** ALive. */
+export const liveFleetView = z.object({
+  trucks: z.array(
+    z.object({
+      id: z.string(),
+      plate: z.string(),
+      type: z.string(),
+      art: z.string().optional(),
+      category: z.enum(['light', 'cargo', 'towing', 'container']),
+      status: z.enum(['free', 'to_pickup', 'on_trip']),
+      driver: z.object({ id: z.string(), name: z.string(), phone: z.string() }),
+      position: z.object({ lat: z.number(), lng: z.number() }),
+      heading: z.number(),
+      lastSignalAt: z.string(),
+      place: z.string(),
+      /** The server's check: `jump` after a refused jump, `stale` when the phone went quiet. */
+      positionCheck: z.enum(['ok', 'jump', 'stale']),
+      trip: z
+        .object({
+          id: z.string(),
+          from: z.string(),
+          to: z.string(),
+          minutesLeft: z.number().int(),
+          kmLeft: z.number(),
+          stage: z.enum(['to_pickup', 'at_pickup', 'on_the_way', 'at_dropoff']),
+        })
+        .optional(),
+    }),
+  ),
+  at: z.string(),
+});

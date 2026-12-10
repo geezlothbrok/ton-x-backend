@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { PhoneApp } from '../auth/auth.types.js';
+import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { LATER_CURRENT_MINUTES, SEARCH_SECONDS } from '../dispatch/rules.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { StorageService } from '../storage/storage.service.js';
 import { customerActor, driverActor } from './views.js';
 
@@ -35,14 +38,18 @@ export class AccountDeletionService {
       });
       const name = (app === 'customer' ? user.customer : user.driver)?.fullName;
       if (app === 'customer') {
-        // Bookings nobody has taken yet are cancelled (free); trips under way will
-        // refuse deletion once they exist (step 4).
+        // Bookings not yet picked up are cancelled (free before the driver arrives, D-051);
+        // trips under way will refuse deletion once they exist (step 4).
         const open = await tx.booking.findMany({
-          where: { customerId: userId, status: { in: ['requested', 'no_driver_found'] } },
+          where: {
+            customerId: userId,
+            status: { in: ['requested', 'offered', 'no_driver_found', 'accepted'] },
+          },
           select: { id: true },
         });
         if (open.length) {
           const ids = open.map((b) => b.id);
+          await withdrawOffers(tx, ids);
           await tx.booking.updateMany({
             where: { id: { in: ids } },
             data: {
@@ -64,6 +71,7 @@ export class AccountDeletionService {
         }
         await tx.customerProfile.deleteMany({ where: { userId } });
       } else {
+        await this.releaseLoads(tx, userId);
         const files = await tx.driverFile.findMany({ where: { driverId: userId } });
         photos = files.map((f) => f.storageKey);
         if (user.driver?.vehicleId) {
@@ -110,4 +118,74 @@ export class AccountDeletionService {
     // Only after the deletion is saved; a leftover file is logged, never kept on purpose.
     await this.storage.removeQuietly(photos);
   }
+
+  /**
+   * A driver leaving gives back every load they hold (D-051): a later load returns to the
+   * list for other drivers, the load they were driving to is offered again at the same
+   * price. Past cancelled loads forget them; the events and audit log keep who it was.
+   */
+  private async releaseLoads(tx: Prisma.TransactionClient, driverId: string) {
+    const held = await tx.booking.findMany({
+      where: { driverId, status: { notIn: ['cancelled_by_customer', 'cancelled_by_driver'] } },
+    });
+    if (held.some((b) => b.status !== 'accepted')) throw apiError(409, 'ON_TRIP');
+    const now = Date.now();
+    const soon = now + LATER_CURRENT_MINUTES * 60_000;
+    for (const b of held) {
+      const current = !b.pickupAt || b.pickupAt.getTime() <= soon;
+      const ends = new Date(Math.max(b.pickupAt?.getTime() ?? 0, now + SEARCH_SECONDS * 1000));
+      await tx.booking.update({
+        where: { id: b.id },
+        data: {
+          status: 'requested',
+          driverId: null,
+          vehicleId: null,
+          acceptedAt: null,
+          assignedById: null,
+          ...(current
+            ? { searchStartedAt: new Date(now), searchEndsAt: ends }
+            : { searchEndsAt: null }),
+        },
+      });
+      await tx.bookingEvent.create({
+        data: {
+          bookingId: b.id,
+          kind: current ? 'driver_cancelled' : 'given_back',
+          actorType: 'driver',
+          actorId: driverId,
+          data: { reason: 'account_deleted', driverId },
+        },
+      });
+    }
+    // Loads offered to this driver go back to the search (the sweep offers them again).
+    const offers = await tx.bookingOffer.findMany({ where: { driverId, status: 'pending' } });
+    await withdrawOffers(
+      tx,
+      offers.map((o) => o.bookingId),
+    );
+    await tx.booking.updateMany({
+      where: { driverId, status: { in: ['cancelled_by_customer', 'cancelled_by_driver'] } },
+      data: { driverId: null, vehicleId: null },
+    });
+  }
+}
+
+/** Closes open offers for these bookings; a booking waiting on one goes back to the search. */
+async function withdrawOffers(tx: Prisma.TransactionClient, bookingIds: string[]) {
+  if (!bookingIds.length) return;
+  const open = await tx.bookingOffer.findMany({
+    where: { bookingId: { in: bookingIds }, status: 'pending' },
+    select: { id: true },
+  });
+  if (!open.length) return;
+  const ids = open.map((o) => o.id);
+  await tx.driverPresence.updateMany({ where: { offerId: { in: ids } }, data: { offerId: null } });
+  await tx.bookingOffer.updateMany({
+    where: { id: { in: ids } },
+    data: { status: 'withdrawn', answeredAt: new Date() },
+  });
+  await tx.booking.updateMany({
+    where: { id: { in: bookingIds }, status: 'offered' },
+    data: { status: 'requested' },
+  });
 }

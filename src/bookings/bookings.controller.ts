@@ -12,12 +12,17 @@ import {
 import { ApiBody, ApiHeader, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { RequirePermission } from '../access/permission.guard.js';
+import { CurrentStaff } from '../admin-auth/staff-auth.guard.js';
+import type { StaffWithSession } from '../admin-auth/staff-auth.service.js';
 import { AppAuth, CurrentApp } from '../auth/app-auth.guard.js';
 import type { AppAuthContext } from '../auth/auth.types.js';
 import { apiError } from '../common/api-error.js';
 import { apiSchema, Returns } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { DispatchService } from '../dispatch/dispatch.service.js';
+import { assignBody, candidateView, type AssignBody } from '../dispatch/dispatch.schemas.js';
+import { DispatchViews } from '../dispatch/views.service.js';
 import {
   adminBookingsQuery,
   cancelBody,
@@ -40,6 +45,11 @@ import {
 } from './bookings.views.js';
 
 const ok = z.object({ ok: z.literal(true) });
+const cancelledTrip = z.object({
+  ok: z.literal(true),
+  /** Cedis charged for cancelling (always 0 until late-cancel fees, step 4). */
+  fee: z.number(),
+});
 
 /** Booking a truck in the customer app (CReview, CSearching, CScheduled, Trips). */
 @ApiTags('booking')
@@ -151,8 +161,28 @@ export class BookingsController {
     return this.bookings.retry(auth.userId, id);
   }
 
+  @Post('trips/:id/cancel')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Cancel a trip before the driver arrives (no fee until step 4; the reason is optional)',
+  })
+  @ApiBody({ schema: apiSchema(cancelBody) })
+  @ApiResponse({ status: 409, description: '`WRONG_STATE`' })
+  @Returns(cancelledTrip)
+  cancelTrip(
+    @CurrentApp() auth: AppAuthContext,
+    @Param('id') id: string,
+    @Body(new ZodPipe(cancelBody)) body: CancelBody,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof cancelledTrip>> {
+    return this.bookings.cancelTrip(auth.userId, id, body, client);
+  }
+
   @Get('trips')
-  @ApiOperation({ summary: 'The Trips tab: active (booked for later) or past (cancelled)' })
+  @ApiOperation({
+    summary: 'The Trips tab: active (driver on the way, booked for later) or past (cancelled)',
+  })
   @ApiQuery({ name: 'scope', enum: ['active', 'past'] })
   @Returns(z.array(tripSummary))
   trips(
@@ -163,11 +193,15 @@ export class BookingsController {
   }
 }
 
-/** Admin Bookings (ABookings, ABooking). Assigning and money changes come with steps 3–4. */
+/** Admin Bookings (ABookings, ABooking, ADispatch). Money changes come with step 4. */
 @ApiTags('admin bookings')
 @Controller({ path: 'admin/bookings', version: '1' })
 export class AdminBookingsController {
-  constructor(private readonly bookings: BookingsService) {}
+  constructor(
+    private readonly bookings: BookingsService,
+    private readonly dispatch: DispatchService,
+    private readonly views: DispatchViews,
+  ) {}
 
   @Get()
   @RequirePermission('bookings.view')
@@ -193,6 +227,44 @@ export class AdminBookingsController {
   @ApiOperation({ summary: 'One booking ("TX-20501")' })
   @Returns(adminBooking)
   one(@Param('id') id: string): Promise<z.infer<typeof adminBooking>> {
+    return this.bookings.adminOne(id);
+  }
+
+  @Get(':id/candidates')
+  @RequirePermission('bookings.assign')
+  @ApiOperation({
+    summary:
+      'Closest free drivers who can take the load (online, right truck, Spec §18), up to 50 km',
+  })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @Returns(z.array(candidateView))
+  candidates(@Param('id') id: string): Promise<z.infer<typeof candidateView>[]> {
+    return this.views.candidates(id);
+  }
+
+  @Post(':id/assign')
+  @HttpCode(200)
+  @RequirePermission('bookings.assign')
+  @ApiOperation({
+    summary: 'Give the load to a driver, or change the driver before pickup',
+    description:
+      'The driver must drive this truck type, be able to take the journey (Spec §18) and be free; for a load for now they must also be online. Any open offer is withdrawn.',
+  })
+  @ApiBody({ schema: apiSchema(assignBody) })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`TRIP_FINISHED`, `SAME_DRIVER`, `WRONG_TRUCK`, `NOT_ELIGIBLE` with `reason`, `DRIVER_OFFLINE`, `DRIVER_TAKEN`',
+  })
+  @Returns(adminBooking)
+  async assign(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Body(new ZodPipe(assignBody)) body: AssignBody,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof adminBooking>> {
+    await this.dispatch.assign(auth.staff, id, body.driverId, client);
     return this.bookings.adminOne(id);
   }
 }

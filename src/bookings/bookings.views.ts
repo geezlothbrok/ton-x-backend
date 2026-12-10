@@ -25,7 +25,7 @@ export const bookingSummary = z.object({
     day: z.string().optional(),
     time: z.string().optional(),
   }),
-  /** Driver confirmed for a later trip (dispatch, step 3). */
+  /** The driver who took a later trip (D-051). */
   driverName: z.string().optional(),
   cancelled: z.boolean().optional(),
 });
@@ -51,6 +51,9 @@ export const tripSummary = z.object({
   total: z.number(),
   /** When it was booked (past) or the pickup time (booked for later). */
   date: z.iso.datetime(),
+  /** A trip with a driver on the way (active). Later stages come with step 4. */
+  tripStatus: z.enum(['to_pickup']).optional(),
+  driverFirstName: z.string().optional(),
 });
 
 const adminStatus = z.enum([
@@ -93,7 +96,7 @@ const adjustment = z.object({
   decidedBy: z.string().optional(),
 });
 
-/** ABooking: everything the trip page shows that exists before dispatch. */
+/** ABooking: the trip page (money changes and later trip stages come with step 4). */
 export const adminBooking = z.object({
   id: z.string(),
   status: adminStatus,
@@ -114,6 +117,12 @@ export const adminBooking = z.object({
   }),
   events: z.array(z.object({ at: z.iso.datetime(), text: z.string() })),
   route: z.array(adminLatLng),
+  /** The driver who has the load (D-051). */
+  driver: z
+    .object({ id: z.string(), name: z.string(), phone: z.string(), plate: z.string() })
+    .optional(),
+  /** Where that driver's truck is, while they are online. */
+  truckAt: z.object({ position: adminLatLng, heading: z.number() }).optional(),
   waitingSince: z.iso.datetime().optional(),
   pickupAt: z.iso.datetime().optional(),
   note: z.string().optional(),

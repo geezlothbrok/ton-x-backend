@@ -119,6 +119,14 @@ const WORDS: Record<string, Words> = {
   'booking.cancelled': (e) => `Cancelled booking ${nameOf(e)}`,
   'booking.rescheduled': (e) =>
     `Changed the pickup time of ${nameOf(e)} to ${after(e, 'Pickup time') ?? ''}`,
+  // Dispatch (D-051)
+  'booking.accepted': (e) => `Accepted load ${nameOf(e)}`,
+  'booking.assigned': (e) => `Gave ${nameOf(e)} to ${after(e, 'Driver') ?? 'a driver'}`,
+  'booking.driver_changed': (e) =>
+    `Changed the driver of ${nameOf(e)} to ${after(e, 'Driver') ?? 'another driver'}`,
+  'booking.taken_ahead': (e) => `Took load ${nameOf(e)} ahead of the day`,
+  'booking.given_back': (e) => `Gave load ${nameOf(e)} back`,
+  'booking.driver_cancelled': (e) => `Cancelled load ${nameOf(e)} as the driver`,
   // Truck types
   'truck_type.created': (e) => `Added the truck type ${nameOf(e)}`,
   'truck_type.changed': (e) =>
