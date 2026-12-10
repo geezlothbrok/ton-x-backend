@@ -52,7 +52,7 @@ export class TokensService {
   async verifyAccess(
     token: string,
     apps: readonly PhoneApp[],
-  ): Promise<{ userId: string; sessionId: string; app: PhoneApp } | null> {
+  ): Promise<{ userId: string; sessionId: string; app: PhoneApp; expiresAt: number } | null> {
     try {
       const { payload } = await jwtVerify(token, this.key, {
         issuer: ISSUER,
@@ -61,10 +61,35 @@ export class TokensService {
       });
       const app = [payload.aud].flat().find((a): a is PhoneApp => apps.includes(a as PhoneApp));
       if (typeof payload.sub !== 'string' || typeof payload.sid !== 'string' || !app) return null;
-      return { userId: payload.sub, sessionId: payload.sid, app };
+      const expiresAt = (payload.exp ?? 0) * 1000;
+      return { userId: payload.sub, sessionId: payload.sid, app, expiresAt };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * A valid access token whose session is still open, or null. The session is looked up
+   * every time, so signing out, a copied refresh token or a block ends access at once, not
+   * when the 15-minute token runs out. Used by every app route and the live channel.
+   */
+  async authenticate(token: string, apps: readonly PhoneApp[]) {
+    const claims = token ? await this.verifyAccess(token, apps) : null;
+    if (!claims) return null;
+    const session = await this.prisma.session.findUnique({
+      where: { id: claims.sessionId },
+      select: { userId: true, app: true, revokedAt: true, expiresAt: true },
+    });
+    if (
+      !session ||
+      session.userId !== claims.userId ||
+      session.app !== claims.app ||
+      session.revokedAt ||
+      session.expiresAt <= new Date()
+    ) {
+      return null;
+    }
+    return claims;
   }
 
   /** Opens a session for a signed-in device. Call inside the sign-in transaction. */

@@ -112,9 +112,13 @@ export async function staffSignIn(
     .post('/admin/auth/totp')
     .send({ ticket: login.body.ticket, code: totpNow(staff.secret, ahead) })
     .expect(200);
-  const cookie = [res.headers['set-cookie']].flat().find((c) => c?.startsWith('tonx_admin='));
-  return caller(ctx.http, ip, {
-    Cookie: cookie!.split(';')[0],
-    Origin: TEST_ENV.CORS_ORIGINS,
-  });
+  const cookie = [res.headers['set-cookie']]
+    .flat()
+    .find((c) => c?.startsWith('tonx_admin='))!
+    .split(';')[0];
+  return {
+    ...caller(ctx.http, ip, { Cookie: cookie, Origin: TEST_ENV.CORS_ORIGINS }),
+    /** `tonx_admin=…`, for connections made outside supertest (the live channel). */
+    cookie,
+  };
 }

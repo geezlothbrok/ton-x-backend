@@ -28,6 +28,7 @@ import { PromosModule } from './promos/promos.module.js';
 import { BookingsModule } from './bookings/bookings.module.js';
 import { DispatchModule } from './dispatch/dispatch.module.js';
 import { TripsModule } from './trips/trips.module.js';
+import { LiveModule } from './live/live.module.js';
 import { TrucksModule } from './trucks/trucks.module.js';
 import { TeamModule } from './team/team.module.js';
 
@@ -73,6 +74,7 @@ import { TeamModule } from './team/team.module.js';
     BookingsModule,
     DispatchModule,
     TripsModule,
+    LiveModule,
   ],
 })
 export class AppModule {}

@@ -233,6 +233,30 @@ export class StaffAuthService implements OnModuleInit {
     return { staff, session: rest };
   }
 
+  /**
+   * Whether a staff session is still usable, without noting activity: for long-lived
+   * connections (the live channel), so an open tab does not keep an idle session alive.
+   */
+  async stillActive(sessionId: string): Promise<boolean> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: {
+        revokedAt: true,
+        expiresAt: true,
+        lastUsedAt: true,
+        staff: { select: { status: true } },
+      },
+    });
+    const now = Date.now();
+    return Boolean(
+      session &&
+      !session.revokedAt &&
+      session.staff?.status === 'active' &&
+      session.expiresAt.getTime() > now &&
+      now - session.lastUsedAt.getTime() <= STAFF_IDLE_MS,
+    );
+  }
+
   me(staff: Staff): AdminUserView {
     return viewOf(staff);
   }

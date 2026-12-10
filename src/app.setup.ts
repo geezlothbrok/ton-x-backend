@@ -5,6 +5,8 @@ import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swag
 import helmet from 'helmet';
 import { requestIdMiddleware } from './common/client-info.js';
 import type { Env } from './config/env.js';
+import { apiResponse } from './common/api-schema.js';
+import { LIVE_PATH, liveEvents } from './live/live.events.js';
 
 export const API_GLOBAL_PREFIX = 'api';
 export const API_DEFAULT_VERSION = '1';
@@ -59,6 +61,14 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
         `${controller.replace(/Controller$/, '')}_${method}`,
     },
   );
+  // The live channel is not REST, but its events belong in the same contract: they become
+  // the `LiveEvents` type in @tonx/api-client (D-054).
+  doc.components ??= {};
+  doc.components.schemas ??= {};
+  doc.components.schemas.LiveEvents = {
+    ...apiResponse(liveEvents),
+    description: `Events on the live channel: Socket.IO at ${LIVE_PATH}, WebSocket only. Each key is an event name; the server only sends.`,
+  };
   return sortParameters(doc);
 }
 
