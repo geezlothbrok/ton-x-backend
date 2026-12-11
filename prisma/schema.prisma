@@ -1292,6 +1292,8 @@ enum NotificationKind {
   fee_reminder
   fee_received
   staff_message
+  /// A load offered to the driver (D-057): push only, never in the list, gone when the offer ends.
+  new_load
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
@@ -1353,6 +1355,8 @@ model Notification {
   /// The same news is saved once (e.g. one fee reminder per statement per day).
   dedupeKey String?           @map("dedupe_key")
   messageId String?           @map("message_id") @db.Uuid
+  /// Not worth sending after this (a load offer that ran out).
+  expiresAt DateTime?         @map("expires_at") @db.Timestamptz(3)
   createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)

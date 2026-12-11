@@ -1,5 +1,21 @@
 import { z } from 'zod';
 
+/** Optional text; an empty value (as left in .env) counts as unset. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((v) => v || undefined);
+
+/** All three Apple push settings are present. */
+export const apnsSet = (e: {
+  APNS_KEY_FILE?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+}) => !!(e.APNS_KEY_FILE && e.APNS_KEY_ID && e.APNS_TEAM_ID);
+
 /**
  * Environment variables, validated once at startup. If anything is missing or wrong the
  * API refuses to start, with a clear message, instead of failing later at runtime.
@@ -54,10 +70,41 @@ export const envSchema = z
     MAPS_PROVIDER: z.enum(['estimate']).default('estimate'),
 
     /**
-     * How push notifications are sent (D-056). `log` writes them to the server log and never
-     * sends: development and tests only. The real provider comes in Phase 5 step 3.
+     * How push notifications are sent (D-056, D-057). `log` writes them to the server log and
+     * never sends: development and tests only. `native` sends to iPhones through Apple (APNs)
+     * and to Android phones through Firebase Cloud Messaging, with the settings below.
      */
-    PUSH_PROVIDER: z.enum(['log']).default('log'),
+    PUSH_PROVIDER: z.enum(['log', 'native']).default('log'),
+    /**
+     * Apple push (APNs) token key: the .p8 file from the Apple Developer account (Keys), its
+     * Key ID and the Team ID. Keep the file outside the repository; never commit it.
+     */
+    APNS_KEY_FILE: optionalText(500),
+    APNS_KEY_ID: z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/, 'is the 10-character Key ID')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    APNS_TEAM_ID: z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/, 'is the 10-character Team ID')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    /**
+     * Which Apple push service: `sandbox` for apps built from Xcode (development), `production`
+     * for TestFlight and the App Store. Defaults to production in production, else sandbox.
+     */
+    APNS_ENV: z
+      .enum(['sandbox', 'production'])
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    /**
+     * Firebase service account JSON (Project settings, Service accounts, Generate new private
+     * key), used to send to Android phones. Keep it outside the repository; never commit it.
+     */
+    FCM_SERVICE_ACCOUNT_FILE: optionalText(500),
 
     /** How email is sent (staff invites, password resets). `log`: development only. */
     EMAIL_PROVIDER: z.enum(['log']).default('log'),
@@ -131,6 +178,19 @@ export const envSchema = z
       .transform((v) => (v === undefined ? undefined : v === 'true')),
   })
   .superRefine((env, ctx) => {
+    const apns = [env.APNS_KEY_FILE, env.APNS_KEY_ID, env.APNS_TEAM_ID].filter(Boolean).length;
+    if (apns > 0 && apns < 3)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['APNS_KEY_FILE'],
+        message: 'set APNS_KEY_FILE, APNS_KEY_ID and APNS_TEAM_ID together',
+      });
+    if (env.PUSH_PROVIDER === 'native' && !apnsSet(env) && !env.FCM_SERVICE_ACCOUNT_FILE)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUSH_PROVIDER'],
+        message: '"native" needs Apple (APNS_*) or Firebase (FCM_SERVICE_ACCOUNT_FILE) settings',
+      });
     if (env.NODE_ENV !== 'production') return;
     if (env.SMS_PROVIDER === 'log') {
       ctx.addIssue({
@@ -151,6 +211,13 @@ export const envSchema = z
         code: 'custom',
         path: ['PUSH_PROVIDER'],
         message: '"log" never sends push notifications and is refused in production',
+      });
+    }
+    if (env.PUSH_PROVIDER === 'native' && !(apnsSet(env) && env.FCM_SERVICE_ACCOUNT_FILE)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUSH_PROVIDER'],
+        message: 'production needs both Apple (APNS_*) and Firebase (FCM_SERVICE_ACCOUNT_FILE)',
       });
     }
     if (env.EMAIL_PROVIDER === 'log') {

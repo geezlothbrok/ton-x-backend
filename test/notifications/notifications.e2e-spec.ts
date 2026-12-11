@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DeliveryService } from '../../src/notifications/delivery.service.js';
+import { newLoad } from '../../src/notifications/notification.rules.js';
+import { NotificationsService } from '../../src/notifications/notifications.service.js';
 import { FAILING_TEST_TOKEN, INVALID_TEST_TOKEN } from '../../src/notifications/push.js';
 import { createTestApp } from '../setup/app.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
@@ -178,6 +180,30 @@ describe('notifications (e2e)', () => {
     const [skipped] = await settle(other.body.id as string);
     expect(skipped).toMatchObject({ status: 'skipped', lastError: 'no_device' });
     expect(await ctx.prisma.pushToken.count({ where: { token: gone } })).toBe(0);
+  });
+
+  it('never sends a load offer late', async () => {
+    const d = await phoneSignIn(ctx, nextIp(), 'driver');
+    await saveToken(d, 'drivers', token());
+    const id = await ctx.app.get(NotificationsService).notify(ctx.prisma, {
+      userId: d.userId,
+      app: 'driver',
+      draft: newLoad({ pickup: 'Kaneshie', dropoff: 'Tema' }),
+      dedupeKey: `offer:${randomUUID()}`,
+      expiresAt: new Date(Date.now() - 1000),
+    });
+    for (let i = 0; i < 60; i += 1) {
+      await delivery.run();
+      const row = await ctx.prisma.notificationDelivery.findFirstOrThrow({
+        where: { notificationId: id! },
+      });
+      if (row.status !== 'queued' && row.status !== 'sending') {
+        expect(row).toMatchObject({ status: 'skipped', lastError: 'expired' });
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('delivery did not finish');
   });
 
   it('lets staff count who a message reaches, check it, and records who sent it', async () => {

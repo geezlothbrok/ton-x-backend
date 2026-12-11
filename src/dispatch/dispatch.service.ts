@@ -11,7 +11,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import type { GoodsKindName, WeightName } from '../eligibility/journey.js';
 import { Prisma, type Booking, type BookingOffer, type Staff } from '../generated/prisma/client.js';
-import { tripAccepted } from '../notifications/notification.rules.js';
+import { newLoad, tripAccepted } from '../notifications/notification.rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { DONE_SHOWN_MINUTES } from '../trips/loading.js';
 import { DispatchQueue } from './dispatch.queue.js';
@@ -245,6 +245,22 @@ export class DispatchService implements OnModuleInit {
         actorType: 'system',
         data: { driverId: c.driverId },
       },
+    });
+    // Rings the driver's phone when the app is in the background (D-057); never sent late.
+    const stops = await tx.bookingStop.findMany({
+      where: { bookingId: b.id, kind: { in: ['pickup', 'dropoff'] } },
+      select: { kind: true, area: true, title: true },
+    });
+    const place = (k: 'pickup' | 'dropoff') => {
+      const s = stops.find((x) => x.kind === k);
+      return s?.area ?? s?.title ?? (k === 'pickup' ? 'Pickup' : 'drop-off');
+    };
+    await this.notifications.notify(tx, {
+      userId: c.driverId,
+      app: 'driver',
+      draft: newLoad({ pickup: place('pickup'), dropoff: place('dropoff') }),
+      dedupeKey: `offer:${offer.id}`,
+      expiresAt: offer.expiresAt,
     });
     return offer;
   }

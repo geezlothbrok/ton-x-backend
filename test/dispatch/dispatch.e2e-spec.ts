@@ -250,6 +250,13 @@ describe('dispatch (e2e)', () => {
 
     const id = await book(type);
     const offer = await offerOf(a);
+    // The offer also rings the phone by push, only until it runs out, never in the list (D-057).
+    const ring = await ctx.prisma.notification.findFirstOrThrow({
+      where: { userId: a.userId, kind: 'new_load', dedupeKey: `offer:${offer!.id}` },
+    });
+    expect(ring).toMatchObject({ title: 'New load near you', topic: 'essential' });
+    expect(ring.expiresAt!.getTime()).toBeGreaterThan(Date.now());
+    expect((await a.as.get('/drivers/me/notifications').expect(200)).body).toEqual([]);
     const answers = await Promise.all([
       a.as.post(`/offers/${offer!.id}/accept`),
       a.as.post(`/offers/${offer!.id}/accept`),

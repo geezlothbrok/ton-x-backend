@@ -1,4 +1,6 @@
 import { Global, Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
 import { AccessModule } from '../access/access.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { DeliveryService } from './delivery.service.js';
@@ -9,12 +11,13 @@ import {
 } from './notifications.controller.js';
 import { NotificationsQueue } from './notifications.queue.js';
 import { NotificationsService } from './notifications.service.js';
-import { LogPushSender, PushSender } from './push.js';
+import { LogPushSender, NativePushSender, PushSender } from './push.js';
 import { StaffMessagesService } from './staff-messages.service.js';
 
 /**
- * Notifications (Phase 5 step 2, D-056): the in-app lists, the outbox and delivery log, push
- * tokens, the push provider (a development stand-in until step 3) and staff Messages.
+ * Notifications (Phase 5 steps 2–3, D-056, D-057): the in-app lists, the outbox and delivery
+ * log, push tokens, the push provider (Apple and Firebase, or the log stand-in) and staff
+ * Messages.
  * Global: trips, fees and staff tools save notifications through NotificationsService.
  */
 @Global()
@@ -31,7 +34,14 @@ import { StaffMessagesService } from './staff-messages.service.js';
     DeliveryService,
     StaffMessagesService,
     LogPushSender,
-    { provide: PushSender, useExisting: LogPushSender },
+    {
+      provide: PushSender,
+      inject: [ConfigService, LogPushSender],
+      useFactory: (config: ConfigService<Env, true>, log: LogPushSender) =>
+        config.get('PUSH_PROVIDER', { infer: true }) === 'native'
+          ? new NativePushSender(config, log)
+          : log,
+    },
   ],
   exports: [NotificationsService, DeliveryService, LogPushSender, PushSender],
 })

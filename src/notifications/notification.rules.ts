@@ -57,6 +57,7 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   fee_reminder: 'essential',
   fee_received: 'essential',
   staff_message: 'general',
+  new_load: 'essential',
 };
 
 /** Where a notification opens in each app. */
@@ -150,6 +151,14 @@ export const tripDelivered = (t: { trip: string; place: string }): Draft => ({
   link: { pathname: '/trips/[id]', params: { id: t.trip } },
 });
 
+export const newLoad = (o: { pickup: string; dropoff: string }): Draft => ({
+  kind: 'new_load',
+  title: 'New load near you',
+  body: `${o.pickup} to ${o.dropoff}. Open TON X to answer.`,
+  icon: 'truck',
+  link: { pathname: '/' },
+});
+
 export const staffMessage = (m: { title: string; body: string }): Draft => ({
   kind: 'staff_message',
   title: m.title,
@@ -157,3 +166,33 @@ export const staffMessage = (m: { title: string; body: string }): Draft => ({
   icon: 'mega',
   link: null,
 });
+
+// ——— Push sounds and Android channels (D-057) ———
+
+/**
+ * The sound and Android channel for each kind. Sound files are the nine TON X sounds in both
+ * apps (D-034). The apps make channels with these ids and sounds; on Android 8 and later the
+ * channel decides the sound, so a sound needs its own channel.
+ */
+const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urgent?: true }> = {
+  new_load: { sound: 'trip_request.wav', channel: 'new_load', urgent: true },
+  trip_accepted: { sound: 'booking_accepted.wav', channel: 'driver_found' },
+  trip_delivered: { sound: 'delivery_completed.wav', channel: 'delivered' },
+  fee_reminder: { sound: 'general_notification.wav', channel: 'account' },
+  fee_received: { sound: 'general_notification.wav', channel: 'account' },
+  staff_message: { sound: 'general_notification.wav', channel: 'messages' },
+};
+
+/** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */
+export const QUIET_CHANNEL = 'quiet';
+export const SILENT_CHANNEL = 'silent';
+
+/** How a push sounds, following the person's Sound and Vibration switches (Spec §21 E). */
+export function pushStyleOf(kind: NotificationKind, p: { sound: boolean; vibration: boolean }) {
+  const s = PUSH_STYLE[kind];
+  return {
+    sound: p.sound ? s.sound : null,
+    channelId: p.sound ? s.channel : p.vibration ? QUIET_CHANNEL : SILENT_CHANNEL,
+    timeSensitive: !!s.urgent,
+  };
+}

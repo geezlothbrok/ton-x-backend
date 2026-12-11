@@ -25,6 +25,8 @@ export interface Notify {
   /** Only a text, no app alert (staff messages with "Text message"). */
   smsOnly?: boolean;
   messageId?: string;
+  /** Not worth sending after this (a load offer). */
+  expiresAt?: Date;
 }
 
 /** The list keeps 90 days and shows the newest 50. */
@@ -67,6 +69,7 @@ export class NotificationsService {
         link: (n.draft.link ?? undefined) as Prisma.InputJsonValue | undefined,
         dedupeKey: n.dedupeKey ?? null,
         messageId: n.messageId ?? null,
+        expiresAt: n.expiresAt ?? null,
       })),
       skipDuplicates: true,
       select: { id: true, userId: true, app: true, topic: true, dedupeKey: true },
@@ -107,8 +110,9 @@ export class NotificationsService {
         userId,
         app,
         createdAt: { gte: new Date(Date.now() - KEEP_DAYS * 86_400_000) },
-        // A text-only staff message is not an app notification.
+        // A text-only staff message is not an app notification; a load offer is push only.
         deliveries: { some: { channel: 'push' } },
+        kind: { not: 'new_load' },
       },
       orderBy: { createdAt: 'desc' },
       take: SHOWN,

@@ -140,7 +140,8 @@ export async function deliveriesFor(n: LiveNotice, look: LiveLookup): Promise<De
       return out;
     }
     case 'note': {
-      if (n.a !== 'customer' && n.a !== 'driver') return [];
+      // A load offer already has its own live event (offer.new).
+      if ((n.a !== 'customer' && n.a !== 'driver') || n.k === 'new_load') return [];
       const d: Delivery<'notification.new'> = {
         rooms: [`${n.a}:${n.u}`],
         type: 'notification.new',

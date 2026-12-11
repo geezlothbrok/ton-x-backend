@@ -1,9 +1,10 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { SmsSender } from '../sms/sms.module.js';
-import { eventIdOf, MAX_ATTEMPTS, nextTry } from './notification.rules.js';
+import type { Notification } from '../generated/prisma/client.js';
+import { eventIdOf, MAX_ATTEMPTS, nextTry, pushStyleOf } from './notification.rules.js';
 import { NotificationsQueue } from './notifications.queue.js';
-import { PushSender } from './push.js';
+import { PushSender, type PushMessage } from './push.js';
 
 /** A claimed delivery is someone's to send for this long; then another worker may take it. */
 const LEASE_S = 60;
@@ -112,27 +113,14 @@ export class DeliveryService implements OnModuleInit {
   }
 
   /** Every phone signed in to that app with a live session; a removed app's token is forgotten. */
-  private async sendPush(
-    n: {
-      id: string;
-      userId: string;
-      app: string;
-      kind: string;
-      title: string;
-      body: string;
-      link: unknown;
-    },
-    now: Date,
-  ): Promise<Outcome> {
+  private async sendPush(n: Notification, now: Date): Promise<Outcome> {
+    if (n.expiresAt && n.expiresAt <= now) return { status: 'skipped', why: 'expired' };
+    const app = n.app as 'customer' | 'driver';
     const devices = await this.prisma.pushToken.findMany({
-      where: {
-        userId: n.userId,
-        app: n.app as 'customer' | 'driver',
-        session: { revokedAt: null, expiresAt: { gt: now } },
-      },
+      where: { userId: n.userId, app, session: { revokedAt: null, expiresAt: { gt: now } } },
     });
     if (!devices.length) return { status: 'skipped', why: 'no_device' };
-    const message = {
+    const message: PushMessage = {
       title: n.title,
       body: n.body,
       eventId: eventIdOf(n.id),
@@ -141,13 +129,20 @@ export class DeliveryService implements OnModuleInit {
         kind: n.kind,
         ...(n.link ? { link: JSON.stringify(n.link) } : {}),
       },
+      ...pushStyleOf(n.kind, await this.feel(n.userId, app)),
+      expiresAt: n.expiresAt,
+      // A newer offer or reminder of the same thing replaces the old one on the phone.
+      ...(n.dedupeKey && { collapseId: n.dedupeKey }),
     };
     let sent = 0;
     let errors = 0;
     let lastError = '';
     for (const device of devices) {
       try {
-        const r = await this.push.send(device, message);
+        const r = await this.push.send(
+          { token: device.token, platform: device.platform, app },
+          message,
+        );
         if (r === 'sent') sent += 1;
         else
           await this.prisma.pushToken.delete({ where: { id: device.id } }).catch(() => undefined);
@@ -159,6 +154,16 @@ export class DeliveryService implements OnModuleInit {
     if (sent) return { status: 'sent' };
     if (errors) return { status: 'retry', why: lastError };
     return { status: 'skipped', why: 'no_device' };
+  }
+
+  /** The person's Sound and Vibration switches (Spec §21 E); on when unknown. */
+  private async feel(userId: string, app: 'customer' | 'driver') {
+    const where = { where: { userId }, select: { sound: true, vibration: true } } as const;
+    const p =
+      app === 'customer'
+        ? await this.prisma.customerProfile.findUnique(where)
+        : await this.prisma.driverProfile.findUnique(where);
+    return p ?? { sound: true, vibration: true };
   }
 
   private async sendSms(n: {

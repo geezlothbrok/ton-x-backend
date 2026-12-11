@@ -62,6 +62,29 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production' })).toThrow(/PUSH_PROVIDER/);
   });
 
+  it('takes Apple and Firebase push settings, and needs both in production', () => {
+    const apple = {
+      APNS_KEY_FILE: '/keys/apns.p8',
+      APNS_KEY_ID: 'ABC123DEFG',
+      APNS_TEAM_ID: 'TEAM123456',
+    };
+    const google = { FCM_SERVICE_ACCOUNT_FILE: '/keys/firebase.json' };
+    expect(validateEnv({ ...base, PUSH_PROVIDER: 'native', ...google }).PUSH_PROVIDER).toBe(
+      'native',
+    );
+    expect(validateEnv({ ...base, PUSH_PROVIDER: 'native', ...apple }).APNS_KEY_ID).toBe(
+      'ABC123DEFG',
+    );
+    expect(() => validateEnv({ ...base, PUSH_PROVIDER: 'native' })).toThrow(/PUSH_PROVIDER/);
+    expect(() => validateEnv({ ...base, APNS_KEY_FILE: '/keys/apns.p8' })).toThrow(/APNS_KEY_FILE/);
+    expect(() => validateEnv({ ...base, ...apple, APNS_KEY_ID: 'short' })).toThrow(/APNS_KEY_ID/);
+    expect(
+      validateEnv({ ...base, APNS_KEY_FILE: '', APNS_KEY_ID: '', APNS_TEAM_ID: '' }).APNS_KEY_FILE,
+    ).toBeUndefined();
+    const prod = { ...base, NODE_ENV: 'production', PUSH_PROVIDER: 'native' };
+    expect(() => validateEnv({ ...prod, ...google })).toThrow(/needs both Apple/);
+  });
+
   it('refuses an insecure staff cookie in production', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production', COOKIE_SECURE: 'false' })).toThrow(
       /COOKIE_SECURE/,
