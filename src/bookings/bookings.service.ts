@@ -20,6 +20,9 @@ import { QuotesService, type SavedQuote } from '../quotes/quotes.service.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { DispatchService, WITH_DRIVER } from '../dispatch/dispatch.service.js';
 import { LATER_CURRENT_MINUTES, SEARCH_SECONDS, searchProgress } from '../dispatch/rules.js';
+import { customerCancelled } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { tripPeople } from '../notifications/trip-people.js';
 import { numberOf, tripNumber } from './trip-number.js';
 import type {
   AdminBookingsQuery,
@@ -113,6 +116,7 @@ export class BookingsService {
     private readonly promos: PromosService,
     private readonly limits: RateLimitService,
     private readonly dispatch: DispatchService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ——— Customer ———
@@ -335,6 +339,16 @@ export class BookingsService {
           },
         },
       });
+      // The driver who had the load is told, also with the app closed (D-058).
+      if (b.driverId) {
+        const p = await tripPeople(tx, b.id);
+        await this.notifications.notify(tx, {
+          userId: b.driverId,
+          app: 'driver',
+          draft: customerCancelled(p),
+          dedupeKey: `customer_cancelled:${b.id}`,
+        });
+      }
       await this.audit.write(
         {
           actor: customerActor(userId),

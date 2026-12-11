@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chatMessage,
+  customerCancelled,
+  driverArrived,
+  driverCancelled,
   driverLinkOf,
   feeReceived,
   feeReminder,
   MAX_ATTEMPTS,
   money,
   nextTry,
+  noDriver,
+  PUSH_ONLY,
+  pushStyleOf,
+  TOPIC_OF,
   tripAccepted,
+  tripAssigned,
   tripDelivered,
+  tripRemoved,
+  tripStarted,
   wants,
   wantsTexts,
 } from './notification.rules.js';
@@ -77,7 +88,7 @@ describe('notification rules', () => {
     expect(later).toMatchObject({
       title: 'Booking confirmed for 8:00 AM',
       body: 'Mon 14 Dec, Kia Bongo',
-      link: { pathname: '/trips/[id]', params: { id: 'TX-20510' } },
+      link: { pathname: '/scheduled/[id]', params: { id: 'TX-20510' } },
     });
     const now = tripAccepted({
       trip: 'TX-20511',
@@ -85,9 +96,102 @@ describe('notification rules', () => {
       truck: 'Kia Bongo',
       pickupAt: null,
     });
-    expect(now).toMatchObject({ title: 'Kwame is on the way', body: 'Trip TX-20511' });
+    expect(now).toMatchObject({
+      title: 'Kwame is on the way',
+      body: 'Trip TX-20511',
+      link: { pathname: '/trip/[id]', params: { id: 'TX-20511' } },
+    });
     expect(tripDelivered({ trip: 'TX-20511', place: 'Tema' }).title).toBe(
       'Your goods arrived in Tema',
+    );
+  });
+
+  it('tells the customer each step of the trip (D-058)', () => {
+    expect(
+      driverArrived({ trip: 'TX-1', driver: 'Kwame', plate: 'GR 1234-24', at: 'pickup' }),
+    ).toMatchObject({
+      kind: 'driver_arrived',
+      title: 'Kwame is at your pickup',
+      body: 'Check the plate GR 1234-24, then give Kwame the loading PIN.',
+      link: { pathname: '/trip/[id]', params: { id: 'TX-1' } },
+    });
+    expect(driverArrived({ trip: 'TX-1', driver: 'Kwame', plate: null, at: 'pickup' }).body).toBe(
+      'Give Kwame the loading PIN.',
+    );
+    expect(
+      driverArrived({ trip: 'TX-1', driver: 'Kwame', plate: null, at: 'dropoff' }),
+    ).toMatchObject({ title: 'Kwame is at the drop-off', body: 'Trip TX-1' });
+    expect(
+      tripStarted({ trip: 'TX-1', driver: 'Kwame', from: 'Abossey Okai', to: 'Tema' }),
+    ).toMatchObject({
+      title: 'Your goods are on the way',
+      body: 'Kwame left Abossey Okai for Tema.',
+    });
+    expect(driverCancelled({ trip: 'TX-1', driver: 'Kwame' }).title).toBe('Kwame cancelled');
+    expect(noDriver({ trip: 'TX-1' })).toMatchObject({
+      title: 'No driver is free right now',
+      link: { pathname: '/no-driver', params: { id: 'TX-1' } },
+    });
+  });
+
+  it('tells the driver when a trip is called off, given or taken away (D-058)', () => {
+    expect(customerCancelled({ trip: 'TX-1', customer: 'Ama' })).toMatchObject({
+      title: 'Ama cancelled the trip',
+      link: { pathname: '/' },
+    });
+    expect(tripAssigned({ trip: 'TX-1', pickup: 'Kaneshie', dropoff: 'Tema' })).toMatchObject({
+      body: 'Kaneshie to Tema, trip TX-1. Open TON X to start.',
+      link: { pathname: '/trip' },
+    });
+    expect(tripRemoved({ trip: 'TX-1' }).link).toEqual({ pathname: '/' });
+    for (const d of [
+      customerCancelled({ trip: 'TX-1', customer: 'Ama' }),
+      tripAssigned({ trip: 'TX-1', pickup: 'A', dropoff: 'B' }),
+      tripRemoved({ trip: 'TX-1' }),
+      chatMessage({ trip: 'TX-1', from: 'Ama', text: 'Hi', to: 'driver' }),
+    ])
+      expect(driverLinkOf(d.link)).not.toBeNull();
+    // Losing or gaining a trip cannot be switched off.
+    expect(TOPIC_OF.customer_cancelled).toBe('essential');
+    expect(TOPIC_OF.trip_assigned).toBe('essential');
+    expect(TOPIC_OF.trip_removed).toBe('essential');
+  });
+
+  it('sends chat with the sender’s name, cut to fit, to the right chat screen', () => {
+    const long = 'a'.repeat(200);
+    const toCustomer = chatMessage({ trip: 'TX-1', from: 'Kwame', text: long, to: 'customer' });
+    expect(toCustomer.title).toBe('Kwame');
+    expect(toCustomer.body).toHaveLength(140);
+    expect(toCustomer.body.endsWith('…')).toBe(true);
+    expect(toCustomer.link).toEqual({ pathname: '/trip/[id]/chat', params: { id: 'TX-1' } });
+    expect(chatMessage({ trip: 'TX-1', from: 'Ama', text: 'Hi', to: 'driver' }).link).toEqual({
+      pathname: '/trip/chat',
+    });
+  });
+
+  it('keeps passing news out of the lists', () => {
+    expect([...PUSH_ONLY].sort()).toEqual(
+      ['chat_message', 'driver_arrived', 'new_load', 'trip_started'].sort(),
+    );
+  });
+
+  it('gives each kind its sound and channel, and follows Sound and Vibration', () => {
+    const on = { sound: true, vibration: true };
+    expect(pushStyleOf('driver_arrived', on)).toEqual({
+      sound: 'driver_arrived.wav',
+      channelId: 'driver_arrived',
+      timeSensitive: false,
+    });
+    expect(pushStyleOf('driver_cancelled', on).channelId).toBe('cancelled');
+    expect(pushStyleOf('chat_message', on).channelId).toBe('chat');
+    expect(pushStyleOf('trip_assigned', on)).toMatchObject({ channelId: 'new_load' });
+    expect(pushStyleOf('new_load', on).timeSensitive).toBe(true);
+    expect(pushStyleOf('trip_started', { sound: false, vibration: true })).toMatchObject({
+      sound: null,
+      channelId: 'quiet',
+    });
+    expect(pushStyleOf('trip_started', { sound: false, vibration: false }).channelId).toBe(
+      'silent',
     );
   });
 });

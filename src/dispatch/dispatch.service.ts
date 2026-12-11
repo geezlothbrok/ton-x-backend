@@ -11,7 +11,14 @@ import { PrismaService } from '../database/prisma.service.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import type { GoodsKindName, WeightName } from '../eligibility/journey.js';
 import { Prisma, type Booking, type BookingOffer, type Staff } from '../generated/prisma/client.js';
-import { newLoad, tripAccepted } from '../notifications/notification.rules.js';
+import {
+  newLoad,
+  noDriver,
+  tripAccepted,
+  tripAssigned,
+  tripRemoved,
+} from '../notifications/notification.rules.js';
+import { tripPeople } from '../notifications/trip-people.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { DONE_SHOWN_MINUTES } from '../trips/loading.js';
 import { DispatchQueue } from './dispatch.queue.js';
@@ -148,8 +155,15 @@ export class DispatchService implements OnModuleInit {
     const tried = await tx.bookingOffer.count({ where: { bookingId, round: b.searchStartedAt } });
     if (searchOver(tried, b.searchEndsAt, now, b.pickupAt !== null)) {
       await tx.booking.update({ where: { id: bookingId }, data: { status: 'no_driver_found' } });
-      await tx.bookingEvent.create({
+      const event = await tx.bookingEvent.create({
         data: { bookingId, kind: 'no_driver_found', actorType: 'system' },
+      });
+      // The customer may have left the app while it searched (D-058).
+      await this.notifications.notify(tx, {
+        userId: b.customerId,
+        app: 'customer',
+        draft: noDriver({ trip: tripNumber(b.number) }),
+        dedupeKey: `no_driver:${event.id}`,
       });
       return null;
     }
@@ -448,7 +462,7 @@ export class DispatchService implements OnModuleInit {
         await this.release(tx, b.id);
         const before = b.driverId;
         await this.giveTo(tx, b, driverId, d.vehicle.id, staff.id);
-        await tx.bookingEvent.create({
+        const event = await tx.bookingEvent.create({
           data: {
             bookingId: b.id,
             kind: before ? 'driver_changed' : 'assigned',
@@ -457,6 +471,21 @@ export class DispatchService implements OnModuleInit {
             data: { driverId, ...(before && { from: before }) },
           },
         });
+        // Both drivers are told: the new one may not have the app open (D-058).
+        const p = await tripPeople(tx, b.id);
+        await this.notifications.notify(tx, {
+          userId: driverId,
+          app: 'driver',
+          draft: tripAssigned(p),
+          dedupeKey: `assigned:${event.id}`,
+        });
+        if (before && before !== driverId)
+          await this.notifications.notify(tx, {
+            userId: before,
+            app: 'driver',
+            draft: tripRemoved(p),
+            dedupeKey: `removed:${event.id}`,
+          });
         const names = await tx.driverProfile.findMany({
           where: { userId: { in: [driverId, ...(before ? [before] : [])] } },
           select: { userId: true, fullName: true },

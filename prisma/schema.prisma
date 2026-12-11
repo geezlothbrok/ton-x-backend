@@ -1294,6 +1294,18 @@ enum NotificationKind {
   staff_message
   /// A load offered to the driver (D-057): push only, never in the list, gone when the offer ends.
   new_load
+  /// Trip steps and chat by push (D-058). Push only (the trip screens show them): the driver
+  /// is at the pickup or the drop-off, the goods are on the way, a chat message.
+  driver_arrived
+  trip_started
+  chat_message
+  /// In the list too: the driver cancelled (the load is offered again), no driver was free,
+  /// the customer cancelled, staff gave a driver a load or gave theirs to another driver.
+  driver_cancelled
+  no_driver
+  customer_cancelled
+  trip_assigned
+  trip_removed
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.

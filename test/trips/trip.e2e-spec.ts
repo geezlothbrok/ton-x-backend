@@ -332,6 +332,49 @@ describe('trip (e2e)', () => {
     expect(arrivedDrop.at.toISOString()).toBe(started.loadedAt!.toISOString());
     expect(started.arrivedDropoffAt!.getTime()).toBeGreaterThan(Date.parse(offline));
 
+    // Push-only news (D-058): the customer heard about the arrivals, the start and the
+    // driver's chat line; the driver heard the customer's line. None of it is in a list.
+    const bookingId = started.id;
+    const sent = await ctx.prisma.notification.findMany({
+      where: { dedupeKey: { in: [`arrived:${bookingId}:pickup`, `started:${bookingId}`] } },
+      select: { kind: true, title: true, body: true, expiresAt: true },
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent.map((n) => n.kind).sort()).toEqual(['driver_arrived', 'trip_started']);
+    expect(sent.find((n) => n.kind === 'trip_started')).toMatchObject({
+      title: 'Your goods are on the way',
+      body: expect.stringMatching(/^Driver left Abossey Okai for /),
+    });
+    for (const n of sent) expect(n.expiresAt).toBeInstanceOf(Date);
+    const dropArrived = await ctx.prisma.notification.findFirst({
+      where: { dedupeKey: `arrived:${bookingId}:dropoff` },
+    });
+    expect(dropArrived).toMatchObject({
+      kind: 'driver_arrived',
+      title: 'Driver is at the drop-off',
+    });
+    const chats = await ctx.prisma.notification.findMany({
+      where: {
+        kind: 'chat_message',
+        dedupeKey: { startsWith: 'chat:' },
+        userId: { in: [customer.userId, d.userId] },
+      },
+      select: { userId: true, title: true, body: true },
+    });
+    expect(chats).toEqual(
+      expect.arrayContaining([
+        { userId: d.userId, title: expect.any(String), body: 'Blue gate' },
+        { userId: customer.userId, title: 'Driver', body: 'I see it' },
+      ]),
+    );
+    const customerList = (await customer.as.get('/customers/me/notifications').expect(200))
+      .body as { title: string }[];
+    expect(customerList.map((n) => n.title)).not.toContain('Your goods are on the way');
+    const driverList = (await d.as.get('/drivers/me/notifications').expect(200)).body as {
+      body: string;
+    }[];
+    expect(driverList.map((n) => n.body)).not.toContain('Blue gate');
+
     // Proof of delivery, then the cash from both sides.
     const proof = photo('delivery');
     await customer.as.post(`/trips/${id}/cash-paid`).expect(409, { code: 'WRONG_STATE' });
@@ -346,7 +389,8 @@ describe('trip (e2e)', () => {
     }[];
     expect(news).toMatchObject({
       title: expect.stringMatching(/^Your goods arrived in /),
-      link: { pathname: '/trips/[id]', params: { id } },
+      // The live screen takes them to the cash step, or the receipt once paid.
+      link: { pathname: '/trip/[id]', params: { id } },
     });
     await sendPhoto(d, proof);
     await customer.as

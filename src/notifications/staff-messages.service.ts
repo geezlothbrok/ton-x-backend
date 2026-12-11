@@ -73,10 +73,14 @@ export class StaffMessagesService {
     const label = one
       ? one.name
       : body.audience === 'drivers_online'
-        ? `${n(count)} drivers online`
+        ? `${n(count)} ${count === 1 ? 'driver' : 'drivers'} online`
         : body.audience === 'all_drivers'
-          ? `All ${n(count)} drivers`
-          : `All ${n(count)} customers`;
+          ? count === 1
+            ? 'The only driver'
+            : `All ${n(count)} drivers`
+          : count === 1
+            ? 'The only customer'
+            : `All ${n(count)} customers`;
 
     const saved = await this.prisma.$transaction(
       async (tx) => {

@@ -28,7 +28,13 @@ import type {
   StartBody,
   StepMeta,
 } from './trip.schemas.js';
-import { tripDelivered } from '../notifications/notification.rules.js';
+import {
+  driverArrived,
+  FRESH_FOR_S,
+  tripDelivered,
+  tripStarted,
+} from '../notifications/notification.rules.js';
+import { freshUntil, tripPeople } from '../notifications/trip-people.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -98,6 +104,16 @@ export class TripStepsService {
         flag,
         data: { metres: metres === null ? null : Math.round(metres) },
       });
+      // The customer may have put the phone away (D-058).
+      const p = await tripPeople(tx, b.id);
+      await this.notifications.notify(tx, {
+        userId: b.customerId,
+        app: 'customer',
+        draft: driverArrived({ ...p, at: toPickup ? 'pickup' : 'dropoff' }),
+        dedupeKey: `arrived:${b.id}:${toPickup ? 'pickup' : 'dropoff'}`,
+        // From when it happened: a step sent late without internet is old news.
+        expiresAt: freshUntil(FRESH_FOR_S.step, at),
+      });
     });
   }
 
@@ -139,6 +155,14 @@ export class TripStepsService {
       await this.event(tx, b, 'loaded', driverId, body, loadedAt, {
         flag,
         data: { photos: body.photos.length, waitingMin: clock?.paidMin ?? 0 },
+      });
+      const p = await tripPeople(tx, b.id);
+      await this.notifications.notify(tx, {
+        userId: b.customerId,
+        app: 'customer',
+        draft: tripStarted({ ...p, from: p.pickup, to: p.dropoff }),
+        dedupeKey: `started:${b.id}`,
+        expiresAt: freshUntil(FRESH_FOR_S.step, loadedAt),
       });
     });
     if (result && typeof result === 'object' && 'triesLeft' in result) {

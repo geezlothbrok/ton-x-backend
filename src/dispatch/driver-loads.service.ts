@@ -5,6 +5,9 @@ import { numberOf, tripNumber } from '../bookings/trip-number.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { driverCancelled } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { firstNameOf } from '../notifications/trip-people.js';
 import { DispatchService } from './dispatch.service.js';
 import { LATER_CURRENT_MINUTES, LATER_SEARCH_MINUTES } from './rules.js';
 
@@ -19,6 +22,7 @@ export class DriverLoadsService {
     private readonly prisma: PrismaService,
     private readonly dispatch: DispatchService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** DTripsAhead "Take it". Only one driver gets it; their loads must be 3 hours apart. */
@@ -144,7 +148,12 @@ export class DriverLoadsService {
           ...this.dispatch.newRound(b.pickupAt),
         },
       });
-      await tx.bookingEvent.create({
+      // The booking has no driver any more, so the name comes from the driver's profile.
+      const driver = await tx.driverProfile.findUnique({
+        where: { userId: driverId },
+        select: { fullName: true },
+      });
+      const event = await tx.bookingEvent.create({
         data: {
           bookingId: b.id,
           kind: 'driver_cancelled',
@@ -152,6 +161,16 @@ export class DriverLoadsService {
           actorId: driverId,
           ...(reason && { data: { reason: reason.code } }),
         },
+      });
+      // The load is offered again at the same price (D-006); the customer is told (D-058).
+      await this.notifications.notify(tx, {
+        userId: b.customerId,
+        app: 'customer',
+        draft: driverCancelled({
+          trip: tripNumber(b.number),
+          driver: firstNameOf(driver?.fullName, 'Your driver'),
+        }),
+        dedupeKey: `driver_cancelled:${event.id}`,
       });
       await this.audit.write(
         {

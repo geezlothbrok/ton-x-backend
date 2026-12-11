@@ -283,7 +283,7 @@ describe('dispatch (e2e)', () => {
     expect(news).toContainEqual(
       expect.objectContaining({
         title: 'Kofi Mensah is on the way',
-        link: { pathname: '/trips/[id]', params: { id } },
+        link: { pathname: '/trip/[id]', params: { id } },
       }),
     );
     // The driver's phone never gets the PIN.
@@ -313,6 +313,14 @@ describe('dispatch (e2e)', () => {
       status: 'driver_cancelled',
       driverCancelReason: 'The truck has a problem',
     });
+    // The customer is told, also with the app closed (D-058).
+    expect((await customer.as.get('/customers/me/notifications').expect(200)).body).toContainEqual(
+      expect.objectContaining({
+        title: 'Kofi cancelled',
+        subtitle: `We are finding you another driver for trip ${id}, at the same price.`,
+        link: { pathname: '/trip/[id]', params: { id } },
+      }),
+    );
 
     // The customer cancels: the open offer is withdrawn.
     await customer.as.post(`/trips/${id}/cancel`).send({}).expect(200, { ok: true, fee: 0 });
@@ -479,7 +487,24 @@ describe('dispatch (e2e)', () => {
     });
     expect(live.trucks.find((t) => t.driver.id === offlineDriver.userId)).toBeUndefined();
 
+    // The driver given the load is told by push and in the list (D-058)…
+    const told = (await g.as.get('/drivers/me/notifications').expect(200)).body as {
+      title: string;
+      link: unknown;
+    }[];
+    expect(told).toContainEqual(
+      expect.objectContaining({ title: 'Our team gave you a load', link: '/trip' }),
+    );
+
     await customer.as.post(`/trips/${id}/cancel`).send({}).expect(200);
+    // …and when the customer cancels.
+    expect((await g.as.get('/drivers/me/notifications').expect(200)).body).toContainEqual(
+      expect.objectContaining({
+        title: 'The customer cancelled the trip',
+        body: `Trip ${id} is off. You can take new loads.`,
+        link: '/',
+      }),
+    );
     await g.as.post('/drivers/me/offline').expect(200);
     await h.as.post('/drivers/me/offline').expect(200);
   });

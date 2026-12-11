@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { NotificationsQueue } from './notifications.queue.js';
 import {
+  PUSH_ONLY,
   TOPIC_OF,
   wants,
   wantsTexts,
@@ -112,7 +113,7 @@ export class NotificationsService {
         createdAt: { gte: new Date(Date.now() - KEEP_DAYS * 86_400_000) },
         // A text-only staff message is not an app notification; a load offer is push only.
         deliveries: { some: { channel: 'push' } },
-        kind: { not: 'new_load' },
+        kind: { notIn: [...PUSH_ONLY] },
       },
       orderBy: { createdAt: 'desc' },
       take: SHOWN,

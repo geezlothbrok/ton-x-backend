@@ -58,7 +58,29 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   fee_received: 'essential',
   staff_message: 'general',
   new_load: 'essential',
+  driver_arrived: 'trip',
+  trip_started: 'trip',
+  chat_message: 'trip',
+  driver_cancelled: 'essential',
+  no_driver: 'trip',
+  customer_cancelled: 'essential',
+  trip_assigned: 'essential',
+  trip_removed: 'essential',
 };
+
+/**
+ * Kinds sent by push only: never in the notification list or on the live channel, because
+ * the screens they are about already show them (the offer, the trip, the chat).
+ */
+export const PUSH_ONLY: readonly NotificationKind[] = [
+  'new_load',
+  'driver_arrived',
+  'trip_started',
+  'chat_message',
+];
+
+/** How long a push about a trip moment is worth sending (seconds): later it is old news. */
+export const FRESH_FOR_S = { step: 15 * 60, chat: 60 * 60 } as const;
 
 /** Where a notification opens in each app. */
 export interface Link {
@@ -67,7 +89,15 @@ export interface Link {
 }
 
 /** Screens the driver app can open from its list. */
-export const DRIVER_LINKS = ['/account/documents', '/earnings', '/fees', '/', '/rules'] as const;
+export const DRIVER_LINKS = [
+  '/account/documents',
+  '/earnings',
+  '/fees',
+  '/',
+  '/rules',
+  '/trip',
+  '/trip/chat',
+] as const;
 export type DriverLink = (typeof DRIVER_LINKS)[number];
 
 export const driverLinkOf = (link: unknown): DriverLink | null => {
@@ -140,7 +170,9 @@ export const tripAccepted = (t: {
   title: t.pickupAt ? `Booking confirmed for ${clockOf(t.pickupAt)}` : `${t.driver} is on the way`,
   body: t.pickupAt ? `${shortDay(t.pickupAt)}, ${t.truck}` : `Trip ${t.trip}`,
   icon: t.pickupAt ? 'box' : 'truck',
-  link: { pathname: '/trips/[id]', params: { id: t.trip } },
+  link: t.pickupAt
+    ? { pathname: '/scheduled/[id]', params: { id: t.trip } }
+    : { pathname: '/trip/[id]', params: { id: t.trip } },
 });
 
 export const tripDelivered = (t: { trip: string; place: string }): Draft => ({
@@ -148,7 +180,8 @@ export const tripDelivered = (t: { trip: string; place: string }): Draft => ({
   title: `Your goods arrived in ${t.place}`,
   body: `Trip ${t.trip}`,
   icon: 'check',
-  link: { pathname: '/trips/[id]', params: { id: t.trip } },
+  // The live trip screen moves on to "Delivered", the cash or the receipt by itself.
+  link: { pathname: '/trip/[id]', params: { id: t.trip } },
 });
 
 export const newLoad = (o: { pickup: string; dropoff: string }): Draft => ({
@@ -167,6 +200,96 @@ export const staffMessage = (m: { title: string; body: string }): Draft => ({
   link: null,
 });
 
+// Trip steps and chat (D-058), wording for approval.
+
+const liveTrip = (trip: string): Link => ({ pathname: '/trip/[id]', params: { id: trip } });
+
+export const driverArrived = (t: {
+  trip: string;
+  driver: string;
+  plate: string | null;
+  at: 'pickup' | 'dropoff';
+}): Draft => ({
+  kind: 'driver_arrived',
+  title: t.at === 'pickup' ? `${t.driver} is at your pickup` : `${t.driver} is at the drop-off`,
+  body:
+    t.at === 'pickup'
+      ? `${t.plate ? `Check the plate ${t.plate}, then give` : 'Give'} ${t.driver} the loading PIN.`
+      : `Trip ${t.trip}`,
+  icon: 'truck',
+  link: liveTrip(t.trip),
+});
+
+export const tripStarted = (t: {
+  trip: string;
+  driver: string;
+  from: string;
+  to: string;
+}): Draft => ({
+  kind: 'trip_started',
+  title: 'Your goods are on the way',
+  body: `${t.driver} left ${t.from} for ${t.to}.`,
+  icon: 'truck',
+  link: liveTrip(t.trip),
+});
+
+/** A chat message: the sender's first name and the text (cut to fit a notification). */
+export const chatMessage = (m: {
+  trip: string;
+  from: string;
+  text: string;
+  to: PhoneApp;
+}): Draft => ({
+  kind: 'chat_message',
+  title: m.from,
+  body: m.text.length > 140 ? `${m.text.slice(0, 139)}…` : m.text,
+  icon: 'bell',
+  link:
+    m.to === 'driver'
+      ? { pathname: '/trip/chat' }
+      : { pathname: '/trip/[id]/chat', params: { id: m.trip } },
+});
+
+export const driverCancelled = (t: { trip: string; driver: string }): Draft => ({
+  kind: 'driver_cancelled',
+  title: `${t.driver} cancelled`,
+  body: `We are finding you another driver for trip ${t.trip}, at the same price.`,
+  icon: 'truck',
+  link: liveTrip(t.trip),
+});
+
+export const noDriver = (t: { trip: string }): Draft => ({
+  kind: 'no_driver',
+  title: 'No driver is free right now',
+  body: `You have not been charged for trip ${t.trip}. Open TON X to try again.`,
+  icon: 'truck',
+  link: { pathname: '/no-driver', params: { id: t.trip } },
+});
+
+export const customerCancelled = (t: { trip: string; customer: string }): Draft => ({
+  kind: 'customer_cancelled',
+  title: `${t.customer} cancelled the trip`,
+  body: `Trip ${t.trip} is off. You can take new loads.`,
+  icon: 'truck',
+  link: { pathname: '/' },
+});
+
+export const tripAssigned = (t: { trip: string; pickup: string; dropoff: string }): Draft => ({
+  kind: 'trip_assigned',
+  title: 'Our team gave you a load',
+  body: `${t.pickup} to ${t.dropoff}, trip ${t.trip}. Open TON X to start.`,
+  icon: 'truck',
+  link: { pathname: '/trip' },
+});
+
+export const tripRemoved = (t: { trip: string }): Draft => ({
+  kind: 'trip_removed',
+  title: 'Trip given to another driver',
+  body: `Our team gave trip ${t.trip} to another driver. You can take new loads.`,
+  icon: 'truck',
+  link: { pathname: '/' },
+});
+
 // ——— Push sounds and Android channels (D-057) ———
 
 /**
@@ -181,6 +304,14 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   fee_reminder: { sound: 'general_notification.wav', channel: 'account' },
   fee_received: { sound: 'general_notification.wav', channel: 'account' },
   staff_message: { sound: 'general_notification.wav', channel: 'messages' },
+  driver_arrived: { sound: 'driver_arrived.wav', channel: 'driver_arrived' },
+  trip_started: { sound: 'trip_started.wav', channel: 'trip_started' },
+  chat_message: { sound: 'general_notification.wav', channel: 'chat' },
+  driver_cancelled: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
+  no_driver: { sound: 'general_notification.wav', channel: 'trip_updates' },
+  customer_cancelled: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
+  trip_assigned: { sound: 'trip_request.wav', channel: 'new_load' },
+  trip_removed: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
 };
 
 /** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */

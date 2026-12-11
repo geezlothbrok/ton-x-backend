@@ -15,6 +15,9 @@ export const TEST_ENV = {
   AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
   SMS_PROVIDER: 'log',
   EMAIL_PROVIDER: 'log',
+  // Pushes never leave the machine in tests, even when the dev .env sends real ones.
+  PUSH_PROVIDER: 'log',
+  FCM_SERVICE_ACCOUNT_FILE: '',
   ADMIN_APP_URL: 'http://localhost:5173',
   COOKIE_SECURE: 'false',
   // Lets each test file use its own X-Forwarded-For address, so rate limits stay per file.

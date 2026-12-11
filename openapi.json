@@ -21568,7 +21568,9 @@
                           "/earnings",
                           "/fees",
                           "/",
-                          "/rules"
+                          "/rules",
+                          "/trip",
+                          "/trip/chat"
                         ]
                       }
                     },

@@ -1,5 +1,6 @@
 import { tripNumber } from '../bookings/trip-number.js';
-import { eventIdOf } from '../notifications/notification.rules.js';
+import type { NotificationKind } from '../generated/prisma/client.js';
+import { eventIdOf, PUSH_ONLY } from '../notifications/notification.rules.js';
 import type { LiveDataOf, LiveType } from './live.events.js';
 
 /**
@@ -140,8 +141,9 @@ export async function deliveriesFor(n: LiveNotice, look: LiveLookup): Promise<De
       return out;
     }
     case 'note': {
-      // A load offer already has its own live event (offer.new).
-      if ((n.a !== 'customer' && n.a !== 'driver') || n.k === 'new_load') return [];
+      // Push-only kinds already have their own live events (offer.new, trip.*, chat).
+      if ((n.a !== 'customer' && n.a !== 'driver') || PUSH_ONLY.includes(n.k as NotificationKind))
+        return [];
       const d: Delivery<'notification.new'> = {
         rooms: [`${n.a}:${n.u}`],
         type: 'notification.new',

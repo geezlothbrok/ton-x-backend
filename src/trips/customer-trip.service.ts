@@ -5,6 +5,9 @@ import { PrismaService } from '../database/prisma.service.js';
 import { DispatchService, WITH_DRIVER } from '../dispatch/dispatch.service.js';
 import type { Booking, BookingStatus } from '../generated/prisma/client.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
+import { chatMessage, FRESH_FOR_S } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { freshUntil, tripPeople } from '../notifications/trip-people.js';
 import { SmsSender } from '../sms/sms.module.js';
 import { reviewStateOf } from './loading.js';
 import { starsOf } from './trip-steps.service.js';
@@ -32,6 +35,7 @@ export class CustomerTripService {
     private readonly dispatch: DispatchService,
     private readonly limits: RateLimitService,
     private readonly sms: SmsSender,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** The customer's own trip (404 for anyone else's). */
@@ -166,8 +170,27 @@ export class CustomerTripService {
     if (!CHAT_OPEN.includes(b.status)) throw apiError(409, 'CHAT_CLOSED');
     const hit = await this.limits.hit(`chat:${senderId}`, MESSAGES_PER_MINUTE, 60);
     if (!hit.allowed) throw apiError(429, 'TOO_MANY_REQUESTS');
-    return this.prisma.tripMessage.create({
-      data: { bookingId: b.id, senderId, fromRole, text },
+    return this.prisma.$transaction(async (tx) => {
+      const m = await tx.tripMessage.create({
+        data: { bookingId: b.id, senderId, fromRole, text },
+      });
+      // The other person gets it by push when their app is closed (D-058).
+      const p = await tripPeople(tx, b.id);
+      const to = fromRole === 'customer' ? p.driverId : p.customerId;
+      if (to)
+        await this.notifications.notify(tx, {
+          userId: to,
+          app: fromRole === 'customer' ? 'driver' : 'customer',
+          draft: chatMessage({
+            trip: p.trip,
+            from: fromRole === 'customer' ? p.customer : p.driver,
+            text: m.text,
+            to: fromRole === 'customer' ? 'driver' : 'customer',
+          }),
+          dedupeKey: `chat:${m.id}`,
+          expiresAt: freshUntil(FRESH_FOR_S.chat, m.at),
+        });
+      return m;
     });
   }
 
