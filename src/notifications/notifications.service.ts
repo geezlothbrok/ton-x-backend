@@ -74,6 +74,7 @@ export class NotificationsService {
         messageId: n.messageId ?? null,
         campaignId: n.campaignId ?? null,
         expiresAt: n.expiresAt ?? null,
+        tripRef: n.draft.trip ?? null,
       })),
       skipDuplicates: true,
       select: { id: true, userId: true, app: true, topic: true, dedupeKey: true },

@@ -16,7 +16,9 @@ const message = (over: Partial<PushMessage> = {}): PushMessage => ({
   channelId: 'new_load',
   timeSensitive: true,
   expiresAt: new Date(Date.now() + 20_000),
-  collapseId: 'offer:o1',
+  collapseId: 'new-load',
+  threadId: 'new-load',
+  offlineKey: 'new-load',
   ...over,
 });
 
@@ -63,7 +65,7 @@ describe('Apple push (APNs)', () => {
       'apns-topic': 'com.qickstack.tonx.driver',
       'apns-push-type': 'alert',
       'apns-priority': '10',
-      'apns-collapse-id': 'offer:o1',
+      'apns-collapse-id': 'new-load',
     });
     expect(Number(headers['apns-expiration'])).toBeGreaterThan(Date.now() / 1000);
     expect(JSON.parse(body)).toEqual({
@@ -71,6 +73,7 @@ describe('Apple push (APNs)', () => {
         alert: { title: 'New load near you', body: 'Kaneshie to Tema. Open TON X to answer.' },
         sound: 'trip_request.wav',
         'interruption-level': 'time-sensitive',
+        'thread-id': 'new-load',
       },
       body: { eventId: 'notification:n1', kind: 'new_load', link: '{"pathname":"/"}' },
     });
@@ -97,7 +100,14 @@ describe('Apple push (APNs)', () => {
     const got = await apple(() => ({ status: 200 }));
     await client!.send(
       { token: 'abc', platform: 'ios', app: 'customer' },
-      message({ sound: null, timeSensitive: false, expiresAt: null, collapseId: undefined }),
+      message({
+        sound: null,
+        timeSensitive: false,
+        expiresAt: null,
+        collapseId: undefined,
+        threadId: undefined,
+        offlineKey: undefined,
+      }),
     );
     const [{ headers, body }] = got;
     expect(headers['apns-topic']).toBe('com.qickstack.tonx.customer');
@@ -177,13 +187,13 @@ describe('Firebase push (FCM)', () => {
       data: { eventId: 'notification:n1', kind: 'new_load' },
       android: {
         priority: 'HIGH',
-        collapse_key: 'offer:o1',
-        notification: { channel_id: 'new_load', sound: 'trip_request', tag: 'offer:o1' },
+        collapse_key: 'new-load',
+        notification: { channel_id: 'new_load', sound: 'trip_request', tag: 'new-load' },
       },
     });
     expect(sent.message.android.ttl).toMatch(/^(19|20)s$/);
     const quiet = JSON.parse(calls[2].init.body as string).message.android.notification;
-    expect(quiet).toEqual({ channel_id: 'quiet', tag: 'offer:o1' });
+    expect(quiet).toEqual({ channel_id: 'quiet', tag: 'new-load' });
   });
 
   it('forgets removed apps and retries everything else', async () => {

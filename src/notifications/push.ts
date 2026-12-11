@@ -26,8 +26,15 @@ export interface PushMessage {
   timeSensitive: boolean;
   /** Not worth showing after this (a load offer that ran out). */
   expiresAt: Date | null;
-  /** A later push with the same id replaces this one on the phone. */
+  /**
+   * A later push with the same id replaces this one on the phone (Apple's
+   * `apns-collapse-id`, Android's notification tag). See `pushSlotOf`.
+   */
   collapseId?: string;
+  /** iPhone groups pushes with the same thread (`aps.thread-id`). */
+  threadId?: string;
+  /** Firebase keeps only the newest push with this key for a phone that is offline. */
+  offlineKey?: string;
 }
 
 export type PushResult = 'sent' | 'invalid_token';

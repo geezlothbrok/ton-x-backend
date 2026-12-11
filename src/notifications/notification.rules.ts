@@ -168,6 +168,8 @@ export interface Draft {
   body: string;
   icon: NotificationIcon;
   link: Link | null;
+  /** The trip it is about ("TX-20512"), for one notification slot per trip on the phone. */
+  trip?: string;
 }
 
 // Wording for approval (D-056).
@@ -208,6 +210,7 @@ export const tripAccepted = (t: {
   link: t.pickupAt
     ? { pathname: '/scheduled/[id]', params: { id: t.trip } }
     : { pathname: '/trip/[id]', params: { id: t.trip } },
+  trip: t.trip,
 });
 
 export const tripDelivered = (t: { trip: string; place: string }): Draft => ({
@@ -217,6 +220,7 @@ export const tripDelivered = (t: { trip: string; place: string }): Draft => ({
   icon: 'check',
   // The live trip screen moves on to "Delivered", the cash or the receipt by itself.
   link: { pathname: '/trip/[id]', params: { id: t.trip } },
+  trip: t.trip,
 });
 
 export const newLoad = (o: { pickup: string; dropoff: string }): Draft => ({
@@ -253,6 +257,7 @@ export const driverArrived = (t: {
       : `Trip ${t.trip}`,
   icon: 'truck',
   link: liveTrip(t.trip),
+  trip: t.trip,
 });
 
 export const tripStarted = (t: {
@@ -266,6 +271,7 @@ export const tripStarted = (t: {
   body: `${t.driver} left ${t.from} for ${t.to}.`,
   icon: 'truck',
   link: liveTrip(t.trip),
+  trip: t.trip,
 });
 
 /** A chat message: the sender's first name and the text (cut to fit a notification). */
@@ -283,6 +289,7 @@ export const chatMessage = (m: {
     m.to === 'driver'
       ? { pathname: '/trip/chat' }
       : { pathname: '/trip/[id]/chat', params: { id: m.trip } },
+  trip: m.trip,
 });
 
 export const driverCancelled = (t: { trip: string; driver: string }): Draft => ({
@@ -291,6 +298,7 @@ export const driverCancelled = (t: { trip: string; driver: string }): Draft => (
   body: `We are finding you another driver for trip ${t.trip}, at the same price.`,
   icon: 'truck',
   link: liveTrip(t.trip),
+  trip: t.trip,
 });
 
 export const noDriver = (t: { trip: string }): Draft => ({
@@ -299,6 +307,7 @@ export const noDriver = (t: { trip: string }): Draft => ({
   body: `You have not been charged for trip ${t.trip}. Open TON X to try again.`,
   icon: 'truck',
   link: { pathname: '/no-driver', params: { id: t.trip } },
+  trip: t.trip,
 });
 
 export const customerCancelled = (t: { trip: string; customer: string }): Draft => ({
@@ -307,6 +316,7 @@ export const customerCancelled = (t: { trip: string; customer: string }): Draft 
   body: `Trip ${t.trip} is off. You can take new loads.`,
   icon: 'truck',
   link: { pathname: '/' },
+  trip: t.trip,
 });
 
 export const tripAssigned = (t: { trip: string; pickup: string; dropoff: string }): Draft => ({
@@ -315,6 +325,7 @@ export const tripAssigned = (t: { trip: string; pickup: string; dropoff: string 
   body: `${t.pickup} to ${t.dropoff}, trip ${t.trip}. Open TON X to start.`,
   icon: 'truck',
   link: { pathname: '/trip' },
+  trip: t.trip,
 });
 
 export const tripRemoved = (t: { trip: string }): Draft => ({
@@ -323,6 +334,7 @@ export const tripRemoved = (t: { trip: string }): Draft => ({
   body: `Our team gave trip ${t.trip} to another driver. You can take new loads.`,
   icon: 'truck',
   link: { pathname: '/' },
+  trip: t.trip,
 });
 
 // Complaints (D-060), wording for approval.
@@ -461,4 +473,76 @@ export function pushStyleOf(kind: NotificationKind, p: { sound: boolean; vibrati
     channelId: p.sound ? s.channel : p.vibration ? QUIET_CHANNEL : SILENT_CHANNEL,
     timeSensitive: !!s.urgent,
   };
+}
+
+// ——— One notification slot per trip (Phase 5 step 5, Spec §21) ———
+
+/**
+ * The steps of one trip, in the order the person hears them. Each replaces the one before
+ * on the phone (Apple's `apns-collapse-id`, Android's notification tag), so the lock screen
+ * shows the trip's latest news, not a pile of old steps.
+ */
+export const TRIP_SLOT_KINDS: readonly NotificationKind[] = [
+  'trip_accepted',
+  'driver_arrived',
+  'trip_started',
+  'trip_delivered',
+  'driver_cancelled',
+  'no_driver',
+  'customer_cancelled',
+  'trip_assigned',
+  'trip_removed',
+];
+
+/** A driver has one load offer at a time: a new one replaces the last on the phone. */
+export const NEW_LOAD_SLOT = 'new-load';
+
+/** How a push is grouped and replaced on the phone. Every field is optional. */
+export interface PushSlot {
+  /**
+   * A later push with the same id replaces this one: Apple's `apns-collapse-id` and
+   * Android's `notification.tag`. At most 64 bytes (Apple's limit).
+   */
+  collapseId?: string;
+  /** iPhone groups pushes with the same thread in Notification Centre (`aps.thread-id`). */
+  threadId?: string;
+  /**
+   * Firebase keeps only the newest push with this key for a phone that is off or out of
+   * signal (`android.collapse_key`). Firebase allows few such keys per phone at once, so
+   * only the trip slot and the new-load slot use it.
+   */
+  offlineKey?: string;
+}
+
+/** "trip-TX-20512": the slot for every step of one trip. */
+export const tripSlot = (trip: string) => `trip-${trip}`.slice(0, 64);
+
+/**
+ * Where a push goes on the phone:
+ * - **trip steps** (driver found, arrived, started, at the drop-off, delivered, cancelled,
+ *   no driver, given or taken away by staff): one slot per trip, `trip-<number>`, which
+ *   replaces itself, groups on iPhone and keeps only the newest while the phone is off;
+ * - **chat**: grouped per trip on iPhone (`chat-<number>`); each message keeps its own
+ *   notification, so nothing the other person wrote is hidden;
+ * - **new loads**: one slot per driver, `new-load`, so a new offer replaces one that ran out;
+ * - **everything else** (fees, staff messages, complaints, campaigns): its own notification.
+ *
+ * The same notification sent again (a retry after an unclear answer) always replaces
+ * itself: its id falls back to the notification's own dedupe key.
+ */
+export function pushSlotOf(
+  kind: NotificationKind,
+  trip: string | null | undefined,
+  dedupeKey: string | null | undefined,
+): PushSlot {
+  const own = dedupeKey ? { collapseId: dedupeKey.slice(0, 64) } : {};
+  if (kind === 'new_load')
+    return { collapseId: NEW_LOAD_SLOT, threadId: NEW_LOAD_SLOT, offlineKey: NEW_LOAD_SLOT };
+  if (!trip) return own;
+  if (TRIP_SLOT_KINDS.includes(kind)) {
+    const slot = tripSlot(trip);
+    return { collapseId: slot, threadId: slot, offlineKey: slot };
+  }
+  if (kind === 'chat_message') return { ...own, threadId: `chat-${trip}`.slice(0, 64) };
+  return own;
 }

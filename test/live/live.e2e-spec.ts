@@ -285,13 +285,14 @@ describe('live channel (e2e)', () => {
       .post('/support/chat')
       .send({ text: `${secret} for support` })
       .expect(201);
-    const support = await ss.waitFor('support.message');
-    const requestId = support.data.requestId as string;
-    expect(support.data).toEqual({ requestId });
-    const row = await ctx.prisma.supportRequest.findUniqueOrThrow({
-      where: { id: requestId },
+    // Other test files write to support at the same time: wait for this customer's request.
+    const row = await ctx.prisma.supportRequest.findFirstOrThrow({
+      where: { userId: customer.userId },
       include: { messages: true },
     });
+    const support = await ss.waitFor('support.message', (x) => x.requestId === row.id);
+    const requestId = support.data.requestId as string;
+    expect(support.data).toEqual({ requestId });
     expect(row.userId).toBe(customer.userId);
     expect(support.id).toBe(`support_message:${row.messages[0].id}`);
 

@@ -28,11 +28,13 @@ export function fcmMessage(token: string, m: PushMessage, now = Date.now()) {
       android: {
         priority: 'HIGH',
         ...(ttl !== null && { ttl: `${ttl}s` }),
-        ...(m.collapseId && { collapse_key: m.collapseId }),
+        // Kept only as the newest of its kind while the phone is off (the trip's slot).
+        ...(m.offlineKey && { collapse_key: m.offlineKey }),
         notification: {
           channel_id: m.channelId,
           // Android 8 and later play the channel's sound; this is for older phones.
           ...(m.sound ? { sound: m.sound.replace(/\.\w+$/, '') } : {}),
+          // Replaces the notification with the same tag (one slot per trip).
           ...(m.collapseId && { tag: m.collapseId }),
         },
       },

@@ -337,9 +337,11 @@ describe('trip (e2e)', () => {
     const bookingId = started.id;
     const sent = await ctx.prisma.notification.findMany({
       where: { dedupeKey: { in: [`arrived:${bookingId}:pickup`, `started:${bookingId}`] } },
-      select: { kind: true, title: true, body: true, expiresAt: true },
+      select: { kind: true, title: true, body: true, expiresAt: true, tripRef: true },
     });
     expect(sent).toHaveLength(2);
+    // One slot per trip on the phone (Spec §21): each step names its trip.
+    for (const n of sent) expect(n.tripRef).toBe(id);
     expect(sent.map((n) => n.kind).sort()).toEqual(['driver_arrived', 'trip_started']);
     expect(sent.find((n) => n.kind === 'trip_started')).toMatchObject({
       title: 'Your goods are on the way',
@@ -352,6 +354,7 @@ describe('trip (e2e)', () => {
     expect(dropArrived).toMatchObject({
       kind: 'driver_arrived',
       title: 'Driver is at the drop-off',
+      tripRef: id,
     });
     const chats = await ctx.prisma.notification.findMany({
       where: {
@@ -359,12 +362,12 @@ describe('trip (e2e)', () => {
         dedupeKey: { startsWith: 'chat:' },
         userId: { in: [customer.userId, d.userId] },
       },
-      select: { userId: true, title: true, body: true },
+      select: { userId: true, title: true, body: true, tripRef: true },
     });
     expect(chats).toEqual(
       expect.arrayContaining([
-        { userId: d.userId, title: expect.any(String), body: 'Blue gate' },
-        { userId: customer.userId, title: 'Driver', body: 'I see it' },
+        { userId: d.userId, title: expect.any(String), body: 'Blue gate', tripRef: id },
+        { userId: customer.userId, title: 'Driver', body: 'I see it', tripRef: id },
       ]),
     );
     const customerList = (await customer.as.get('/customers/me/notifications').expect(200))

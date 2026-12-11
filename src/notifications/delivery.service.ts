@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { SmsSender } from '../sms/sms.module.js';
 import type { Notification } from '../generated/prisma/client.js';
-import { eventIdOf, MAX_ATTEMPTS, nextTry, pushStyleOf } from './notification.rules.js';
+import { eventIdOf, MAX_ATTEMPTS, nextTry, pushSlotOf, pushStyleOf } from './notification.rules.js';
 import { NotificationsQueue } from './notifications.queue.js';
 import { PushSender, type PushMessage } from './push.js';
 
@@ -131,8 +131,8 @@ export class DeliveryService implements OnModuleInit {
       },
       ...pushStyleOf(n.kind, await this.feel(n.userId, app)),
       expiresAt: n.expiresAt,
-      // A newer offer or reminder of the same thing replaces the old one on the phone.
-      ...(n.dedupeKey && { collapseId: n.dedupeKey }),
+      // One slot per trip: the trip's newest step replaces the last one on the phone.
+      ...pushSlotOf(n.kind, n.tripRef, n.dedupeKey),
     };
     let sent = 0;
     let errors = 0;

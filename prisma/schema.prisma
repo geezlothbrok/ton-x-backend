@@ -1479,6 +1479,8 @@ model Notification {
   campaignId String?           @map("campaign_id") @db.Uuid
   /// Not worth sending after this (a load offer that ran out).
   expiresAt  DateTime?         @map("expires_at") @db.Timestamptz(3)
+  /// The trip it is about ("TX-20512"): a trip's pushes replace each other on the phone.
+  tripRef    String?           @map("trip_ref")
   createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -30,6 +30,20 @@ export interface ApnsConfig {
 
 const b64url = (v: Buffer | string) => Buffer.from(v).toString('base64url');
 
+/** Apple's headers for one notification, apart from the signed token (exported for tests). */
+export function apnsHeaders(app: PushDevice['app'], m: PushMessage) {
+  const headers: Record<string, string> = {
+    'apns-topic': APNS_TOPICS[app],
+    'apns-push-type': 'alert',
+    'apns-priority': '10',
+    'apns-expiration': m.expiresAt ? String(Math.floor(m.expiresAt.getTime() / 1000)) : '0',
+  };
+  // A later push with the same id replaces this one (Apple allows 64 bytes).
+  if (m.collapseId)
+    headers['apns-collapse-id'] = Buffer.from(m.collapseId).subarray(0, 64).toString();
+  return headers;
+}
+
 /**
  * Apple's payload for one notification (exported for tests). The app's data goes under
  * `body`, where expo-notifications reads a remote notification's data on iOS.
@@ -40,6 +54,8 @@ export function apnsPayload(m: PushMessage) {
       alert: { title: m.title, body: m.body },
       ...(m.sound && { sound: m.sound }),
       'interruption-level': m.timeSensitive ? 'time-sensitive' : 'active',
+      // Groups the trip's pushes (or its chat) together in Notification Centre.
+      ...(m.threadId && { 'thread-id': m.threadId }),
     },
     body: m.data,
   };
@@ -107,13 +123,9 @@ export class ApnsClient {
         [constants.HTTP2_HEADER_METHOD]: 'POST',
         [constants.HTTP2_HEADER_PATH]: `/3/device/${device.token}`,
         authorization: `bearer ${this.bearer()}`,
-        'apns-topic': APNS_TOPICS[device.app],
-        'apns-push-type': 'alert',
-        'apns-priority': '10',
-        'apns-expiration': m.expiresAt ? String(Math.floor(m.expiresAt.getTime() / 1000)) : '0',
+        ...apnsHeaders(device.app, m),
         'content-type': 'application/json',
       };
-      if (m.collapseId) headers['apns-collapse-id'] = m.collapseId.slice(0, 64);
       let req;
       try {
         req = this.connection().request(headers);
