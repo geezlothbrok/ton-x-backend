@@ -378,6 +378,7 @@ export class AuditReadService {
       resourceName: r.resourceName,
       reason: r.reason,
       changes: changesOf(r),
+      staffId: r.staffId,
     });
   }
 

@@ -10,6 +10,8 @@ export interface SummaryInput {
   resourceName: string | null;
   reason: string | null;
   changes: AuditChange[];
+  /** The staff member the record is about (e.g. who a complaint was given to). */
+  staffId?: string | null;
 }
 
 const PHONE = /^\+?\d[\d\s]{6,}$/;
@@ -136,6 +138,49 @@ const WORDS: Record<string, Words> = {
     `Changed the truck type ${nameOf(e)}${labels(e) ? `: ${labels(e)}` : ''}`,
   'truck_type.hidden': (e) => `Hid the truck type ${nameOf(e)} from the apps`,
   'truck_type.shown': (e) => `Showed the truck type ${nameOf(e)} in the apps`,
+  // Complaints and safety (D-060; the resource name is the complaint number, "1187")
+  'complaint.submitted': (e) => `Sent complaint ${nameOf(e)}`,
+  'complaint.assigned': (e) =>
+    e.staffId && e.staffId === e.actorId
+      ? `Took complaint ${nameOf(e)}`
+      : `Gave complaint ${nameOf(e)} to ${after(e, 'Handled by') ?? 'someone'}`,
+  'complaint.received': (e) => `Marked complaint ${nameOf(e)} received`,
+  'complaint.under_review': (e) =>
+    after(e, 'Step') === 'Send back to the team'
+      ? `Sent complaint ${nameOf(e)} back to the team`
+      : `Moved complaint ${nameOf(e)} to review`,
+  'complaint.awaiting_info': (e) =>
+    `Asked ${after(e, 'Asked') ?? 'the person'} for more information on complaint ${nameOf(e)}`,
+  'complaint.escalated': (e) => `Escalated complaint ${nameOf(e)}`,
+  'complaint.resolved': (e) => `Resolved complaint ${nameOf(e)}`,
+  'complaint.rejected': (e) => `Rejected complaint ${nameOf(e)}`,
+  'complaint.closed': (e) => `Closed complaint ${nameOf(e)}`,
+  'complaint.reopened': (e) => `Reopened complaint ${nameOf(e)}`,
+  'complaint.message_sent': (e) =>
+    `Wrote to ${after(e, 'Wrote to') ?? 'the person'} on complaint ${nameOf(e)}`,
+  'complaint.note_added': (e) => `Added a team note to complaint ${nameOf(e)}`,
+  'complaint.level_changed': (e) =>
+    `Marked complaint ${nameOf(e)} ${(after(e, 'Level') ?? 'normal').toLowerCase()}`,
+  'complaint.evidence_viewed': (e) => {
+    const n = Number(after(e, 'Files') ?? 0);
+    return `Opened the evidence of complaint ${nameOf(e)} (${n} ${n === 1 ? 'file' : 'files'})`;
+  },
+  'complaint_category.added': (e) =>
+    `Added the ${after(e, 'App') === 'Driver app' ? 'driver' : 'customer'} complaint category "${nameOf(e)}"`,
+  'complaint_category.changed': (e) => `Changed the complaint category "${nameOf(e)}"`,
+  'vehicle.flagged': (e) => {
+    const ref = after(e, 'Complaint');
+    return `Flagged truck ${nameOf(e)} for checking${ref ? ` (complaint ${ref})` : ''}`;
+  },
+  'vehicle.flag_cleared': (e) => `Cleared the flag on truck ${nameOf(e)}`,
+  // Reviews: the resource name is "Ama's 2-star review of Kwame Mensah"
+  'review.hidden': (e) => `Hid ${nameOf(e)}`,
+  'review.kept': (e) => `Kept ${nameOf(e)}`,
+  'review.shown': (e) => `Showed ${nameOf(e)}`,
+  'review.reported': (e) => `Reported ${nameOf(e)}`,
+  // Blocks between customers and drivers (D-018)
+  'user_block.added': (e) => `Blocked ${nameOf(e)} in the app`,
+  'user_block.lifted': (e) => `Unblocked ${nameOf(e)} in the app`,
   // Reading the audit log (written by AuditReadService; the reason holds the search words)
   'audit.searched': (e) => `Searched the audit log: ${e.reason ?? ''}`.trim(),
   'audit.sensitive_viewed': (e) => `Viewed personal details in audit record ${e.resourceId}`,

@@ -17,7 +17,7 @@ import type {
   Staff,
 } from '../generated/prisma/client.js';
 import { straightKm, type LatLng } from '../maps/geo.js';
-import { ARRIVED_METRES, loadingClock, PIN_TRIES, reviewStateOf } from './loading.js';
+import { ARRIVED_METRES, heldHistory, loadingClock, PIN_TRIES, reviewStateOf } from './loading.js';
 import type {
   ArriveBody,
   DeliverBody,
@@ -240,6 +240,7 @@ export class TripStepsService {
         where: { bookingId_direction: { bookingId: b.id, direction: 'driver_to_customer' } },
       });
       if (had) throw apiError(409, 'ALREADY_RATED');
+      const review = reviewStateOf(body.comment);
       await tx.rating.create({
         data: {
           bookingId: b.id,
@@ -249,7 +250,8 @@ export class TripStepsService {
           stars,
           tags: body.tags,
           comment: body.comment.trim(),
-          review: reviewStateOf(body.comment),
+          review,
+          decisions: heldHistory(review),
         },
       });
     });

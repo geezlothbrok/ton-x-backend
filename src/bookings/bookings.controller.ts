@@ -330,7 +330,7 @@ export class AdminBookingsController {
   @ApiResponse({
     status: 409,
     description:
-      '`TRIP_FINISHED`, `SAME_DRIVER`, `WRONG_TRUCK`, `NOT_ELIGIBLE` with `reason`, `DRIVER_OFFLINE`, `DRIVER_TAKEN`',
+      '`TRIP_FINISHED`, `SAME_DRIVER`, `BLOCKED` (the customer and the driver blocked each other), `WRONG_TRUCK`, `NOT_ELIGIBLE` with `reason`, `DRIVER_OFFLINE`, `DRIVER_TAKEN`',
   })
   @Returns(adminBooking)
   async assign(

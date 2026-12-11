@@ -1,3 +1,5 @@
+import { blockedBetween } from '../complaints/blocked.js';
+import { monthOf } from '../complaints/complaints.rules.js';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { tripNumber, numberOf } from '../bookings/trip-number.js';
@@ -119,6 +121,34 @@ export class DispatchViews {
       _avg: { stars: true },
     });
     return r._avg.stars ? round1(r._avg.stars) : 0;
+  }
+
+  /**
+   * The driver's newest written review that customers may see (D-018, D-060): shown ones
+   * only, never held or hidden. `by` is the customer's first name.
+   */
+  private async shownReview(driverId: string | null) {
+    if (!driverId) return undefined;
+    const r = await this.prisma.rating.findFirst({
+      where: {
+        revieweeId: driverId,
+        direction: 'customer_to_driver',
+        review: 'published',
+        comment: { not: '' },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!r) return undefined;
+    const by = await this.prisma.customerProfile.findUnique({
+      where: { userId: r.reviewerId },
+      select: { fullName: true },
+    });
+    return {
+      id: r.id,
+      text: r.comment,
+      by: firstName(by?.fullName),
+      month: monthOf(r.createdAt),
+    };
   }
 
   private async rules() {
@@ -316,8 +346,10 @@ export class DispatchViews {
     const out = [];
     for (const b of rows) {
       const mine = b.driverId === driverId;
-      // Spec §18: only loads this truck and driver can take.
+      // Spec §18: only loads this truck and driver can take; never a customer they blocked
+      // or who blocked them (D-018).
       if (!mine && (await this.dispatch.whyNotVehicle(this.prisma, b, d.vehicle.id))) continue;
+      if (!mine && (await blockedBetween(this.prisma, b.customerId, driverId))) continue;
       const s = sorted(b.stops);
       out.push({
         id: tripNumber(b.number),
@@ -382,6 +414,7 @@ export class DispatchViews {
       ? await this.prisma.booking.count({ where: { driverId: b.driverId, status: 'completed' } })
       : 0;
     const name = b.driver?.fullName ?? 'Your driver';
+    const review = await this.shownReview(b.driverId);
     return {
       id: tripNumber(b.number),
       status,
@@ -397,6 +430,7 @@ export class DispatchViews {
         checks: b.driver
           ? ['Ghana Card checked', 'Driving licence checked', 'Truck papers checked']
           : [],
+        ...(review && { review }),
       },
       vehicle: {
         truckTypeId: b.truckTypeId,

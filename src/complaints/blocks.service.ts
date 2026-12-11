@@ -1,0 +1,149 @@
+import { Injectable } from '@nestjs/common';
+import { customerActor, driverActor } from '../accounts/views.js';
+import { AuditService } from '../audit/audit.service.js';
+import { apiError } from '../common/api-error.js';
+import type { ClientInfo } from '../common/client-info.js';
+import { PrismaService } from '../database/prisma.service.js';
+import type { BookingStatus, Prisma } from '../generated/prisma/client.js';
+import type { Owner } from './complaint-photos.service.js';
+import { firstWord, namesOf, PERSON, personName } from './people.js';
+
+/** Trips that count as "had a trip together": finished, or cancelled after a driver took it. */
+const TOGETHER: BookingStatus[] = [
+  'delivered',
+  'completed',
+  'disputed',
+  'cancelled_by_customer',
+  'cancelled_by_driver',
+];
+
+/**
+ * Blocks between customers and drivers (Spec §19 F, D-018). After a trip, a customer can
+ * block the driver and a driver the customer. Dispatch never matches the two again and chat
+ * between them is closed (see `blockedBetween`). The other person is not told; trips,
+ * payments and complaints are kept in full; a trip under way is not cancelled.
+ */
+@Injectable()
+export class BlocksService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The people this person blocked, newest first: drivers by full name, customers by first name. */
+  async list(owner: Owner) {
+    const rows = await this.prisma.userBlock.findMany({
+      where: { blockerId: owner.userId, active: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    const names = await namesOf(
+      this.prisma,
+      rows.map((r) => r.blockedId),
+    );
+    return rows.map((r) => {
+      const role = r.blockerRole === 'customer' ? 'driver' : 'customer';
+      const name = personName(names.get(r.blockedId), role);
+      return {
+        id: r.blockedId,
+        name: role === 'customer' ? firstWord(name) : name,
+        at: r.createdAt.toISOString(),
+      };
+    });
+  }
+
+  /** Whether the two had a trip together, with `owner` on their own side of it. */
+  private async tripTogether(owner: Owner, other: string) {
+    const where: Prisma.BookingWhereInput =
+      owner.app === 'customer'
+        ? {
+            customerId: owner.userId,
+            OR: [
+              { driverId: other, status: { in: TOGETHER } },
+              { events: { some: { kind: 'driver_cancelled', actorId: other } } },
+            ],
+          }
+        : {
+            customerId: other,
+            OR: [
+              { driverId: owner.userId, status: { in: TOGETHER } },
+              { events: { some: { kind: 'driver_cancelled', actorId: owner.userId } } },
+            ],
+          };
+    return (await this.prisma.booking.count({ where })) > 0;
+  }
+
+  /** POST /blocks. Blocking someone already blocked is fine. */
+  async block(owner: Owner, userId: string, client: ClientInfo) {
+    if (userId === owner.userId) throw apiError(422, 'CANNOT_BLOCK_SELF');
+    if (!(await this.tripTogether(owner, userId))) throw apiError(422, 'NO_TRIP_TOGETHER');
+    const had = await this.prisma.userBlock.findFirst({
+      where: { blockerId: owner.userId, blockedId: userId, active: true },
+    });
+    if (had) return { ok: true as const };
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.userBlock.create({
+          data: { blockerId: owner.userId, blockerRole: owner.app, blockedId: userId },
+        });
+        await this.record(tx, owner, userId, 'user_block.added', client);
+      });
+    } catch (e) {
+      // The same block sent twice at once: the other request made it.
+      if ((e as { code?: string }).code !== 'P2002') throw e;
+    }
+    return { ok: true as const };
+  }
+
+  /** DELETE /blocks/:userId. Unblocking someone not blocked is fine; the record is kept. */
+  async unblock(owner: Owner, userId: string, client: ClientInfo) {
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.userBlock.updateMany({
+        where: { blockerId: owner.userId, blockedId: userId, active: true },
+        data: { active: null, liftedAt: new Date() },
+      });
+      if (count) await this.record(tx, owner, userId, 'user_block.lifted', client);
+    });
+    return { ok: true as const };
+  }
+
+  private async record(
+    tx: Prisma.TransactionClient,
+    owner: Owner,
+    userId: string,
+    action: string,
+    client: ClientInfo,
+  ) {
+    const people = await tx.user.findMany({
+      where: { id: { in: [owner.userId, userId] } },
+      select: { id: true, ...PERSON.select },
+    });
+    const me = personName(
+      people.find((p) => p.id === owner.userId),
+      owner.app,
+    );
+    const role = owner.app === 'customer' ? 'driver' : 'customer';
+    const them = personName(
+      people.find((p) => p.id === userId),
+      role,
+    );
+    await this.audit.write(
+      {
+        actor:
+          owner.app === 'customer'
+            ? customerActor(owner.userId, me)
+            : driverActor(owner.userId, me),
+        action,
+        category: 'account',
+        resource: { type: role, id: userId, name: them },
+        outcome: 'success',
+        source: owner.app === 'customer' ? 'customer_app' : 'driver_app',
+        client,
+        related:
+          owner.app === 'customer'
+            ? { customerId: owner.userId, driverId: userId }
+            : { customerId: userId, driverId: owner.userId },
+      },
+      tx,
+    );
+  }
+}

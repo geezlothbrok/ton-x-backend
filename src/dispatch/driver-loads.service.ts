@@ -1,3 +1,4 @@
+import { blockedBetween } from '../complaints/blocked.js';
 import { Injectable } from '@nestjs/common';
 import { driverActor } from '../accounts/views.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -47,6 +48,7 @@ export class DriverLoadsService {
         const why = await this.dispatch.whyNotVehicle(tx, b, d.vehicle.id);
         if (why) throw apiError(409, 'NOT_ELIGIBLE');
         if (await this.dispatch.busyElsewhere(tx, driverId, b)) throw apiError(409, 'TIME_CLASH');
+        if (await blockedBetween(tx, b.customerId, driverId)) throw apiError(409, 'LOAD_TAKEN');
 
         await this.dispatch.giveTo(tx, b, driverId, d.vehicle.id, null);
         await tx.bookingEvent.create({

@@ -38,7 +38,7 @@ describe('API description (openapi.json)', () => {
       for (const [method, op] of Object.entries(ops)) {
         const takesBody = ['post', 'put', 'patch'].includes(method);
         const bodyless =
-          /\/(logout|approve|turn-off|turn-on|welcomed|retry|offline|accept|skip|take|drop|unlock-pin|uploaded|loading-done|cash-paid|received|remind|remind-late)$/.test(
+          /\/(logout|approve|turn-off|turn-on|welcomed|retry|offline|accept|skip|take|drop|unlock-pin|uploaded|loading-done|cash-paid|received|remind|remind-late|close|open)$/.test(
             path,
           );
         if (takesBody && !bodyless && !op.requestBody)

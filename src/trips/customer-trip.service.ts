@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { numberOf, tripNumber } from '../bookings/trip-number.js';
 import { apiError } from '../common/api-error.js';
+import { blockedBetween } from '../complaints/blocked.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { DispatchService, WITH_DRIVER } from '../dispatch/dispatch.service.js';
 import type { Booking, BookingStatus } from '../generated/prisma/client.js';
@@ -9,7 +10,7 @@ import { chatMessage, FRESH_FOR_S } from '../notifications/notification.rules.js
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { freshUntil, tripPeople } from '../notifications/trip-people.js';
 import { SmsSender } from '../sms/sms.module.js';
-import { reviewStateOf } from './loading.js';
+import { heldHistory, reviewStateOf } from './loading.js';
 import { starsOf } from './trip-steps.service.js';
 import type { CustomerRatingBody, ShareBody } from './trip.schemas.js';
 
@@ -110,6 +111,7 @@ export class CustomerTripService {
           tags: body.tags,
           comment: body.comment.trim(),
           review,
+          decisions: heldHistory(review),
         },
       });
     } catch (e) {
@@ -168,6 +170,9 @@ export class CustomerTripService {
 
   private async send(b: Booking, senderId: string, fromRole: 'customer' | 'driver', text: string) {
     if (!CHAT_OPEN.includes(b.status)) throw apiError(409, 'CHAT_CLOSED');
+    // D-018: chat is closed between people who blocked each other.
+    if (await blockedBetween(this.prisma, b.customerId, b.driverId))
+      throw apiError(409, 'CHAT_CLOSED');
     const hit = await this.limits.hit(`chat:${senderId}`, MESSAGES_PER_MINUTE, 60);
     if (!hit.allowed) throw apiError(429, 'TOO_MANY_REQUESTS');
     return this.prisma.$transaction(async (tx) => {

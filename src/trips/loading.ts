@@ -40,6 +40,13 @@ export function loadingClock(
 /** Phone numbers and e-mail addresses in a review are held for a moderator (Spec §19 B). */
 const PERSONAL_INFO = /(\+?\d[\d\s-]{7,}\d)|([^\s@]+@[^\s@]+\.[^\s@]+)/;
 
+/** Why the server held a review, in its moderation history. */
+export const HELD_REASON = 'Has a phone number or e-mail address';
+
+/** The moderation history starts with "held" when the server held the review (D-060). */
+export const heldHistory = (review: 'none' | 'published' | 'held') =>
+  review === 'held' ? { create: { action: 'held' as const, reason: HELD_REASON } } : undefined;
+
 export function reviewStateOf(comment: string) {
   const text = comment.trim();
   if (!text) return 'none' as const;

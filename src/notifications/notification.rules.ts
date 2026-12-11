@@ -66,6 +66,8 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   customer_cancelled: 'essential',
   trip_assigned: 'essential',
   trip_removed: 'essential',
+  // People always hear support's answers to their complaints (D-060).
+  complaint_update: 'essential',
 };
 
 /**
@@ -290,6 +292,30 @@ export const tripRemoved = (t: { trip: string }): Draft => ({
   link: { pathname: '/' },
 });
 
+// Complaints (D-060), wording for approval.
+
+/**
+ * Support wrote about a complaint: to the person who complained (`theirs`), or to the person
+ * it is about. The customer app opens the request; the driver app has no complaint screen
+ * yet, and the person it is about cannot open someone else's request, so those have no link.
+ */
+export const complaintUpdate = (c: {
+  complaintId: string;
+  reference: string;
+  text: string;
+  to: PhoneApp;
+  theirs: boolean;
+}): Draft => ({
+  kind: 'complaint_update',
+  title: c.theirs ? `Update on your request ${c.reference}` : 'A message from TON X support',
+  body: c.text.length > 140 ? `${c.text.slice(0, 139)}…` : c.text,
+  icon: 'bell',
+  link:
+    c.theirs && c.to === 'customer'
+      ? { pathname: '/help/requests/[id]', params: { id: c.complaintId } }
+      : null,
+});
+
 // ——— Push sounds and Android channels (D-057) ———
 
 /**
@@ -312,6 +338,7 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   customer_cancelled: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
   trip_assigned: { sound: 'trip_request.wav', channel: 'new_load' },
   trip_removed: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
+  complaint_update: { sound: 'general_notification.wav', channel: 'messages' },
 };
 
 /** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */

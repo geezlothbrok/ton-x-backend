@@ -57,6 +57,11 @@ model User {
   feeStatements DriverFeeStatement[]
   notifications Notification[]
   pushTokens    PushToken[]
+  complaints    Complaint[]          @relation("ComplaintFrom")
+  complaintsOn  Complaint[]          @relation("ComplaintAbout")
+  blocksMade    UserBlock[]          @relation("UserBlockBy")
+  blockedBy     UserBlock[]          @relation("UserBlockOf")
+  reviewReports ReviewReport[]
 
   @@map("users")
 }
@@ -337,6 +342,7 @@ model Vehicle {
   papers     DriverPaper[]
   bookings   Booking[]
   offers     BookingOffer[]
+  flags      VehicleFlag[]
 
   @@index([truckTypeId])
   @@map("vehicles")
@@ -562,6 +568,13 @@ model Staff {
   cashChecked      Booking[]            @relation("BookingCashCheckedBy")
   feesReceived     DriverFeeStatement[] @relation("FeeReceivedBy")
   messagesSent     StaffMessage[]
+  complaintsHeld   Complaint[]          @relation("ComplaintAssignee")
+  complaintEvents  ComplaintEvent[]
+  complaintSent    ComplaintMessage[]
+  complaintNotes   ComplaintNote[]
+  flagsMade        VehicleFlag[]        @relation("VehicleFlagBy")
+  flagsCleared     VehicleFlag[]        @relation("VehicleFlagClearedBy")
+  reviewDecisions  ReviewDecision[]
 
   @@map("staff")
 }
@@ -965,6 +978,7 @@ model Booking {
   evidence      TripEvidence[]
   ratings       Rating[]
   messages      TripMessage[]
+  complaints    Complaint[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])
@@ -1197,6 +1211,8 @@ enum ReviewState {
   none
   published
   held
+  /// Hidden by a moderator, with a reason (D-018, D-060): never shown, never deleted.
+  hidden
 }
 
 /// Stars after a finished trip, one per trip per side (Spec §19). Who rates whom comes from
@@ -1213,7 +1229,9 @@ model Rating {
   review     ReviewState     @default(none)
   createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking   Booking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  reports   ReviewReport[]
+  decisions ReviewDecision[]
 
   @@unique([bookingId, direction])
   @@index([revieweeId, direction])
@@ -1306,6 +1324,9 @@ enum NotificationKind {
   customer_cancelled
   trip_assigned
   trip_removed
+  /// Complaints (D-060): support wrote to the person who complained, or to the person it is
+  /// about, or answered with a status note.
+  complaint_update
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
@@ -1444,4 +1465,268 @@ model StaffMessage {
 
   @@index([createdAt])
   @@map("staff_messages")
+}
+
+// ————————————————————————————————————————————————————————————————————————————
+// Complaints and safety (Phase 5 step 4, D-018, D-060)
+//
+// Complaints from customers and drivers and the admin complaints desk, review moderation,
+// blocks between customers and drivers, and trucks flagged for checking. Every change keeps
+// who and when; nothing here is deleted by the apps.
+// ————————————————————————————————————————————————————————————————————————————
+
+/// Which side of TON X a person is on for a complaint, a category or a block.
+enum PartyRole {
+  customer
+  driver
+}
+
+/// D-018: Submitted → Received → Under review ↔ Awaiting info → Escalated → Resolved /
+/// Rejected → Closed.
+enum ComplaintStatus {
+  submitted
+  received
+  under_review
+  awaiting_info
+  escalated
+  resolved
+  rejected
+  closed
+}
+
+/// Who wrote a complaint message: the person who complained, the person it is about, or staff.
+enum ComplaintSender {
+  person
+  about
+  staff
+}
+
+/// Who a staff message went to.
+enum ComplaintAudience {
+  person
+  about
+  both
+}
+
+/// What people can complain about, per role (managed by admins, seeded by the migration).
+/// Hidden categories are not offered in the apps; old complaints keep them.
+model ComplaintCategory {
+  /// Readable and stable ("missing-goods", "d-harassment"): the apps link to them.
+  id        String    @id
+  role      PartyRole
+  label     String
+  /// Lower-case label, so a role cannot have two categories with the same name.
+  labelKey  String    @map("label_key")
+  /// New complaints in it start as urgent.
+  urgent    Boolean   @default(false)
+  hidden    Boolean   @default(false)
+  sortOrder Int       @default(0) @map("sort_order")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  complaints Complaint[]
+
+  @@unique([role, labelKey])
+  @@map("complaint_categories")
+}
+
+/// One complaint ("1187"), from a customer or a driver, maybe about a trip and the other person.
+model Complaint {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  /// The short number people quote on the phone; starts at 1001.
+  reference   Int             @unique @default(autoincrement())
+  fromId      String          @map("from_id") @db.Uuid
+  fromRole    PartyRole       @map("from_role")
+  /// The other person on the trip, when the complaint is about a trip.
+  aboutId     String?         @map("about_id") @db.Uuid
+  aboutRole   PartyRole?      @map("about_role")
+  categoryId  String          @map("category_id")
+  /// First line of the description, for lists.
+  title       String
+  description String
+  bookingId   String?         @map("booking_id") @db.Uuid
+  status      ComplaintStatus @default(submitted)
+  urgent      Boolean         @default(false)
+  assigneeId  String?         @map("assignee_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Changed by every action; staff status changes send the one they saw (409 otherwise).
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  from     User               @relation("ComplaintFrom", fields: [fromId], references: [id], onDelete: Restrict)
+  about    User?              @relation("ComplaintAbout", fields: [aboutId], references: [id], onDelete: Restrict)
+  category ComplaintCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  booking  Booking?           @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  assignee Staff?             @relation("ComplaintAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  events   ComplaintEvent[]
+  messages ComplaintMessage[]
+  notes    ComplaintNote[]
+  photos   ComplaintPhoto[]
+  flags    VehicleFlag[]
+
+  @@index([fromId, fromRole, createdAt])
+  @@index([aboutId, createdAt])
+  @@index([status, createdAt])
+  @@index([categoryId, createdAt])
+  @@map("complaints")
+}
+
+/// Every status change, with who (staff; empty for the app or an automatic step) and the note.
+model ComplaintEvent {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  complaintId String          @map("complaint_id") @db.Uuid
+  status      ComplaintStatus
+  at          DateTime        @default(now()) @db.Timestamptz(3)
+  staffId     String?         @map("staff_id") @db.Uuid
+  note        String?
+  /// The note was sent to the person who complained (otherwise it is for the team).
+  toPerson    Boolean         @default(false) @map("to_person")
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  staff     Staff?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, at])
+  @@map("complaint_events")
+}
+
+/// Messages between staff and the person who complained (or the person it is about).
+model ComplaintMessage {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  complaintId String             @map("complaint_id") @db.Uuid
+  sender      ComplaintSender
+  staffId     String?            @map("staff_id") @db.Uuid
+  /// Staff messages only.
+  audience    ComplaintAudience?
+  text        String
+  at          DateTime           @default(now()) @db.Timestamptz(3)
+
+  complaint Complaint        @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  staff     Staff?           @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  photos    ComplaintPhoto[]
+
+  @@index([complaintId, at])
+  @@map("complaint_messages")
+}
+
+/// Team-only notes on a complaint.
+model ComplaintNote {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  complaintId String   @map("complaint_id") @db.Uuid
+  staffId     String?  @map("staff_id") @db.Uuid
+  text        String
+  at          DateTime @default(now()) @db.Timestamptz(3)
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  staff     Staff?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, at])
+  @@map("complaint_notes")
+}
+
+/// A photo sent with a complaint or a message. Named with its fingerprint first; the file
+/// follows by a signed upload link and is kept only if its bytes match. Private: staff with
+/// complaints.evidence open it through short-lived links, and every opening is recorded.
+model ComplaintPhoto {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  complaintId String    @map("complaint_id") @db.Uuid
+  messageId   String?   @map("message_id") @db.Uuid
+  /// The phone's id for the photo; unique within the complaint.
+  phoneId     String    @map("phone_id")
+  sha256      String
+  bytes       Int
+  takenAt     DateTime  @map("taken_at") @db.Timestamptz(3)
+  storageKey  String?   @map("storage_key")
+  uploadedAt  DateTime? @map("uploaded_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  complaint Complaint         @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  message   ComplaintMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@unique([complaintId, phoneId])
+  @@map("complaint_photos")
+}
+
+/// A truck flagged for checking from a complaint (one open flag per truck). Clearing keeps the row.
+model VehicleFlag {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  vehicleId   String    @map("vehicle_id") @db.Uuid
+  /// True while open, empty once cleared: with the unique index below, one open per truck.
+  open        Boolean?  @default(true)
+  reason      String
+  complaintId String?   @map("complaint_id") @db.Uuid
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  clearedAt   DateTime? @map("cleared_at") @db.Timestamptz(3)
+  clearedById String?   @map("cleared_by_id") @db.Uuid
+
+  vehicle   Vehicle    @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  complaint Complaint? @relation(fields: [complaintId], references: [id], onDelete: SetNull)
+  createdBy Staff?     @relation("VehicleFlagBy", fields: [createdById], references: [id], onDelete: SetNull)
+  clearedBy Staff?     @relation("VehicleFlagClearedBy", fields: [clearedById], references: [id], onDelete: SetNull)
+
+  @@unique([vehicleId, open])
+  @@map("vehicle_flags")
+}
+
+/// A customer blocked a driver, or a driver a customer, after a trip (D-018). Dispatch never
+/// matches the two again and chat between them is closed; the other person is not told.
+/// Unblocking keeps the row.
+model UserBlock {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  blockerId   String    @map("blocker_id") @db.Uuid
+  /// The app the block was made in.
+  blockerRole PartyRole @map("blocker_role")
+  blockedId   String    @map("blocked_id") @db.Uuid
+  /// True while in force, empty once lifted: one active block per pair and direction.
+  active      Boolean?  @default(true)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  liftedAt    DateTime? @map("lifted_at") @db.Timestamptz(3)
+
+  blocker User @relation("UserBlockBy", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("UserBlockOf", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId, active])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
+/// A review reported by someone in the apps. Open until a moderator decides on the review.
+model ReviewReport {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  ratingId     String    @map("rating_id") @db.Uuid
+  reporterId   String    @map("reporter_id") @db.Uuid
+  reporterRole PartyRole @map("reporter_role")
+  reason       String
+  /// True until the next decision: one open report per person per review.
+  open         Boolean?  @default(true)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  rating   Rating @relation(fields: [ratingId], references: [id], onDelete: Cascade)
+  reporter User   @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([ratingId, reporterId, open])
+  @@map("review_reports")
+}
+
+enum ReviewAction {
+  held
+  reported
+  shown
+  kept
+  hidden
+}
+
+/// A review's moderation history (D-018: never removed silently).
+model ReviewDecision {
+  id       String       @id @default(uuid(7)) @db.Uuid
+  ratingId String       @map("rating_id") @db.Uuid
+  action   ReviewAction
+  staffId  String?      @map("staff_id") @db.Uuid
+  reason   String?
+  at       DateTime     @default(now()) @db.Timestamptz(3)
+
+  rating Rating @relation(fields: [ratingId], references: [id], onDelete: Cascade)
+  staff  Staff? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([ratingId, at])
+  @@map("review_decisions")
 }

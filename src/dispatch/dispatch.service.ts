@@ -3,6 +3,7 @@ import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { driverActor } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService } from '../audit/audit.service.js';
+import { blockedBetween, notBlockedSql } from '../complaints/blocked.js';
 import { numberOf, tripNumber } from '../bookings/trip-number.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
@@ -185,7 +186,8 @@ export class DispatchService implements OnModuleInit {
 
   /**
    * Drivers of the booking's truck type around the pickup who are online (position
-   * fresh), free, and can take the journey (Spec §18, checked again here). Nearest first.
+   * fresh), free, and can take the journey (Spec §18, checked again here), and who did not
+   * block the customer or get blocked by them (D-018). Nearest first.
    * `forOffer` also leaves out drivers answering another offer and drivers already asked
    * in this search.
    */
@@ -219,6 +221,7 @@ export class DispatchService implements OnModuleInit {
         }
         AND NOT EXISTS (SELECT 1 FROM booking_events e WHERE e.booking_id = ${b.id}::uuid
           AND e.kind = 'driver_cancelled' AND e.actor_id = p.driver_id)
+        AND ${notBlockedSql(Prisma.sql`p.driver_id`, b.customerId)}
         AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
           AND x.id <> ${b.id}::uuid
           AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
@@ -441,6 +444,8 @@ export class DispatchService implements OnModuleInit {
           include: { vehicle: true, presence: true },
         });
         if (!d) throw apiError(404, 'NOT_FOUND');
+        // D-018: the customer and the driver blocked each other.
+        if (await blockedBetween(tx, b.customerId, driverId)) throw apiError(409, 'BLOCKED');
         if (!d.vehicle || d.vehicle.retiredAt || d.vehicle.truckTypeId !== b.truckTypeId)
           throw apiError(409, 'WRONG_TRUCK');
         const why = await this.whyNotVehicle(tx, b, d.vehicle.id);

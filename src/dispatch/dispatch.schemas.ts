@@ -198,6 +198,13 @@ export const customerTripView = z.object({
     phone: z.string(),
     photoUrl: z.string().optional(),
     checks: z.array(z.string()),
+    /**
+     * The newest written review shown to customers (never a held or hidden one). `id` is
+     * the rating's id, for "Report this review".
+     */
+    review: z
+      .object({ id: z.string(), text: z.string(), by: z.string(), month: z.string() })
+      .optional(),
   }),
   vehicle: z.object({
     truckTypeId: z.string(),
