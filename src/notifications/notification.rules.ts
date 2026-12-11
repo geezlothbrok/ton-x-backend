@@ -68,6 +68,9 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   trip_removed: 'essential',
   // People always hear support's answers to their complaints (D-060).
   complaint_update: 'essential',
+  // Support chat (D-038): the person asked a question and waits for the answer, so it is
+  // an account message like a complaint update, not "General" news, and is always sent.
+  support_reply: 'essential',
   // Marketing (D-062): only people who turned "Offers" / "Promotions" on.
   campaign: 'promotions',
   // Only people who turned birthday greetings on; "General" off stops them too.
@@ -103,6 +106,7 @@ export const DRIVER_LINKS = [
   '/rules',
   '/trip',
   '/trip/chat',
+  '/support/chat',
 ] as const;
 export type DriverLink = (typeof DRIVER_LINKS)[number];
 
@@ -320,6 +324,18 @@ export const complaintUpdate = (c: {
       : null,
 });
 
+/**
+ * Support answered the person's question in the support chat (D-038); a tap opens the chat.
+ * Wording for approval.
+ */
+export const supportReply = (m: { text: string; to: PhoneApp }): Draft => ({
+  kind: 'support_reply',
+  title: 'TON X support replied',
+  body: m.text.length > 140 ? `${m.text.slice(0, 139)}…` : m.text,
+  icon: 'bell',
+  link: { pathname: m.to === 'customer' ? '/help/chat' : '/support/chat' },
+});
+
 // Campaigns and birthdays (D-062): staff write the words; a promo code is added at the end.
 
 const withCode = (body: string, code: string | null) => {
@@ -375,6 +391,7 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   trip_assigned: { sound: 'trip_request.wav', channel: 'new_load' },
   trip_removed: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
   complaint_update: { sound: 'general_notification.wav', channel: 'messages' },
+  support_reply: { sound: 'general_notification.wav', channel: 'messages' },
   campaign: { sound: 'general_notification.wav', channel: 'messages' },
   birthday: { sound: 'general_notification.wav', channel: 'messages' },
 };

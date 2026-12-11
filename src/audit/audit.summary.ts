@@ -202,6 +202,13 @@ const WORDS: Record<string, Words> = {
   'occasion.hidden': (e) => `Hid the occasion ${nameOf(e)}`,
   'occasion.shown': (e) => `Showed the occasion ${nameOf(e)} again`,
   'birthday.greeting_changed': (e) => `Changed the ${nameOf(e).toLowerCase()} greeting`,
+  // Support chat (D-038; the resource id and name are the request number, "2001")
+  'support.replied': (e) =>
+    `Replied to ${after(e, 'Wrote to') ?? 'the person'} on support request ${nameOf(e)}`,
+  'support.closed': (e) => `Closed support request ${nameOf(e)}`,
+  'support.reopened': (e) => `Reopened support request ${nameOf(e)}`,
+  'support.level_changed': (e) =>
+    `Marked support request ${nameOf(e)} ${(after(e, 'Level') ?? 'normal').toLowerCase()}`,
   // Reading the audit log (written by AuditReadService; the reason holds the search words)
   'audit.searched': (e) => `Searched the audit log: ${e.reason ?? ''}`.trim(),
   'audit.sensitive_viewed': (e) => `Viewed personal details in audit record ${e.resourceId}`,

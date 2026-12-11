@@ -63,6 +63,7 @@ model User {
   blocksMade    UserBlock[]          @relation("UserBlockBy")
   blockedBy     UserBlock[]          @relation("UserBlockOf")
   reviewReports ReviewReport[]
+  supportChats  SupportRequest[]
 
   @@map("users")
 }
@@ -588,6 +589,8 @@ model Staff {
   campaignsMade    Campaign[]           @relation("CampaignCreatedBy")
   campaignsOkayed  Campaign[]           @relation("CampaignApprovedBy")
   greetingsChanged BirthdayGreeting[]   @relation("BirthdayGreetingUpdatedBy")
+  supportClosed    SupportRequest[]     @relation("SupportClosedBy")
+  supportSent      SupportMessage[]
 
   @@map("staff")
 }
@@ -994,6 +997,7 @@ model Booking {
   ratings       Rating[]
   messages      TripMessage[]
   complaints    Complaint[]
+  supportChats  SupportRequest[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])
@@ -1360,6 +1364,8 @@ enum NotificationKind {
   /// Complaints (D-060): support wrote to the person who complained, or to the person it is
   /// about, or answered with a status note.
   complaint_update
+  /// Support chat: staff answered the person's question (one per staff message).
+  support_reply
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
@@ -1961,4 +1967,76 @@ model BirthdayGreeting {
   updatedBy Staff? @relation("BirthdayGreetingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@map("birthday_greetings")
+}
+
+// ————————————————————————————————————————————————————————————————————————————
+// Support chat (Phase 5, D-038)
+//
+// The general questions customers and drivers send from Help → Support chat in the apps,
+// and the admin Support desk that answers them. Complaints with a category are not here
+// (Complaints and safety). Nothing here is deleted by the apps.
+// ————————————————————————————————————————————————————————————————————————————
+
+/// Open: the person wrote last. Waiting: staff replied. Closed: staff closed it; a new
+/// message from the person opens it again.
+enum SupportStatus {
+  open
+  waiting
+  closed
+}
+
+enum SupportSender {
+  person
+  staff
+}
+
+/// One person's support chat in one app. There is only ever one per person per app: a new
+/// message after it was closed reopens it (D-038), so the chat in the app is one thread.
+model SupportRequest {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  /// The short number people quote on the phone ("Request 2001"); starts at 2001 so it is
+  /// not mistaken for a complaint number.
+  reference  Int           @unique @default(autoincrement())
+  userId     String        @map("user_id") @db.Uuid
+  role       PartyRole
+  status     SupportStatus @default(open)
+  urgent     Boolean       @default(false)
+  /// The start of the first message since it was (re)opened: the chat has no subject.
+  about      String
+  /// The person's trip under way, or finished in the last day, when they wrote: shown to
+  /// staff as context ("Not about a trip" when there was none).
+  bookingId  String?       @map("booking_id") @db.Uuid
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// When the last message was sent, by either side.
+  lastAt     DateTime      @default(now()) @map("last_at") @db.Timestamptz(3)
+  closedAt   DateTime?     @map("closed_at") @db.Timestamptz(3)
+  closedById String?       @map("closed_by_id") @db.Uuid
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  booking  Booking?         @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  closedBy Staff?           @relation("SupportClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  messages SupportMessage[]
+
+  @@unique([userId, role])
+  @@index([status, lastAt])
+  @@index([role, status, lastAt])
+  @@map("support_requests")
+}
+
+/// A message in a support chat, from the person or from staff.
+model SupportMessage {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  requestId String        @map("request_id") @db.Uuid
+  sender    SupportSender
+  /// Staff messages only (kept empty if the staff account is removed).
+  staffId   String?       @map("staff_id") @db.Uuid
+  text      String
+  at        DateTime      @default(now()) @db.Timestamptz(3)
+
+  request SupportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  staff   Staff?         @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, at])
+  @@map("support_messages")
 }

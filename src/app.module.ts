@@ -35,6 +35,7 @@ import { TrucksModule } from './trucks/trucks.module.js';
 import { TeamModule } from './team/team.module.js';
 import { ComplaintsModule } from './complaints/complaints.module.js';
 import { CampaignsModule } from './campaigns/campaigns.module.js';
+import { SupportModule } from './support/support.module.js';
 
 /**
  * Root module. Each business domain (auth, users, vehicles, bookings, dispatch, trips, …)
@@ -83,6 +84,7 @@ import { CampaignsModule } from './campaigns/campaigns.module.js';
     NotificationsModule,
     ComplaintsModule,
     CampaignsModule,
+    SupportModule,
   ],
 })
 export class AppModule {}
