@@ -51,9 +51,14 @@ import type {
   PlaceIn,
 } from './bookings.schemas.js';
 
-/** A later pickup must be at least this far ahead (CSchedule), and at most 2 days on. */
+/**
+ * A later pickup: at least an hour ahead, at most 7 days on, between 6:00 and 20:00 on the
+ * quarter hour (D-083; the same window as staff bookings, D-040).
+ */
 export const LEAD_MINUTES = 60;
-const LATER_DAYS = 2;
+const LATER_DAYS = 7;
+const FIRST_MINUTE = 6 * 60;
+const LAST_MINUTE = 20 * 60;
 /** Bookings per customer per hour. */
 const BOOKINGS_PER_HOUR = 20;
 
@@ -105,6 +110,8 @@ function pickupAtOf(day: string, time: string): Date | null {
   const now = Date.now();
   const lastDay = ymdOf(new Date(now + LATER_DAYS * 86_400_000));
   if (at.getTime() < now + LEAD_MINUTES * 60_000 || day > lastDay) return null;
+  const minutes = at.getUTCHours() * 60 + at.getUTCMinutes();
+  if (minutes % 15 || minutes < FIRST_MINUTE || minutes > LAST_MINUTE) return null;
   return at;
 }
 

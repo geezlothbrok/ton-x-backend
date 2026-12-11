@@ -374,6 +374,21 @@ describe('bookings (e2e)', () => {
     await book(customer, request(q, { when: { mode: 'later', day: '2099-01-01', time: '10:00' } }))
       .expect(422)
       .expect((r) => expect(r.body).toEqual({ code: 'INVALID', field: 'when' }));
+    // Up to 7 days ahead, 6:00 to 20:00 on the quarter hour (D-083).
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    for (const time of ['05:45', '20:15', '10:10'])
+      await customer.as
+        .patch(`/bookings/${id}`)
+        .send({ when: { day: tomorrow(), time } })
+        .expect(422);
+    await customer.as
+      .patch(`/bookings/${id}`)
+      .send({ when: { day: inDays(8), time: '10:00' } })
+      .expect(422);
+    await customer.as
+      .patch(`/bookings/${id}`)
+      .send({ when: { day: inDays(6), time: '19:45' } })
+      .expect(200);
 
     await customer.as
       .post(`/bookings/${id}/cancel`)
