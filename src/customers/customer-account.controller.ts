@@ -13,12 +13,15 @@ import {
   customerUser,
   placeBody,
   placeView,
+  recentPlaceView,
+  referralView,
   saveProfileBody,
   settingsPatch,
   type PlaceBody,
   type SaveProfileBody,
 } from './customer-account.schemas.js';
 import { CustomerAccountService } from './customer-account.service.js';
+import { ReferralsService } from './referrals.service.js';
 
 const ok = z.object({ ok: z.literal(true) });
 
@@ -30,6 +33,7 @@ export class CustomerAccountController {
   constructor(
     private readonly account: CustomerAccountService,
     private readonly deletion: AccountDeletionService,
+    private readonly referrals: ReferralsService,
   ) {}
 
   @Get()
@@ -46,6 +50,16 @@ export class CustomerAccountController {
   })
   @ApiBody({ schema: apiSchema(saveProfileBody) })
   @Returns(customerUser)
+  @ApiResponse({
+    status: 422,
+    description: '`INVITE_CODE_UNKNOWN`, `OWN_INVITE_CODE` (both with `field: "inviteCode"`)',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`INVITE_ALREADY_USED` (another code was credited already), `INVITE_TOO_LATE` (after the first booking)',
+  })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_REQUESTS`: 10 invite codes an hour' })
   saveProfile(
     @CurrentApp() auth: AppAuthContext,
     @Body(new ZodPipe(saveProfileBody)) body: SaveProfileBody,
@@ -80,11 +94,22 @@ export class CustomerAccountController {
     return this.account.places(auth.userId);
   }
 
+  @Get('places/recent')
+  @ApiOperation({
+    summary: 'Recent pickups and drop-offs, not already saved (CRoute "Saved and recent")',
+    description: 'Up to 5, newest first, from the customer’s own last 20 bookings.',
+  })
+  @Returns(z.array(recentPlaceView))
+  recentPlaces(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof recentPlaceView>[]> {
+    return this.account.recentPlaces(auth.userId);
+  }
+
   @Put('places')
   @ApiOperation({ summary: 'Add or change a saved place' })
   @ApiBody({ schema: apiSchema(placeBody) })
   @Returns(placeView)
   @ApiResponse({ status: 409, description: '`TOO_MANY_PLACES {most}`' })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_REQUESTS` (60 place changes an hour)' })
   savePlace(
     @CurrentApp() auth: AppAuthContext,
     @Body(new ZodPipe(placeBody)) body: PlaceBody,
@@ -96,11 +121,23 @@ export class CustomerAccountController {
   @ApiOperation({ summary: 'Remove a saved place' })
   @Returns(ok)
   @ApiResponse({ status: 404, description: '`NOT_FOUND` (also for other people’s places)' })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_REQUESTS` (60 place changes an hour)' })
   deletePlace(
     @CurrentApp() auth: AppAuthContext,
     @Param('id') id: string,
   ): Promise<z.infer<typeof ok>> {
     return this.account.deletePlace(auth.userId, id);
+  }
+
+  @Get('referral')
+  @ApiOperation({
+    summary: 'The customer’s invite code and how many people joined with it (CInvite)',
+    description:
+      'The code is made on the first call and never changes. No reward is decided yet, so `reward` is null.',
+  })
+  @Returns(referralView)
+  referral(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof referralView>> {
+    return this.referrals.mine(auth.userId);
   }
 
   @Post('agreements')

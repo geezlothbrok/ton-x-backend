@@ -169,6 +169,14 @@ describe('audit summaries (D-035)', () => {
     ).toBe('Changed settings: Most discount on one trip, Northern region');
   });
 
+  it('describes joining with an invite code', () => {
+    const joined = { ...base, action: 'customer.joined_with_invite', actorType: 'customer' };
+    expect(summaryOf(joined)).toBe('Joined with an invite from Ama Owusu');
+    expect(summaryOf({ ...joined, resourceName: null })).toBe(
+      'Joined with an invite from a customer',
+    );
+  });
+
   it('never puts a phone number or email in the line every viewer sees', () => {
     const phone = summaryOf({
       ...base,

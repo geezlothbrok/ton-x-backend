@@ -24,6 +24,33 @@ export const earningsView = z.object({
   }),
 });
 
+const share = z.number().int().min(0).max(100);
+
+/** DScore. Null figures have nothing to count yet; the app shows a dash. */
+export const scoreView = z.object({
+  rating: z
+    .number()
+    .nullable()
+    .describe('Average stars from customers, as on Earnings; hidden reviews left out (D-060)'),
+  ratedTrips: z.number().int().describe('Trips customers rated (the stars counted)'),
+  acceptedPct: share
+    .nullable()
+    .describe('Offers accepted out of accepted, declined and expired, last 30 days'),
+  completedPct: share
+    .nullable()
+    .describe('Completed out of completed and cancelled by the driver, as on Earnings'),
+  onTimePct: share
+    .nullable()
+    .describe('Trips booked for a time where the driver arrived by that time'),
+  liked: z
+    .array(z.object({ label: z.string(), count: z.number().int() }))
+    .describe('The praise chips customers picked most, at most 3'),
+  priorityAbove: z
+    .number()
+    .nullable()
+    .describe('Rating that gets loads first; null: dispatch does not use the rating (D-051)'),
+});
+
 export const feesDueView = z.object({
   amount: cedis.describe('What is owed now, after any credit (0 when nothing is due)'),
   dueOn: ymd.describe('The day the oldest unpaid fees are due'),

@@ -7,6 +7,7 @@ import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { toCedis, toPesewas } from '../pricing/money.js';
 import { FeesLedger, OPEN } from './fees-ledger.service.js';
@@ -22,7 +23,18 @@ import {
   startOfDay,
   ymd,
 } from './ledger.rules.js';
-import type { earningsView, feesDueView, ReportFeesBody } from './money.schemas.js';
+import { acceptedShares } from './driver-figures.js';
+import type { earningsView, feesDueView, ReportFeesBody, scoreView } from './money.schemas.js';
+import {
+  completedPctOf,
+  COUNTED_RATING,
+  COUNTED_RATING_SQL,
+  LIKED_TAGS,
+  likedOf,
+  pct,
+  PRIORITY_ABOVE,
+  scoreOf,
+} from './score.rules.js';
 
 /** Earnings, TON X fees and "I have paid" in the driver app (DEarnings, DFees; D-055). */
 @Injectable()
@@ -35,10 +47,33 @@ export class DriverMoneyService {
     private readonly settings: SettingsService,
   ) {}
 
+  /**
+   * The rating and "Trips completed", shared by DEarnings, DScore and the admin driver page
+   * so every place shows the same numbers. All time, like the trip count.
+   */
+  private async ratingAndCompleted(driverId: string) {
+    const [rated, completed, cancelled] = await Promise.all([
+      this.prisma.rating.aggregate({
+        where: { revieweeId: driverId, direction: 'customer_to_driver', ...COUNTED_RATING },
+        _avg: { stars: true },
+        _count: true,
+      }),
+      this.prisma.booking.count({ where: { driverId, status: 'completed' } }),
+      this.prisma.bookingEvent.count({
+        where: { kind: 'driver_cancelled', actorType: 'driver', actorId: driverId },
+      }),
+    ]);
+    return {
+      rating: scoreOf(rated._avg.stars),
+      ratedTrips: rated._count,
+      completedPct: completedPctOf(completed, cancelled),
+    };
+  }
+
   /** DEarnings: the last 7 days (Ghana time = UTC), counted on completed trips. */
   async earnings(driverId: string, now = new Date()): Promise<z.infer<typeof earningsView>> {
     const from = addDays(startOfDay(now), -6);
-    const [trips, rated, completed, cancelled] = await Promise.all([
+    const [trips, score] = await Promise.all([
       this.prisma.booking.findMany({
         where: { driverId, status: 'completed', completedAt: { gte: from } },
         select: {
@@ -51,14 +86,7 @@ export class DriverMoneyService {
           totalP: true,
         },
       }),
-      this.prisma.rating.aggregate({
-        where: { revieweeId: driverId, direction: 'customer_to_driver' },
-        _avg: { stars: true },
-      }),
-      this.prisma.booking.count({ where: { driverId, status: 'completed' } }),
-      this.prisma.bookingEvent.count({
-        where: { kind: 'driver_cancelled', actorType: 'driver', actorId: driverId },
-      }),
+      this.ratingAndCompleted(driverId),
     ]);
     const days = Array.from({ length: 7 }, (_, i) => ({ date: ymd(addDays(from, i)), keepP: 0 }));
     for (const b of trips) {
@@ -66,7 +94,6 @@ export class DriverMoneyService {
       if (day) day.keepP += netKeepP(b);
     }
     const keep = trips.reduce((sum, b) => sum + netKeepP(b), 0);
-    const avg = rated._avg.stars;
     return {
       days: days.map((d) => ({ date: d.date, keep: toCedis(d.keepP) })),
       trips: trips.length,
@@ -75,13 +102,42 @@ export class DriverMoneyService {
       cashCollected: toCedis(trips.reduce((sum, b) => sum + b.totalP, 0)),
       fees: toCedis(trips.reduce((sum, b) => sum + netOwedP(b), 0)),
       keep: toCedis(keep),
-      score: {
-        rating: avg === null ? null : Math.round(avg * 10) / 10,
-        completedPct:
-          completed + cancelled === 0
-            ? null
-            : Math.round((completed / (completed + cancelled)) * 100),
-      },
+      score: { rating: score.rating, completedPct: score.completedPct },
+    };
+  }
+
+  /**
+   * DScore. Rating and "Trips completed" as on DEarnings and the admin driver page; "Loads
+   * accepted" as in admin dispatch (offers in the last 30 days). "On time at pickup" counts
+   * only trips booked for a time, where the driver arrived by that time: a trip for now has
+   * no promised time recorded. Each is null when there is nothing to count.
+   */
+  async score(driverId: string, now = new Date()): Promise<z.infer<typeof scoreView>> {
+    const [base, accepted, tags, onTime] = await Promise.all([
+      this.ratingAndCompleted(driverId),
+      acceptedShares(this.prisma, [driverId], now),
+      this.prisma.$queryRaw<{ label: string; count: number }[]>`
+        SELECT t AS label, count(*)::int AS count
+        FROM ratings r, unnest(r.tags) AS t
+        WHERE r.reviewee_id = ${driverId}::uuid AND r.direction = 'customer_to_driver'
+          AND ${Prisma.raw(COUNTED_RATING_SQL)} AND t = ANY(${[...LIKED_TAGS]}::text[])
+        GROUP BY t`,
+      this.prisma.$queryRaw<{ total: number; on_time: number }[]>`
+        SELECT count(*)::int AS total,
+          (count(*) FILTER (WHERE b.arrived_pickup_at <= b.pickup_at))::int AS on_time
+        FROM bookings b
+        WHERE b.driver_id = ${driverId}::uuid
+          AND b.pickup_at IS NOT NULL AND b.arrived_pickup_at IS NOT NULL`,
+    ]);
+    const timed = onTime[0] ?? { total: 0, on_time: 0 };
+    return {
+      rating: base.rating,
+      ratedTrips: base.ratedTrips,
+      acceptedPct: accepted.get(driverId) ?? null,
+      completedPct: base.completedPct,
+      onTimePct: pct(timed.on_time, timed.total),
+      liked: likedOf(tags),
+      priorityAbove: PRIORITY_ABOVE,
     };
   }
 

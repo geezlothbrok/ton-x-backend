@@ -66,6 +66,8 @@ model User {
   supportChats  SupportRequest[]
   discounts     CustomerDiscount[]
   roadRuleReads RoadRuleRead[]
+  invitedBy     Referral?            @relation("ReferralInvitee")
+  invited       Referral[]           @relation("ReferralInviter")
 
   @@map("users")
 }
@@ -109,6 +111,9 @@ model CustomerProfile {
   photoKey     String?     @map("photo_key")
   /// Given by the customer, only if they want birthday greetings (D-062). Optional.
   dateOfBirth  DateTime?   @map("date_of_birth") @db.Date
+  /// "Invite friends" (CInvite): random, made the first time the customer opens the page,
+  /// then never changed. Upper-case letters and digits without look-alikes.
+  inviteCode   String?     @unique @map("invite_code")
 
   tripAlerts        Boolean @default(true) @map("trip_alerts")
   textMessages      Boolean @default(true) @map("text_messages")
@@ -159,6 +164,24 @@ model CustomerPlace {
 
   @@index([customerId])
   @@map("customer_places")
+}
+
+/// A customer who joined with another customer's invite code (CInvite). One per person, ever:
+/// users rows stay when an account is deleted, so a code is credited once. No reward is
+/// attached (none decided); the inviter's page counts these rows.
+model Referral {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  inviteeId String   @unique @map("invitee_id") @db.Uuid
+  inviterId String   @map("inviter_id") @db.Uuid
+  /// The code as it was typed in (after tidying), for support.
+  code      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  invitee User @relation("ReferralInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+  inviter User @relation("ReferralInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@index([inviterId])
+  @@map("referrals")
 }
 
 /// Where a driver is in sign-up. Only staff move a driver to `approved` or `needs_fix`.

@@ -16,7 +16,9 @@ import type {
 import type { LatLng } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
 import { toCedis } from '../pricing/money.js';
+import { acceptedShares } from '../money/driver-figures.js';
 import { dueOnFor, mondayOf, ymd } from '../money/ledger.rules.js';
+import { COUNTED_RATING } from '../money/score.rules.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { loadingClock } from '../trips/loading.js';
@@ -116,11 +118,14 @@ export class DispatchViews {
     private readonly settings: SettingsService,
   ) {}
 
-  /** Average stars a person was given, one decimal; 0 when nobody rated them yet. */
+  /**
+   * Average stars a person was given, one decimal; 0 when nobody rated them yet. Reviews a
+   * moderator hid leave it (D-060), as on the driver's score.
+   */
   async ratingOf(userId: string | null, direction: RatingDirection) {
     if (!userId) return 0;
     const r = await this.prisma.rating.aggregate({
-      where: { revieweeId: userId, direction },
+      where: { revieweeId: userId, direction, ...COUNTED_RATING },
       _avg: { stars: true },
     });
     return r._avg.stars ? round1(r._avg.stars) : 0;
@@ -587,25 +592,12 @@ export class DispatchViews {
     });
   }
 
-  /** Share of offers accepted in the last 30 days (100 for a driver never asked). */
-  private async acceptRates(list: Nearby[]) {
-    const rows = await this.prisma.bookingOffer.groupBy({
-      by: ['driverId', 'status'],
-      where: {
-        driverId: { in: list.map((c) => c.driverId) },
-        sentAt: { gt: new Date(Date.now() - 30 * 86_400_000) },
-        status: { in: ['accepted', 'declined', 'expired'] },
-      },
-      _count: true,
-    });
-    const out = new Map<string, number>();
-    for (const c of list) {
-      const mine = rows.filter((r) => r.driverId === c.driverId);
-      const all = mine.reduce((n, r) => n + r._count, 0);
-      const yes = mine.find((r) => r.status === 'accepted')?._count ?? 0;
-      if (all) out.set(c.driverId, Math.round((yes / all) * 100));
-    }
-    return out;
+  /** Share of offers accepted in the last 30 days, as in the driver app's score. */
+  private acceptRates(list: Nearby[]) {
+    return acceptedShares(
+      this.prisma,
+      list.map((c) => c.driverId),
+    );
   }
 
   /** ALive: every truck online or on a trip, with the server's check of its position. */

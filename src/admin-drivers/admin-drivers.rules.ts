@@ -86,8 +86,8 @@ export function blockEnd(length: BlockLengthName, now = new Date()): Date | null
  */
 export const COMPLETED_TARGET_PCT = 90;
 
-/** Average stars to one decimal; null when nobody has rated the driver yet. */
-export const scoreOf = (avg: number | null) => (avg === null ? null : Math.round(avg * 10) / 10);
+/** Average stars to one decimal, the same rule as the driver app (money/score.rules). */
+export { scoreOf } from '../money/score.rules.js';
 
 /** ADriver's complaints card: "Open, late arrival" (the newest open complaint's category). */
 export const latestComplaintLine = (categoryLabel: string) =>

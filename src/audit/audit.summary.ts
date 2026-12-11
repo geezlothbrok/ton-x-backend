@@ -84,6 +84,8 @@ const WORDS: Record<string, Words> = {
     return `Removed a discount from ${nameOf(e)}${label ? `: ${label}` : ''}`;
   },
   'customer.account_deleted': () => 'Deleted their customer account',
+  // Invite codes (CInvite): "Joined with an invite from Ama Owusu"
+  'customer.joined_with_invite': (e) => `Joined with an invite from ${nameOf(e)}`,
   // Drivers
   'driver.profile_changed': (e) =>
     self(e) ? 'Changed their profile' : `Changed the profile of ${nameOf(e)}`,

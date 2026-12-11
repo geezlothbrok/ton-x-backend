@@ -1,5 +1,6 @@
 import { createTestApp } from '../setup/app.js';
 import { phoneSignIn, type SignedInUser } from '../setup/clients.js';
+import { truckTypeId } from '../setup/drivers.js';
 
 const IP = '10.4.1.1';
 const place = (over: Record<string, unknown> = {}) => ({
@@ -146,6 +147,95 @@ describe('customer account (e2e)', () => {
       .send(place({ title: 'One more', kind: 'saved' }))
       .expect(409);
     expect(res.body).toEqual({ code: 'TOO_MANY_PLACES', most: 20 });
+  });
+
+  it('offers recent pickups and drop-offs, newest first, leaving out saved places', async () => {
+    const c = await phoneSignIn(ctx, IP, 'customer');
+    await c.as.put('/customers/me/places').send(place()).expect(200);
+    const typeId = await truckTypeId(ctx);
+    // The customer account was made 30 minutes ago.
+    await ctx.prisma.customerProfile.update({
+      where: { userId: c.userId },
+      data: { createdAt: new Date(Date.now() - 30 * 60_000) },
+    });
+    let n = 0;
+    const trip = async (
+      stops: { title: string; lat: number; lng: number; note?: string }[],
+      minutesAgo = 10 - n - 1,
+    ) => {
+      n += 1;
+      await ctx.prisma.booking.create({
+        data: {
+          customerId: c.userId,
+          truckTypeId: typeId,
+          status: 'no_driver_found',
+          goodsKind: 'furniture',
+          weight: 'under_1t',
+          helpers: 0,
+          distanceM: 5_000,
+          durationS: 900,
+          estimate: true,
+          baseFareP: 10_000,
+          distanceFareP: 5_000,
+          helpersFareP: 0,
+          subtotalP: 15_000,
+          totalP: 15_000,
+          feeBasisPoints: 1500,
+          idempotencyKey: `recent_${c.userId.slice(0, 8)}_${n}`,
+          requestHash: 'test',
+          createdAt: new Date(Date.now() - minutesAgo * 60_000),
+          stops: {
+            create: stops.map((s, seq) => ({
+              seq,
+              kind: seq === 0 ? 'pickup' : seq === stops.length - 1 ? 'dropoff' : 'stop',
+              title: s.title,
+              subtitle: `${s.title}, Accra`,
+              note: s.note ?? '',
+              lat: s.lat,
+              lng: s.lng,
+            })),
+          },
+        },
+      });
+    };
+    // Before this customer account (one deleted and made again): never offered.
+    await trip(
+      [
+        { title: 'Old pickup', lat: 6.0, lng: -0.5 },
+        { title: 'Old drop-off', lat: 6.1, lng: -0.6 },
+      ],
+      120,
+    );
+    // Older trip: from home (saved) to Kasoa.
+    await trip([
+      { title: 'Dansoman', lat: 5.55, lng: -0.26 },
+      { title: 'Kasoa', lat: 5.53, lng: -0.42 },
+    ]);
+    // Newer trip: from Abossey Okai to Tema, with directions at Tema.
+    await trip([
+      { title: 'Abossey Okai', lat: 5.5568, lng: -0.2253 },
+      { title: 'Tema', lat: 5.67, lng: -0.0166, note: 'Gate 2' },
+    ]);
+
+    const res = await c.as.get('/customers/me/places/recent').expect(200);
+    expect(res.body).toEqual([
+      {
+        id: expect.any(String),
+        title: 'Tema',
+        subtitle: 'Tema, Accra',
+        coord: { lat: 5.67, lng: -0.0166 },
+        kind: 'recent',
+        note: 'Gate 2',
+      },
+      expect.objectContaining({ title: 'Abossey Okai', kind: 'recent' }),
+      expect.objectContaining({ title: 'Kasoa', kind: 'recent' }),
+    ]);
+    // Saved places stay as they were: recent ones are not mixed in.
+    const saved = await c.as.get('/customers/me/places').expect(200);
+    expect((saved.body as { kind: string }[]).map((p) => p.kind)).toEqual(['home']);
+    // Someone else sees none of them.
+    const other = await phoneSignIn(ctx, IP, 'customer');
+    expect((await other.as.get('/customers/me/places/recent').expect(200)).body).toEqual([]);
   });
 
   it('records the policy versions agreed to, once each', async () => {

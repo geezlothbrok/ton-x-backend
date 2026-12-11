@@ -17,6 +17,7 @@ import {
   type TruckCategory,
 } from '../generated/prisma/client.js';
 import { DriverMoneyService } from '../money/driver-money.service.js';
+import { COUNTED_RATING_SQL } from '../money/score.rules.js';
 import { isoDay, PAPER_INFO } from '../registration/papers.js';
 import {
   blockEnd,
@@ -133,7 +134,8 @@ export class AdminDriversService {
       )
       SELECT f.id, f.name, f.truck, f.plate, f.status, f.trips,
         (SELECT avg(r.stars)::float8 FROM ratings r
-          WHERE r.reviewee_id = f.id AND r.direction = 'customer_to_driver') AS score,
+          WHERE r.reviewee_id = f.id AND r.direction = 'customer_to_driver'
+            AND ${Prisma.raw(COUNTED_RATING_SQL)}) AS score,
         count(*) OVER () AS total
       FROM f
       ORDER BY CASE f.status WHEN 'on_trip' THEN 0 WHEN 'online' THEN 1 WHEN 'offline' THEN 2

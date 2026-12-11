@@ -32,6 +32,7 @@ import {
   paymentView,
   remindLateView,
   reportFeesBody,
+  scoreView,
   FEE_STATUSES,
   type FeesQuery,
   type MarkPaidBody,
@@ -53,6 +54,17 @@ export class DriverMoneyController {
   @Returns(earningsView)
   earnings(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof earningsView>> {
     return this.money.earnings(auth.userId);
+  }
+
+  @Get('score')
+  @ApiOperation({
+    summary: 'The driver’s score: rating, loads accepted, trips completed, on time (DScore)',
+    description:
+      'The rating and completed share are the Earnings figures; loads accepted is the admin dispatch figure (offers in the last 30 days). Null means nothing to count yet.',
+  })
+  @Returns(scoreView)
+  score(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof scoreView>> {
+    return this.money.score(auth.userId);
   }
 
   @Get('fees')

@@ -28,6 +28,11 @@ export const saveProfileBody = z
       .optional(),
     bookingFor: z.enum(['personal', 'business']).optional(),
     businessName: z.string().trim().max(80).optional(),
+    /**
+     * Another customer's invite code, typed at set-up (CProfile). Credited once, before the
+     * first booking; empty means none.
+     */
+    inviteCode: z.string().trim().max(20).optional(),
   })
   .refine((b) => b.bookingFor !== 'business' || !!b.businessName, {
     path: ['businessName'],
@@ -84,6 +89,21 @@ export const placeBody = z.object({
 export type PlaceBody = z.infer<typeof placeBody>;
 
 export const placeView = placeBody.extend({ id: z.uuid() });
+
+/** A pickup or drop-off from the customer's own recent trips (CRoute "Saved and recent"). */
+export const recentPlaceView = placeView.extend({ kind: z.literal('recent') });
+
+/** "Invite friends" (CInvite). */
+export const referralView = z.object({
+  /** 8 letters and digits; the same every time. */
+  code: z.string(),
+  /** Cedis each side gets. Null: no reward is decided, so the app promises none. */
+  reward: z.number().nullable(),
+  /** People who joined with this code. */
+  joined: z.number().int(),
+  /** Of those, people whose goods were delivered at least once. */
+  delivered: z.number().int(),
+});
 
 export const agreementsBody = z.object({
   /** "safety@1.0", one per page agreed to. */

@@ -4,15 +4,22 @@ import { AuditService, type AuditChange } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { CustomerPlace, CustomerProfile } from '../generated/prisma/client.js';
+import type { BookingStop, CustomerPlace, CustomerProfile } from '../generated/prisma/client.js';
+import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import {
   POLICY_IDS,
   type CustomerSettings,
   type PlaceBody,
   type SaveProfileBody,
 } from './customer-account.schemas.js';
+import { recentPlaces } from './places.rules.js';
+import { isUniqueClash, ReferralsService } from './referrals.service.js';
 
 export const MAX_PLACES = 20;
+/** Saving or removing places, per customer per hour. */
+const PLACE_WRITES_PER_HOUR = 60;
+/** Recent places come from this many of the customer's newest bookings. */
+const RECENT_FROM_BOOKINGS = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const settingsOf = (p: CustomerProfile): CustomerSettings => ({
@@ -37,6 +44,16 @@ const placeOf = (p: CustomerPlace) => ({
   ...(p.note && { note: p.note }),
 });
 
+const recentOf = (s: BookingStop) => ({
+  id: s.id,
+  title: s.title,
+  subtitle: s.subtitle,
+  ...(s.area && { area: s.area }),
+  coord: { lat: s.lat, lng: s.lng },
+  kind: 'recent' as const,
+  ...(s.note && { note: s.note }),
+});
+
 const onOff = (v: boolean) => (v ? 'On' : 'Off');
 
 /** The signed-in customer's own account. Every query is scoped to their user id. */
@@ -45,7 +62,15 @@ export class CustomerAccountService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly limits: RateLimitService,
+    private readonly referrals: ReferralsService,
   ) {}
+
+  private async limitPlaceWrites(userId: string) {
+    const hit = await this.limits.hit(`places-write:${userId}`, PLACE_WRITES_PER_HOUR, 3600);
+    if (!hit.allowed)
+      throw apiError(429, 'TOO_MANY_REQUESTS', { retryAfterSec: hit.retryAfterSec });
+  }
 
   private async load(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -62,6 +87,25 @@ export class CustomerAccountService {
   }
 
   async saveProfile(userId: string, body: SaveProfileBody, client: ClientInfo) {
+    const inviteCode = body.inviteCode?.trim() || undefined;
+    if (inviteCode) await this.referrals.checkTries(userId);
+    try {
+      return await this.writeProfile(userId, body, inviteCode, client);
+    } catch (e) {
+      // The same code sent twice at once: the other request credited it; this one now
+      // finds it (a retry) or is refused.
+      if (inviteCode && isUniqueClash(e))
+        return this.writeProfile(userId, body, inviteCode, client);
+      throw e;
+    }
+  }
+
+  private async writeProfile(
+    userId: string,
+    body: SaveProfileBody,
+    inviteCode: string | undefined,
+    client: ClientInfo,
+  ) {
     const { phone, profile: before } = await this.load(userId);
     const data = {
       fullName: body.fullName,
@@ -88,6 +132,7 @@ export class CustomerAccountService {
       }));
     const profile = await this.prisma.$transaction(async (tx) => {
       const next = await tx.customerProfile.update({ where: { userId }, data });
+      if (inviteCode) await this.referrals.attribute(tx, userId, data.fullName, inviteCode, client);
       if (changes.length) {
         await this.audit.write(
           {
@@ -178,12 +223,36 @@ export class CustomerAccountService {
     return rows.map(placeOf);
   }
 
+  /** CRoute "Saved and recent": places from the customer's newest trips, not already saved. */
+  async recentPlaces(userId: string) {
+    const { profile } = await this.load(userId);
+    const [bookings, saved] = await Promise.all([
+      this.prisma.booking.findMany({
+        // Trips from before a deleted customer account came back are not offered.
+        where: { customerId: userId, createdAt: { gte: profile.createdAt } },
+        orderBy: { createdAt: 'desc' },
+        take: RECENT_FROM_BOOKINGS,
+        // The drop-off first: the pickup is often a place the customer saved.
+        select: { stops: { orderBy: { seq: 'desc' } } },
+      }),
+      this.prisma.customerPlace.findMany({
+        where: { customerId: userId },
+        select: { lat: true, lng: true },
+      }),
+    ]);
+    return recentPlaces(
+      bookings.flatMap((b) => b.stops),
+      saved,
+    ).map(recentOf);
+  }
+
   /**
    * Saves a place. An id the customer owns changes that place. A home or work when one
    * exists replaces it (one of each). Anything else is a new place, up to 20.
    */
   async savePlace(userId: string, body: PlaceBody) {
     await this.load(userId);
+    await this.limitPlaceWrites(userId);
     const data = {
       kind: body.kind,
       title: body.title,
@@ -213,6 +282,7 @@ export class CustomerAccountService {
   }
 
   async deletePlace(userId: string, id: string) {
+    await this.limitPlaceWrites(userId);
     const gone = UUID.test(id)
       ? await this.prisma.customerPlace.deleteMany({ where: { id, customerId: userId } })
       : { count: 0 };

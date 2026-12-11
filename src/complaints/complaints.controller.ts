@@ -223,6 +223,7 @@ export class BlocksController {
   })
   @ApiBody({ schema: apiSchema(blockBody) })
   @ApiResponse({ status: 422, description: '`CANNOT_BLOCK_SELF`, `NO_TRIP_TOGETHER`' })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_REQUESTS` (30 block changes an hour)' })
   @Returns(okResult)
   block(
     @CurrentApp() auth: AppAuthContext,
@@ -234,6 +235,7 @@ export class BlocksController {
 
   @Delete(':userId')
   @ApiOperation({ summary: 'Unblock (the record is kept)' })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_REQUESTS` (30 block changes an hour)' })
   @Returns(okResult)
   unblock(
     @CurrentApp() auth: AppAuthContext,

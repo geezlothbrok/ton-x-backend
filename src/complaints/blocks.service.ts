@@ -5,6 +5,7 @@ import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { BookingStatus, Prisma } from '../generated/prisma/client.js';
+import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import type { Owner } from './complaint-photos.service.js';
 import { firstWord, namesOf, PERSON, personName } from './people.js';
 
@@ -17,6 +18,9 @@ const TOGETHER: BookingStatus[] = [
   'cancelled_by_driver',
 ];
 
+/** Blocking or unblocking, per person per hour. */
+const BLOCK_CHANGES_PER_HOUR = 30;
+
 /**
  * Blocks between customers and drivers (Spec §19 F, D-018). After a trip, a customer can
  * block the driver and a driver the customer. Dispatch never matches the two again and chat
@@ -28,7 +32,14 @@ export class BlocksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly limits: RateLimitService,
   ) {}
+
+  private async limit(owner: Owner) {
+    const hit = await this.limits.hit(`block:${owner.userId}`, BLOCK_CHANGES_PER_HOUR, 3600);
+    if (!hit.allowed)
+      throw apiError(429, 'TOO_MANY_REQUESTS', { retryAfterSec: hit.retryAfterSec });
+  }
 
   /** The people this person blocked, newest first: drivers by full name, customers by first name. */
   async list(owner: Owner) {
@@ -75,6 +86,7 @@ export class BlocksService {
   /** POST /blocks. Blocking someone already blocked is fine. */
   async block(owner: Owner, userId: string, client: ClientInfo) {
     if (userId === owner.userId) throw apiError(422, 'CANNOT_BLOCK_SELF');
+    await this.limit(owner);
     if (!(await this.tripTogether(owner, userId))) throw apiError(422, 'NO_TRIP_TOGETHER');
     const had = await this.prisma.userBlock.findFirst({
       where: { blockerId: owner.userId, blockedId: userId, active: true },
@@ -96,6 +108,7 @@ export class BlocksService {
 
   /** DELETE /blocks/:userId. Unblocking someone not blocked is fine; the record is kept. */
   async unblock(owner: Owner, userId: string, client: ClientInfo) {
+    await this.limit(owner);
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.userBlock.updateMany({
         where: { blockerId: owner.userId, blockedId: userId, active: true },

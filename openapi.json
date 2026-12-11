@@ -1614,6 +1614,10 @@
                   "businessName": {
                     "type": "string",
                     "maxLength": 80
+                  },
+                  "inviteCode": {
+                    "type": "string",
+                    "maxLength": 20
                   }
                 },
                 "required": [
@@ -1667,6 +1671,15 @@
           },
           "401": {
             "description": "`NOT_SIGNED_IN`"
+          },
+          "409": {
+            "description": "`INVITE_ALREADY_USED` (another code was credited already), `INVITE_TOO_LATE` (after the first booking)"
+          },
+          "422": {
+            "description": "`INVITE_CODE_UNKNOWN`, `OWN_INVITE_CODE` (both with `field: \"inviteCode\"`)"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS`: 10 invite codes an hour"
           }
         },
         "security": [
@@ -2131,6 +2144,9 @@
           },
           "409": {
             "description": "`TOO_MANY_PLACES {most}`"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS` (60 place changes an hour)"
           }
         },
         "security": [
@@ -2139,6 +2155,99 @@
           }
         ],
         "summary": "Add or change a saved place",
+        "tags": [
+          "customer account"
+        ]
+      }
+    },
+    "/api/v1/customers/me/places/recent": {
+      "get": {
+        "description": "Up to 5, newest first, from the customer’s own last 20 bookings.",
+        "operationId": "CustomerAccount_recentPlaces",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "subtitle": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      "area": {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      "coord": {
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number",
+                            "minimum": -90,
+                            "maximum": 90
+                          },
+                          "lng": {
+                            "type": "number",
+                            "minimum": -180,
+                            "maximum": 180
+                          }
+                        },
+                        "required": [
+                          "lat",
+                          "lng"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "recent"
+                        ]
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "subtitle",
+                      "coord",
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recent pickups and drop-offs, not already saved (CRoute \"Saved and recent\")",
         "tags": [
           "customer account"
         ]
@@ -2185,6 +2294,9 @@
           },
           "404": {
             "description": "`NOT_FOUND` (also for other people’s places)"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS` (60 place changes an hour)"
           }
         },
         "security": [
@@ -2193,6 +2305,63 @@
           }
         ],
         "summary": "Remove a saved place",
+        "tags": [
+          "customer account"
+        ]
+      }
+    },
+    "/api/v1/customers/me/referral": {
+      "get": {
+        "description": "The code is made on the first call and never changes. No reward is decided yet, so `reward` is null.",
+        "operationId": "CustomerAccount_referral",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "reward": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "joined": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "delivered": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "reward",
+                    "joined",
+                    "delivered"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The customer’s invite code and how many people joined with it (CInvite)",
         "tags": [
           "customer account"
         ]
@@ -21002,6 +21171,108 @@
         ]
       }
     },
+    "/api/v1/drivers/me/score": {
+      "get": {
+        "description": "The rating and completed share are the Earnings figures; loads accepted is the admin dispatch figure (offers in the last 30 days). Null means nothing to count yet.",
+        "operationId": "DriverMoney_score",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rating": {
+                      "nullable": true,
+                      "description": "Average stars from customers, as on Earnings; hidden reviews left out (D-060)",
+                      "type": "number"
+                    },
+                    "ratedTrips": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Trips customers rated (the stars counted)"
+                    },
+                    "acceptedPct": {
+                      "nullable": true,
+                      "description": "Offers accepted out of accepted, declined and expired, last 30 days",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "completedPct": {
+                      "nullable": true,
+                      "description": "Completed out of completed and cancelled by the driver, as on Earnings",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "onTimePct": {
+                      "nullable": true,
+                      "description": "Trips booked for a time where the driver arrived by that time",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "liked": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The praise chips customers picked most, at most 3"
+                    },
+                    "priorityAbove": {
+                      "nullable": true,
+                      "description": "Rating that gets loads first; null: dispatch does not use the rating (D-051)",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "rating",
+                    "ratedTrips",
+                    "acceptedPct",
+                    "completedPct",
+                    "onTimePct",
+                    "liked",
+                    "priorityAbove"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The driver’s score: rating, loads accepted, trips completed, on time (DScore)",
+        "tags": [
+          "driver money"
+        ]
+      }
+    },
     "/api/v1/drivers/me/fees": {
       "get": {
         "description": "Weeks run Monday to Sunday (Ghana time); fees are due on the Settings weekday after the week (Monday unless changed) and late from the day after (D-055, D-037).",
@@ -24297,6 +24568,9 @@
           },
           "422": {
             "description": "`CANNOT_BLOCK_SELF`, `NO_TRIP_TOGETHER`"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS` (30 block changes an hour)"
           }
         },
         "security": [
@@ -24348,6 +24622,9 @@
           },
           "401": {
             "description": "`NOT_SIGNED_IN`"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS` (30 block changes an hour)"
           }
         },
         "security": [
