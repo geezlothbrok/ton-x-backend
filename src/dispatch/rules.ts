@@ -1,4 +1,4 @@
-import { GHANA, straightKm, type LatLng } from '../maps/geo.js';
+import { GHANA, bearingDeg, metresBetween, straightKm, type LatLng } from '../maps/geo.js';
 
 /**
  * Dispatch numbers (D-049, approved by the owner 2026-12-10) and the checks every driver
@@ -104,6 +104,40 @@ export const JUMPS_TO_MOVE = 3;
 export function headingOf(h?: number | null): number | null {
   if (h === null || h === undefined || !Number.isFinite(h) || h < 0) return null;
   return Math.round(h) % 360;
+}
+
+/**
+ * The phone's own heading when it can be used (D-076). Many phones, and the Android
+ * emulator, send no heading or 0 with no speed when they do not know it.
+ */
+export function phoneHeading(p: Pick<Point, 'heading' | 'speed'>): number | null {
+  const h = headingOf(p.heading);
+  if (h === null) return null;
+  const moving = typeof p.speed === 'number' && Number.isFinite(p.speed) && p.speed > 0;
+  return h === 0 && !moving ? null : h;
+}
+
+/** Moves shorter than this say nothing about the direction (GPS wanders a few metres). */
+export const HEADING_MIN_M = 15;
+
+/**
+ * The truck's heading after an accepted point (D-076): the phone's when it knows it;
+ * otherwise the direction from `from` (where the heading was last worked out) when the
+ * truck moved more than 15 m since; otherwise the last heading. `from` is the place the
+ * next point is measured from, so a truck creeping a few metres at a time still turns once
+ * it has gone 15 m.
+ */
+export function headingFor(
+  p: Point,
+  from: LatLng | null,
+  lastHeading: number | null,
+): { heading: number | null; from: LatLng } {
+  const here = { latitude: p.latitude, longitude: p.longitude };
+  const own = phoneHeading(p);
+  if (own !== null) return { heading: own, from: here };
+  if (from && metresBetween(from, here) > HEADING_MIN_M)
+    return { heading: bearingDeg(from, here), from: here };
+  return { heading: lastHeading, from: from ?? here };
 }
 
 /** m/s → km/h, capped to what the database allows; null when unknown. */

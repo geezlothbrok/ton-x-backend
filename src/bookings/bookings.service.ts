@@ -1,4 +1,5 @@
 import { staffMayCancel, staffMayClose } from './staff-trip.rules.js';
+import { RoadLines } from '../maps/road-lines.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { createHash } from 'node:crypto';
 import { regionOf } from '../campaigns/campaign.rules.js';
@@ -132,6 +133,7 @@ export class BookingsService {
     private readonly notifications: NotificationsService,
     private readonly discounts: DiscountsService,
     private readonly settings: SettingsService,
+    private readonly roads: RoadLines,
   ) {}
 
   // ——— Customer ———
@@ -675,6 +677,8 @@ export class BookingsService {
     // "Most discount on one trip" from Settings, as the change itself checks it (D-037).
     const limits = limitsP(b, b.adjustments, heldP, s.maxDiscountP);
     const waiting = adminStatus(b) === 'no_driver';
+    // The road line the trip maps keep for this driver's drive to the drop-off (D-076).
+    const roadLine = b.driverId ? await this.roads.keptLine(b.id, b.driverId, 'in_transit') : null;
     return {
       id: tripNumber(b.number),
       status: adminStatus(b),
@@ -711,6 +715,7 @@ export class BookingsService {
         ...(e.queued && { queued: true }),
       })),
       route: b.stops.map((s) => ({ lat: s.lat, lng: s.lng })),
+      ...(roadLine && { routePolyline: roadLine }),
       ...(b.driver &&
         b.vehicle && {
           driver: {

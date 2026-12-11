@@ -104,6 +104,16 @@ export const offerView = z.object({
   truckImage: z.string(),
 });
 
+/**
+ * Road lines (D-076): Google encoded polylines, precision 5. Sent only when the maps
+ * provider gives road lines (Google); without them the apps draw `route` / `remaining`.
+ */
+const roadLine = z.string().optional();
+const ROUTE_LINE =
+  'The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.';
+const REMAINING_LINE =
+  'What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.';
+
 /** DToPickup and on. Arriving, loading and the rest come with step 4. */
 export const driverTripView = z.object({
   id: z.string(),
@@ -134,6 +144,8 @@ export const driverTripView = z.object({
   position: z.object({ coord, heading: z.number() }),
   route: z.array(coord),
   remaining: z.array(coord),
+  routePolyline: roadLine.describe(ROUTE_LINE),
+  remainingPolyline: roadLine.describe(REMAINING_LINE),
   etaMin: z.number().int(),
   remainingKm: z.number(),
   nav: z.object({ instruction: z.string(), road: z.string() }),
@@ -221,6 +233,8 @@ export const customerTripView = z.object({
   driverStartArea: z.string(),
   route: z.array(coord),
   remaining: z.array(coord),
+  routePolyline: roadLine.describe(ROUTE_LINE),
+  remainingPolyline: roadLine.describe(REMAINING_LINE),
   etaMin: z.number().int(),
   remainingKm: z.number(),
   distanceKm: z.number().int(),

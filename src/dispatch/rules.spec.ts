@@ -1,4 +1,13 @@
-import { checkPoint, headingOf, kmhOf, pickRadius, searchOver, searchProgress } from './rules.js';
+import {
+  checkPoint,
+  headingFor,
+  headingOf,
+  kmhOf,
+  phoneHeading,
+  pickRadius,
+  searchOver,
+  searchProgress,
+} from './rules.js';
 
 const now = new Date('2026-12-10T12:00:00Z');
 const at = (secondsAgo: number) => new Date(now.getTime() - secondsAgo * 1000).toISOString();
@@ -82,5 +91,67 @@ describe('searches (D-049)', () => {
   it('uses the radii from Settings when given', () => {
     expect(pickRadius([[], ['b']], [5, 40])).toEqual({ radiusKm: 40, list: ['b'] });
     expect(pickRadius([['a'], []], [5, 40])).toEqual({ radiusKm: 5, list: ['a'] });
+  });
+});
+
+describe('the truck’s heading when the phone sends none (D-076)', () => {
+  const p = (
+    latitude: number,
+    longitude: number,
+    heading?: number | null,
+    speed?: number | null,
+  ) => ({
+    latitude,
+    longitude,
+    accuracy: 10,
+    at: at(0),
+    heading,
+    speed,
+  });
+  // About 100 m east of Kaneshie, and 10 m north.
+  const east = { latitude: 5.5683, longitude: -0.2367 + 100 / 110_800 };
+  const tenNorth = { latitude: 5.5683 + 10 / 111_320, longitude: -0.2367 };
+
+  it('uses the phone’s heading when it knows it', () => {
+    expect(phoneHeading({ heading: 87.6, speed: 8 })).toBe(88);
+    // A real 0 (due north) while moving is kept.
+    expect(phoneHeading({ heading: 0, speed: 5 })).toBe(0);
+    expect(headingFor(p(east.latitude, east.longitude, 200, 6), kaneshie, 10)).toEqual({
+      heading: 200,
+      from: east,
+    });
+  });
+
+  it('treats no heading, -1, or 0 without speed as unknown', () => {
+    expect(phoneHeading({ heading: null, speed: 5 })).toBeNull();
+    expect(phoneHeading({ heading: undefined })).toBeNull();
+    expect(phoneHeading({ heading: -1, speed: 5 })).toBeNull();
+    expect(phoneHeading({ heading: 0, speed: 0 })).toBeNull();
+    expect(phoneHeading({ heading: 0, speed: null })).toBeNull();
+  });
+
+  it('works out the direction from where it was last worked out, after 15 m', () => {
+    expect(headingFor(p(east.latitude, east.longitude, 0, 0), kaneshie, 300)).toEqual({
+      heading: 90,
+      from: east,
+    });
+    expect(headingFor(p(east.latitude, east.longitude, null), kaneshie, null).heading).toBe(90);
+  });
+
+  it('keeps the last heading for a move of 15 m or less, and measures on from the old place', () => {
+    expect(headingFor(p(tenNorth.latitude, tenNorth.longitude), kaneshie, 270)).toEqual({
+      heading: 270,
+      from: kaneshie,
+    });
+    // Two small moves north add up: the second turns the truck north.
+    const twentyNorth = { latitude: 5.5683 + 20 / 111_320, longitude: -0.2367 };
+    expect(headingFor(p(twentyNorth.latitude, twentyNorth.longitude), kaneshie, 270)).toEqual({
+      heading: 0,
+      from: twentyNorth,
+    });
+  });
+
+  it('has no heading at all until the truck moves, without a place to measure from', () => {
+    expect(headingFor(p(5.5683, -0.2367), null, null)).toEqual({ heading: null, from: kaneshie });
   });
 });

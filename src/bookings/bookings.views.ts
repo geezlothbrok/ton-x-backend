@@ -139,6 +139,12 @@ export const adminBooking = z.object({
     }),
   ),
   route: z.array(adminLatLng),
+  /**
+   * The trip's road from the pickup through the stops to the drop-off, as a Google encoded
+   * polyline (precision 5), when the trip maps already keep one (D-076). Never asked from
+   * Google for this page.
+   */
+  routePolyline: z.string().optional(),
   /** The driver who has the load (D-051). */
   driver: z
     .object({ id: z.string(), name: z.string(), phone: z.string(), plate: z.string() })
