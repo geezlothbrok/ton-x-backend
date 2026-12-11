@@ -59,8 +59,10 @@ import {
   bookingCreated,
   bookingStatusView,
   bookingSummary,
+  tripProof,
   tripSummary,
 } from './bookings.views.js';
+import { TripProofService } from './trip-proof.service.js';
 
 const ok = z.object({ ok: z.literal(true) });
 const cancelledTrip = z.object({
@@ -223,6 +225,7 @@ export class AdminBookingsController {
     private readonly steps: TripStepsService,
     private readonly staffTrips: StaffTripService,
     private readonly payments: PaymentsService,
+    private readonly proof: TripProofService,
   ) {}
 
   @Get()
@@ -313,6 +316,25 @@ export class AdminBookingsController {
   @Returns(adminBooking)
   one(@Param('id') id: string): Promise<z.infer<typeof adminBooking>> {
     return this.bookings.adminOne(id);
+  }
+
+  @Post(':id/proof/open')
+  @HttpCode(200)
+  @RequirePermission('bookings.view', 'complaints.evidence')
+  @ApiOperation({
+    summary:
+      'Proof of delivery: loading photos and PIN check, receiver, signature, delivery photo and place, cash confirmations, ratings',
+    description:
+      'Photo links work for 5 minutes (`expiresAt`); open it again for new ones. Every opening is a security record (D-077). The signature is SVG path data only, exactly as the driver sent it.',
+  })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @Returns(tripProof)
+  openProof(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof tripProof>> {
+    return this.proof.open(auth.staff, id, client);
   }
 
   @Get(':id/candidates')

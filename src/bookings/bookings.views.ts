@@ -167,3 +167,92 @@ export const adminBooking = z.object({
   /** Closed as not paid (DISPUTED): no fee on it; the customer owes the cash. */
   unpaid: z.boolean().optional(),
 });
+
+const proofPhoto = z.object({
+  id: z.string(),
+  kind: z.enum(['loading_on_truck', 'loading_tied_down', 'delivery']),
+  label: z.string(),
+  /** On the driver's phone. */
+  takenAt: z.iso.datetime(),
+  /** When the file reached TON X; missing while it is still on its way. */
+  receivedAt: z.iso.datetime().optional(),
+  /** Opens the photo until `expiresAt`; missing while it is still on its way. */
+  url: z.string().optional(),
+});
+
+const proofRating = z.object({
+  stars: z.number().int(),
+  tags: z.array(z.string()),
+  comment: z.string().optional(),
+  /** A held or hidden review is shown to staff here as it was written. */
+  review: z.enum(['none', 'published', 'held', 'hidden']),
+  at: z.iso.datetime(),
+});
+
+/**
+ * ABooking "Proof of delivery" (D-077): what the trip left as evidence, for staff with
+ * `complaints.evidence`. Opening it is a security record; photo links stop at `expiresAt`.
+ */
+export const tripProof = z.object({
+  id: z.string(),
+  loading: z.object({
+    /** "Goods on the truck", then "Load tied down". */
+    photos: z.array(proofPhoto),
+    /** The PIN was checked and the trip started (on the driver's phone). */
+    pinCheckedAt: z.iso.datetime().optional(),
+    /** Started without internet: the PIN could not be checked at the time. */
+    pinQueued: z.boolean().optional(),
+    /** For support: a wrong or locked PIN while offline. */
+    pinFlag: z.string().optional(),
+    /** Wrong PINs typed before it started. */
+    wrongPins: z.number().int(),
+  }),
+  delivery: z.object({
+    deliveredAt: z.iso.datetime().optional(),
+    /** Sent later from the driver's phone (no internet at the time). */
+    queued: z.boolean().optional(),
+    receivedBy: z.string().optional(),
+    /** The receiver's signature: SVG path data only ("M x y L x y …"), exactly as stored. */
+    signature: z.string().optional(),
+    /** A stored signature that is not plain path data is never sent (it should not happen). */
+    signatureUnreadable: z.boolean().optional(),
+    photo: proofPhoto.optional(),
+    /**
+     * Where the truck was when the driver marked it delivered: the truck's saved track
+     * within 5 minutes (`track`), else the position the phone sent with the step (`phone`).
+     */
+    position: z
+      .object({
+        lat: z.number(),
+        lng: z.number(),
+        accuracyM: z.number().optional(),
+        at: z.iso.datetime().optional(),
+        source: z.enum(['track', 'phone']),
+        /** Straight-line metres to the drop-off pin. */
+        metresFromDropoff: z.number().int(),
+      })
+      .optional(),
+  }),
+  cash: z.object({
+    /** Cedis the driver collects. */
+    amount: z.number(),
+    /** The customer tapped "I have paid". */
+    customerPaidAt: z.iso.datetime().optional(),
+    /** The driver tapped "I have the cash": the trip is completed. */
+    driverConfirmedAt: z.iso.datetime().optional(),
+    /** Staff checked the cash with the customer (APayments "Mark paid"). */
+    staffChecked: z
+      .object({ at: z.iso.datetime(), by: z.string(), how: z.string().optional() })
+      .optional(),
+    /** The driver reported that the customer did not pay. */
+    notPaidReportedAt: z.iso.datetime().optional(),
+    /** Closed as not paid (DISPUTED). */
+    unpaid: z.boolean().optional(),
+  }),
+  ratings: z.object({
+    byCustomer: proofRating.optional(),
+    byDriver: proofRating.optional(),
+  }),
+  /** When the photo links stop working: open the proof again for new ones. */
+  expiresAt: z.iso.datetime(),
+});

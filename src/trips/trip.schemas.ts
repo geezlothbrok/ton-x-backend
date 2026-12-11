@@ -52,11 +52,14 @@ export const startBody = stepMeta.extend({
 });
 export type StartBody = z.infer<typeof startBody>;
 
-/** An SVG path from the signature pad: "M x y L x y …". */
-const signature = z
-  .string()
-  .max(20_000)
-  .regex(/^M[\d\s.,MLQCZ-]*$/, 'Not a signature');
+/**
+ * An SVG path from the signature pad: "M x y L x y …". Only path letters, digits, spaces,
+ * dots, commas and minus signs: never markup, so it can be drawn as a path's `d` as it is.
+ * The proof of delivery checks stored signatures against it again before showing them (D-077).
+ */
+export const SIGNATURE_PATH = /^M[\d\s.,MLQCZ-]*$/;
+export const SIGNATURE_MAX = 20_000;
+const signature = z.string().max(SIGNATURE_MAX).regex(SIGNATURE_PATH, 'Not a signature');
 
 /** DProof: who took the goods, the delivery photo and their signature. */
 export const deliverBody = stepMeta.extend({
