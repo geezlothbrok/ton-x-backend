@@ -152,6 +152,10 @@ const WORDS: Record<string, Words> = {
   // The trip (D-053)
   'booking.completed': (e) => `Confirmed the cash for ${nameOf(e)}`,
   'booking.pin_unlocked': (e) => `Unlocked the loading PIN of ${nameOf(e)}`,
+  'booking.proof_viewed': (e) => {
+    const n = Number(after(e, 'Files') ?? 0);
+    return `Opened the proof of delivery of ${nameOf(e)} (${n} ${n === 1 ? 'photo' : 'photos'})`;
+  },
   // Staff trip tools and the tracking link (D-053 follow-ups; wording for approval)
   'booking.cancelled_by_staff': (e) =>
     `Cancelled ${nameOf(e)} for ${after(e, 'Cancelled for')?.toLowerCase() ?? 'the customer'}`,

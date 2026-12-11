@@ -186,8 +186,16 @@ export class TripStepsService {
           signature: body.signature,
         },
       });
+      // Where the phone said it was, kept for the proof of delivery (D-077). The phone's
+      // word only: the proof prefers the truck's saved track near this time.
+      const pos = body.position && inGhana(body.position) ? body.position : null;
       await this.event(tx, b, 'delivered', driverId, body, at, {
-        data: { receivedBy: body.receivedBy },
+        data: {
+          receivedBy: body.receivedBy,
+          ...(pos && {
+            position: { lat: pos.latitude, lng: pos.longitude, accuracy: pos.accuracy },
+          }),
+        },
       });
       const dropoff = await tx.bookingStop.findFirst({
         where: { bookingId: b.id, kind: 'dropoff' },
