@@ -207,6 +207,27 @@ export const envSchema = z
       .refine((v) => v !== 'true', 'name the proxy (hop count or addresses), never "true"'),
 
     /**
+     * Load and scaling (Spec §23, D-061). Each API copy opens up to DB_POOL_MAX database
+     * connections (plus one for the live channel), so copies × (pool + 1) must stay under the
+     * database's connection limit. A statement or an idle open transaction past its limit is
+     * stopped by the database instead of holding a connection.
+     */
+    DB_POOL_MAX: z.coerce.number().int().min(2).max(100).default(10),
+    DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).default(15_000),
+    DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().min(1000).default(30_000),
+    /**
+     * What this copy runs: `all` (default; the API and the background workers), `api` (only
+     * requests: scale it for traffic) or `worker` (only the job queues: dispatch timers,
+     * notification sending, campaigns). Every copy still answers /health.
+     */
+    APP_ROLE: z.enum(['all', 'api', 'worker']).default('all'),
+    /**
+     * On shutdown, how long readiness reports "draining" before the copy stops taking
+     * requests, so the load balancer moves traffic away first. 0 in development.
+     */
+    SHUTDOWN_DRAIN_MS: z.coerce.number().int().min(0).max(60_000).default(0),
+
+    /**
      * Private file storage (ID papers, truck photos), any service speaking the Amazon S3
      * protocol. Files are never public: the API stores them and hands out links that
      * expire after a few minutes. Local development uses SeaweedFS from docker-compose.

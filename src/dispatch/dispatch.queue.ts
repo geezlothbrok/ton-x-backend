@@ -1,4 +1,10 @@
-import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type BeforeApplicationShutdown,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -19,7 +25,9 @@ const SWEEP_MS = 30_000;
  * their time, drivers whose phone stopped sending).
  */
 @Injectable()
-export class DispatchQueue implements OnModuleInit, OnApplicationShutdown {
+export class DispatchQueue
+  implements OnModuleInit, BeforeApplicationShutdown, OnApplicationShutdown
+{
   private readonly logger = new Logger('Dispatch');
   private queue?: Queue;
   private worker?: Worker;
@@ -46,17 +54,20 @@ export class DispatchQueue implements OnModuleInit, OnApplicationShutdown {
       connection: connect(),
       defaultJobOptions: { removeOnComplete: true, removeOnFail: 200, attempts: 3 },
     });
-    this.worker = new Worker(
-      'dispatch',
-      async (job: Job<{ bookingId?: string }>) => {
-        const run = this.handlers[job.name as 'advance' | 'sweep'];
-        if (run) await run(job.data);
-      },
-      { connection: connect(), concurrency: 8 },
-    );
-    this.worker.on('failed', (job, err) =>
-      this.logger.warn(`Dispatch job ${job?.name ?? '?'} failed: ${err.message}`),
-    );
+    // APP_ROLE=api: this copy only adds jobs; a worker copy runs them (D-061).
+    if (this.config.get('APP_ROLE', { infer: true }) !== 'api') {
+      this.worker = new Worker(
+        'dispatch',
+        async (job: Job<{ bookingId?: string }>) => {
+          const run = this.handlers[job.name as 'advance' | 'sweep'];
+          if (run) await run(job.data);
+        },
+        { connection: connect(), concurrency: 8 },
+      );
+      this.worker.on('failed', (job, err) =>
+        this.logger.warn(`Dispatch job ${job?.name ?? '?'} failed: ${err.message}`),
+      );
+    }
     await this.queue.upsertJobScheduler('sweep', { every: SWEEP_MS }, { name: 'sweep' });
   }
 
@@ -71,8 +82,12 @@ export class DispatchQueue implements OnModuleInit, OnApplicationShutdown {
     );
   }
 
-  async onApplicationShutdown() {
+  /** Stop taking jobs and let the running ones finish while the database is still there. */
+  async beforeApplicationShutdown() {
     await this.worker?.close().catch(() => undefined);
+  }
+
+  async onApplicationShutdown() {
     await this.queue?.close().catch(() => undefined);
     await Promise.all(this.connections.map((r) => r.quit().catch(() => r.disconnect())));
   }

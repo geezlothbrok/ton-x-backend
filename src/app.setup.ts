@@ -88,7 +88,7 @@ export function configureApp(app: INestApplication): void {
 
   applyRouting(app);
 
-  app.enableShutdownHooks();
+  // Shutdown signals are handled in main.ts, which drains first (D-061).
 
   const swaggerSetting = config.get('SWAGGER_ENABLED', { infer: true });
   const swaggerEnabled = swaggerSetting ?? config.get('NODE_ENV', { infer: true }) !== 'production';

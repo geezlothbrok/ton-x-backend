@@ -1,4 +1,10 @@
-import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type BeforeApplicationShutdown,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -14,7 +20,9 @@ const SWEEP_MS = 5_000;
  * copy never loses or doubles a delivery (each is claimed with a lock that runs out).
  */
 @Injectable()
-export class NotificationsQueue implements OnModuleInit, OnApplicationShutdown {
+export class NotificationsQueue
+  implements OnModuleInit, BeforeApplicationShutdown, OnApplicationShutdown
+{
   private readonly logger = new Logger('Notifications');
   private queue?: Queue;
   private worker?: Worker;
@@ -40,16 +48,19 @@ export class NotificationsQueue implements OnModuleInit, OnApplicationShutdown {
       connection: connect(),
       defaultJobOptions: { removeOnComplete: true, removeOnFail: 100 },
     });
-    this.worker = new Worker(
-      'notifications',
-      async () => {
-        await this.handler?.();
-      },
-      { connection: connect(), concurrency: 1 },
-    );
-    this.worker.on('failed', (_job, err) =>
-      this.logger.warn(`Sending notifications failed: ${err.message}`),
-    );
+    // APP_ROLE=api: this copy only adds jobs; a worker copy runs them (D-061).
+    if (this.config.get('APP_ROLE', { infer: true }) !== 'api') {
+      this.worker = new Worker(
+        'notifications',
+        async () => {
+          await this.handler?.();
+        },
+        { connection: connect(), concurrency: 1 },
+      );
+      this.worker.on('failed', (_job, err) =>
+        this.logger.warn(`Sending notifications failed: ${err.message}`),
+      );
+    }
     await this.queue.upsertJobScheduler('send', { every: SWEEP_MS }, { name: 'send' });
   }
 
@@ -60,8 +71,12 @@ export class NotificationsQueue implements OnModuleInit, OnApplicationShutdown {
       .catch((e: Error) => this.logger.warn(`Could not queue sending: ${e.message}`));
   }
 
-  async onApplicationShutdown() {
+  /** Stop taking jobs and let the running ones finish while the database is still there. */
+  async beforeApplicationShutdown() {
     await this.worker?.close().catch(() => undefined);
+  }
+
+  async onApplicationShutdown() {
     await this.queue?.close().catch(() => undefined);
     await Promise.all(this.connections.map((r) => r.quit().catch(() => r.disconnect())));
   }

@@ -138,7 +138,10 @@ export class PresenceService {
    * on a trip). Each is checked; the newest good one becomes the driver's position.
    */
   async report(driverId: string, points: Point[]) {
-    const hit = await this.limits.hit(`location:${driverId}`, REPORTS_PER_MINUTE, 60);
+    // Redis down: positions keep coming (the trip must stay visible); the checks below still apply.
+    const hit = await this.limits
+      .hit(`location:${driverId}`, REPORTS_PER_MINUTE, 60)
+      .catch(() => ({ allowed: true, retryAfterSec: 0 }));
     if (!hit.allowed) throw apiError(429, 'TOO_MANY_REQUESTS', { retryAfter: hit.retryAfterSec });
     const p = await this.prisma.driverPresence.findUnique({ where: { driverId } });
     if (!p?.online) throw apiError(409, 'NOT_ONLINE');
@@ -154,15 +157,21 @@ export class PresenceService {
       let why = checkPoint(point, last, now);
       if (why === 'jump') {
         // Several jumps in a row that agree with each other: the old point was wrong.
-        const streak = await this.redis.incr(streakKey);
-        await this.redis.expire(streakKey, 600);
+        // Without Redis the streak is unknown, so a jump stays refused.
+        const streak = await this.redis
+          .multi()
+          .incr(streakKey)
+          .expire(streakKey, 600)
+          .exec()
+          .then((r) => Number(r?.[0]?.[1] ?? 0))
+          .catch(() => 0);
         if (streak >= JUMPS_TO_MOVE) {
-          await this.redis.del(streakKey);
+          await this.redis.del(streakKey).catch(() => undefined);
           why = null;
           lastWhy = 'jump';
         }
       } else if (why === null) {
-        await this.redis.del(streakKey);
+        await this.redis.del(streakKey).catch(() => undefined);
       }
       if (why) {
         refused++;

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
+import { draining } from '../common/draining.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { REDIS } from '../redis/redis.module.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -8,6 +9,8 @@ export type CheckState = 'up' | 'down';
 
 export interface Readiness {
   ok: boolean;
+  /** Shutting down: finishing requests, taking no new ones. */
+  draining?: true;
   checks: { database: CheckState; postgis: CheckState; redis: CheckState; storage: CheckState };
 }
 
@@ -44,7 +47,8 @@ export class HealthService {
       this.check('storage', () => this.storage.ping()),
     ]);
     return {
-      ok: [database, postgis, redis, storage].every((c) => c === 'up'),
+      ok: !draining.on && [database, postgis, redis, storage].every((c) => c === 'up'),
+      ...(draining.on && { draining: true as const }),
       checks: { database, postgis, redis, storage },
     };
   }
