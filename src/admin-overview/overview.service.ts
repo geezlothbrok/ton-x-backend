@@ -44,7 +44,8 @@ export class OverviewService {
     private readonly payments: PaymentsService,
   ) {}
 
-  async today(now = new Date()): Promise<Overview> {
+  /** `staffId`: the viewer, whose own money changes are left out of "to approve" (D-032). */
+  async today(staffId: string, now = new Date()): Promise<Overview> {
     const from = startOfDay(now);
     const to = addDays(from, 1);
     const today = { createdAt: { gte: from, lt: to } };
@@ -64,6 +65,7 @@ export class OverviewService {
       urgentComplaints,
       papersEnding,
       running,
+      moneyToApprove,
     ] = await Promise.all([
       this.prisma.booking.count({ where: today }),
       this.prisma.booking.count({ where: { ...today, ...adminStatusWhere('delivered') } }),
@@ -99,6 +101,10 @@ export class OverviewService {
         },
       }),
       this.running(later),
+      // Money changes over GH₵ 500 waiting for a second admin, leaving out the viewer's own.
+      this.prisma.bookingAdjustment.count({
+        where: { status: 'waiting_approval', requestedById: { not: staffId } },
+      }),
     ]);
     return {
       date: day,
@@ -124,9 +130,7 @@ export class OverviewService {
         openComplaints,
         urgentComplaints,
         papersEndingThisWeek: papersEnding,
-        // Money changes over GH₵ 500 needing a second admin (bookings.adjust) are not built
-        // on the server yet (trip adjustments are always empty), so nothing waits.
-        moneyToApprove: 0,
+        moneyToApprove,
       },
       running,
     };

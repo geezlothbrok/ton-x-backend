@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import type { DriverFeeStatement, Prisma } from '../generated/prisma/client.js';
-import { dueOnFor, isLate, isOpen, mondayOf, owedP } from './ledger.rules.js';
+import { dueOnFor, isLate, isOpen, mondayOf, statementAmountP } from './ledger.rules.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -16,6 +16,8 @@ type Tx = Prisma.TransactionClient;
  *   reaching the server later goes on the current week instead.
  * - A finished week at or below zero (promos came to more than our fee) carries its credit
  *   into the current week.
+ * - A lower driver fee from staff (ARefund) is counted once its trip is on a statement: on
+ *   that statement while it is open, else on the current week (the trip's week was paid).
  */
 @Injectable()
 export class FeesLedger {
@@ -41,7 +43,16 @@ export class FeesLedger {
         distinct: ['driverId'],
       }),
     ]);
-    const ids = new Set([...unbilled.map((b) => b.driverId!), ...credits.map((s) => s.driverId)]);
+    const reliefs = await this.prisma.booking.findMany({
+      where: { adjustments: { some: UNCOUNTED_RELIEF }, feeStatementId: { not: null } },
+      select: { driverId: true },
+      distinct: ['driverId'],
+    });
+    const ids = new Set([
+      ...unbilled.map((b) => b.driverId!),
+      ...credits.map((s) => s.driverId),
+      ...reliefs.map((b) => b.driverId!),
+    ]);
     for (const id of ids) await this.sync(id, now);
   }
 
@@ -73,6 +84,22 @@ export class FeesLedger {
         });
         touched.add(target.id);
       }
+    }
+
+    // Lower driver fees on trips already on a statement, not counted yet.
+    const reliefs = await tx.bookingAdjustment.findMany({
+      where: { ...UNCOUNTED_RELIEF, booking: { driverId, feeStatementId: { not: null } } },
+      select: { id: true, booking: { select: { feeStatement: true } } },
+      orderBy: { appliedAt: 'asc' },
+    });
+    for (const r of reliefs) {
+      const own = r.booking.feeStatement!;
+      const target = isOpen(own) ? own : await this.openFor(tx, driverId, monday, monday);
+      await tx.bookingAdjustment.update({
+        where: { id: r.id },
+        data: { feeStatementId: target.id },
+      });
+      touched.add(target.id);
     }
     for (const id of touched) await this.recount(tx, id);
 
@@ -138,21 +165,25 @@ export class FeesLedger {
     });
   }
 
-  /** Adds the statement up again from its trips and any credit carried into it. */
+  /**
+   * Adds the statement up again from its trips, any credit carried into it and the lower
+   * fees counted on it.
+   */
   private async recount(tx: Tx, id: string): Promise<DriverFeeStatement> {
-    const [trips, carried] = await Promise.all([
+    const [trips, carried, reliefs] = await Promise.all([
       tx.booking.findMany({
         where: { feeStatementId: id },
         select: { subtotalP: true, feeBasisPoints: true, discountP: true, totalP: true },
       }),
       tx.driverFeeStatement.aggregate({ where: { carriedIntoId: id }, _sum: { amountP: true } }),
+      tx.bookingAdjustment.aggregate({ where: { feeStatementId: id }, _sum: { amountP: true } }),
     ]);
     return tx.driverFeeStatement.update({
       where: { id },
       data: {
         trips: trips.length,
         cashP: trips.reduce((sum, b) => sum + b.totalP, 0),
-        amountP: trips.reduce((sum, b) => sum + owedP(b), 0) + (carried._sum.amountP ?? 0),
+        amountP: statementAmountP(trips, carried._sum.amountP ?? 0, reliefs._sum.amountP ?? 0),
       },
     });
   }
@@ -160,3 +191,10 @@ export class FeesLedger {
 
 /** Not received, reported or carried. */
 export const OPEN = { reportedAt: null, receivedAt: null, carriedIntoId: null } as const;
+
+/** A lower driver fee that changed the money but is on no statement yet. */
+const UNCOUNTED_RELIEF = {
+  kind: 'lower_fee',
+  status: 'done',
+  feeStatementId: null,
+} satisfies Prisma.BookingAdjustmentWhereInput;

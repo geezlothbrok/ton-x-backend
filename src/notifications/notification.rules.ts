@@ -71,6 +71,9 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   // Support chat (D-038): the person asked a question and waits for the answer, so it is
   // an account message like a complaint update, not "General" news, and is always sent.
   support_reply: 'essential',
+  // Money off the next trip from staff (D-033): news about their account, like "General";
+  // the app shows the discount when they book anyway.
+  discount_given: 'general',
   // Marketing (D-062): only people who turned "Offers" / "Promotions" on.
   campaign: 'promotions',
   // Only people who turned birthday greetings on; "General" off stops them too.
@@ -336,6 +339,18 @@ export const supportReply = (m: { text: string; to: PhoneApp }): Draft => ({
   link: { pathname: m.to === 'customer' ? '/help/chat' : '/support/chat' },
 });
 
+/**
+ * Staff gave the customer money off their next trip (D-033, wording for approval). A tap
+ * opens the app; the discount shows on the price when they book.
+ */
+export const discountGiven = (d: { amount: number; label: string }): Draft => ({
+  kind: 'discount_given',
+  title: `${money(d.amount)} off your next trip`,
+  body: `${d.label.replace(/[.!?…\s]+$/, '')}. It comes off the price of your next booking.`,
+  icon: 'cash',
+  link: { pathname: '/' },
+});
+
 // Campaigns and birthdays (D-062): staff write the words; a promo code is added at the end.
 
 const withCode = (body: string, code: string | null) => {
@@ -392,6 +407,7 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   trip_removed: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
   complaint_update: { sound: 'general_notification.wav', channel: 'messages' },
   support_reply: { sound: 'general_notification.wav', channel: 'messages' },
+  discount_given: { sound: 'general_notification.wav', channel: 'messages' },
   campaign: { sound: 'general_notification.wav', channel: 'messages' },
   birthday: { sound: 'general_notification.wav', channel: 'messages' },
 };

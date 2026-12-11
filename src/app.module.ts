@@ -38,6 +38,8 @@ import { TeamModule } from './team/team.module.js';
 import { ComplaintsModule } from './complaints/complaints.module.js';
 import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { SupportModule } from './support/support.module.js';
+import { DiscountsModule } from './discounts/discounts.service.js';
+import { AdjustmentsModule } from './adjustments/adjustments.module.js';
 
 /**
  * Root module. Each business domain (auth, users, vehicles, bookings, dispatch, trips, …)
@@ -58,6 +60,8 @@ import { SupportModule } from './support/support.module.js';
     SmsModule,
     EmailModule,
     AuditModule,
+    // Global: bookings, quotes, customers and trip money changes use staff discounts.
+    DiscountsModule,
     AccountsModule,
     HealthModule,
     AuthModule,
@@ -89,6 +93,8 @@ import { SupportModule } from './support/support.module.js';
     SupportModule,
     AdminDriversModule,
     AdminOverviewModule,
+    // Money changes on trips (ARefund, D-029, D-032).
+    AdjustmentsModule,
   ],
 })
 export class AppModule {}

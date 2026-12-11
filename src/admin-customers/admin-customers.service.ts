@@ -4,6 +4,9 @@ import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { DiscountsService } from '../discounts/discounts.service.js';
+import { MAX_DISCOUNT_P } from '../adjustments/adjustment.rules.js';
+import { toCedis } from '../pricing/money.js';
 import type { AccountBlock, BlockLength, Prisma, Staff } from '../generated/prisma/client.js';
 
 export type CustomerFilter = 'all' | 'person' | 'business' | 'blocked';
@@ -39,14 +42,15 @@ function phoneDigits(q: string): string | null {
 }
 
 /**
- * The admin Customers pages (ACustomers, ACustomer). Trip counts, money spent, ratings and
- * discounts come with trips and payments (Phase 4); until then they are zero and empty.
+ * The admin Customers pages (ACustomers, ACustomer). Discounts are real (D-033); trip
+ * counts, money spent and ratings are still zero and empty here.
  */
 @Injectable()
 export class AdminCustomersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly discounts: DiscountsService,
   ) {}
 
   async list(filter: CustomerFilter, q: string, limit: number) {
@@ -149,9 +153,11 @@ export class AdminCustomersService {
       phone: c.user.phone ?? '',
       trips: { rows: [], total: 0, cancelled: 0 },
       spent: 0,
-      discounts: [],
+      discounts: await this.discounts.forCustomer(c.userId),
       rating: { score: 0, count: 0 },
-      maxDiscount: 0,
+      // "Most discount on one trip" (D-033): the Settings starting value until Settings are on
+      // the server.
+      maxDiscount: toCedis(MAX_DISCOUNT_P),
       ...(block && {
         block: {
           length: LENGTH_NAME[block.length],
@@ -218,6 +224,23 @@ export class AdminCustomersService {
         tx,
       );
     });
+    return this.detail(id);
+  }
+
+  /** ACustomer "Give discount" (D-033); answers the customer page. */
+  async giveDiscount(
+    staff: Staff,
+    id: string,
+    body: { amount: number; label: string },
+    client: ClientInfo,
+  ) {
+    await this.discounts.give(staff, id, body.amount, body.label, client);
+    return this.detail(id);
+  }
+
+  /** "Remove" next to a discount; one already used or removed changes nothing. */
+  async removeDiscount(staff: Staff, id: string, discountId: string, client: ClientInfo) {
+    await this.discounts.remove(staff, id, discountId, client);
     return this.detail(id);
   }
 

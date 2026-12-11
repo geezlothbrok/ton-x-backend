@@ -86,7 +86,8 @@ export const adminBookingList = z.object({
   total: z.number().int(),
 });
 
-const adjustment = z.object({
+/** A money change on a trip (ARefund; D-029, D-032). Amounts are cedis. */
+export const adjustmentView = z.object({
   id: z.string(),
   kind: z.enum(['discount', 'lower_fee', 'cash_refund']),
   amount: z.number(),
@@ -95,6 +96,7 @@ const adjustment = z.object({
   byId: z.string(),
   at: z.iso.datetime(),
   status: z.enum(['done', 'waiting_approval', 'declined']),
+  /** The second admin, once decided. */
   decidedBy: z.string().optional(),
 });
 
@@ -116,8 +118,13 @@ export const adminBooking = z.object({
     driverKeeps: z.number(),
     /** Loading time past the free minutes; the driver keeps it, no fee on it (D-053). */
     waitingFee: z.number(),
-    /** Money changes by staff (ARefund); none until they are built. */
-    adjustments: z.array(adjustment),
+    /** Money changes by staff (ARefund), oldest first. */
+    adjustments: z.array(adjustmentView),
+    /**
+     * The most each kind of change can be now (cedis), after the changes already made or
+     * waiting: 0 when it cannot be made (D-029).
+     */
+    limits: z.object({ discount: z.number(), lower_fee: z.number(), cash_refund: z.number() }),
   }),
   events: z.array(
     z.object({

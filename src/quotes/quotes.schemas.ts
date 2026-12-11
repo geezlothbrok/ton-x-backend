@@ -50,4 +50,10 @@ export const quoteView = z.object({
   estimate: z.boolean(),
   /** Fare per truck type id, for every type customers can book now. */
   prices: z.record(z.string(), fare),
+  /**
+   * Money off from staff (D-033), all of it used on the next booking without a promo code,
+   * up to the fare: the total to send is the fare less the smaller of the two. With a code it
+   * waits for a later trip.
+   */
+  discount: z.object({ amount: z.number(), label: z.string() }).optional(),
 });

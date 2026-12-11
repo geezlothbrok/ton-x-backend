@@ -85,6 +85,41 @@ describe('audit summaries (D-035)', () => {
     ).toBe('Changed 2 prices: our fee, Rhino base fare');
   });
 
+  it('describes staff discounts and money changes on trips (D-032, D-033)', () => {
+    expect(
+      summaryOf({
+        ...base,
+        action: 'customer.discount_given',
+        changes: [
+          { field: 'discounts', label: 'Off next trip', before: 'GH₵ 20', after: 'GH₵ 50' },
+          { field: 'label', label: 'Label', before: null, after: 'Sorry for the late truck' },
+        ],
+      }),
+    ).toBe('Gave Ama Owusu money off the next trip (now GH₵ 50): Sorry for the late truck');
+    expect(
+      summaryOf({
+        ...base,
+        action: 'customer.discount_removed',
+        changes: [{ field: 'label', label: 'Label', before: 'Welcome discount', after: null }],
+      }),
+    ).toBe('Removed a discount from Ama Owusu: Welcome discount');
+    const trip = { ...base, resourceType: 'booking', resourceName: 'TX-20501' };
+    const fee = { field: 'lower_fee', label: 'Lower driver fee', before: null, after: 'GH₵ 600' };
+    expect(summaryOf({ ...trip, action: 'booking.adjusted', changes: [fee] })).toBe(
+      'Lower driver fee on TX-20501: GH₵ 600',
+    );
+    expect(summaryOf({ ...trip, action: 'booking.adjustment_requested', changes: [fee] })).toBe(
+      'Asked for lower driver fee of GH₵ 600 on TX-20501; waiting for a second admin',
+    );
+    const asker = { field: 'requestedBy', label: 'Asked by', before: null, after: 'Kojo Appiah' };
+    expect(
+      summaryOf({ ...trip, action: 'booking.adjustment_approved', changes: [fee, asker] }),
+    ).toBe("Approved Kojo Appiah's lower driver fee of GH₵ 600 on TX-20501");
+    expect(
+      summaryOf({ ...trip, action: 'booking.adjustment_declined', changes: [fee, asker] }),
+    ).toBe("Declined Kojo Appiah's lower driver fee of GH₵ 600 on TX-20501");
+  });
+
   it('never puts a phone number or email in the line every viewer sees', () => {
     const phone = summaryOf({
       ...base,

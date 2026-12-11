@@ -9,7 +9,7 @@ import { csvText } from '../common/csv.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma, Staff } from '../generated/prisma/client.js';
 import { toCedis } from '../pricing/money.js';
-import { addDays, owedP, paymentStatusOf, type PaymentStatus } from './ledger.rules.js';
+import { addDays, netOwedP, paymentStatusOf, type PaymentStatus } from './ledger.rules.js';
 import type {
   MarkPaidBody,
   paymentListView,
@@ -49,7 +49,7 @@ function paymentOf(b: Row): Payment | null {
     driverId: b.driverId,
     driver: b.driver?.fullName ?? 'Deleted driver',
     cash: toCedis(b.totalP),
-    fee: toCedis(owedP(b)),
+    fee: toCedis(netOwedP(b)),
     at: (b.completedAt ?? b.deliveredAt ?? b.updatedAt).toISOString(),
     status,
     ...(b.cashCheckedAt && {

@@ -3,6 +3,7 @@ import { monthOf } from '../complaints/complaints.rules.js';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { tripNumber, numberOf } from '../bookings/trip-number.js';
+import { discountsLabel } from '../adjustments/adjustment.rules.js';
 import { apiError } from '../common/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type {
@@ -384,6 +385,7 @@ export class DispatchViews {
         truckType: true,
         vehicle: true,
         promo: true,
+        discountsUsed: { select: { label: true }, orderBy: { createdAt: 'asc' } },
         driver: { include: { presence: true, user: { select: { phone: true } } } },
         events: { where: { kind: 'driver_cancelled' }, orderBy: { at: 'desc' }, take: 1 },
         evidence: { orderBy: { takenAt: 'asc' } },
@@ -485,6 +487,11 @@ export class DispatchViews {
         helpers: b.helpers,
         discount: toCedis(b.discountP),
         ...(b.promo && { promoCode: b.promo.code }),
+        // Staff discounts used on this trip (D-033): their label, or "2 discounts".
+        ...(b.staffDiscountP > 0 &&
+          b.discountsUsed.length > 0 && {
+            discountLabel: discountsLabel(b.discountsUsed.map((d) => d.label)),
+          }),
         waitingFee: toCedis(waitingP),
       },
       // The two loading photos, once the driver started the trip (CPhotos).

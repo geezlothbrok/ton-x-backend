@@ -4,7 +4,7 @@ import { apiError } from '../common/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { PlacesProvider } from '../maps/places.js';
 import { FeesLedger } from '../money/fees-ledger.service.js';
-import { keepP, ymd } from '../money/ledger.rules.js';
+import { netKeepP, ymd } from '../money/ledger.rules.js';
 import { toCedis } from '../pricing/money.js';
 import { REDIS } from '../redis/redis.module.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
@@ -270,9 +270,9 @@ export class PresenceService {
         status: 'completed',
         completedAt: { gte: new Date(now.toISOString().slice(0, 10)) },
       },
-      select: { subtotalP: true, feeBasisPoints: true, waitingFeeP: true },
+      select: { subtotalP: true, feeBasisPoints: true, waitingFeeP: true, feeReliefP: true },
     });
-    return rows.reduce((sum, b) => sum + keepP(b), 0);
+    return rows.reduce((sum, b) => sum + netKeepP(b), 0);
   }
 
   /**

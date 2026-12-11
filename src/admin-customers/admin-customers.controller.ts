@@ -21,6 +21,12 @@ const blockBody = z.object({
   length: z.enum(['7d', '30d', 'review']),
   reason: z.string().max(500),
 });
+const discountBody = z.object({
+  /** Whole cedis. */
+  amount: z.number(),
+  /** What it is for; the customer sees it. */
+  label: z.string().max(200),
+});
 const idParam = new ZodPipe(z.uuid());
 
 /** Admin Customers (ACustomers, ACustomer). */
@@ -81,6 +87,47 @@ export class AdminCustomersController {
     @Client() client: ClientInfo,
   ): Promise<z.infer<typeof customerDetail>> {
     return this.customers.block(auth.staff, id, body.length, body.reason, client);
+  }
+
+  @Post(':id/discounts')
+  @HttpCode(200)
+  @RequirePermission('customers.change')
+  @ApiOperation({
+    summary: 'Give money off the next trip (D-033)',
+    description:
+      'Whole cedis and a label the customer sees (40 letters at most). All open discounts together are at most the most off one trip (`maxDiscount`). They are used together on the customer’s next app booking without a promo code, up to its fare; cancelling that booking gives them back. The customer gets a `discount_given` notification.',
+  })
+  @ApiBody({ schema: apiSchema(discountBody) })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({
+    status: 422,
+    description: '`AMOUNT_INVALID`, `LABEL_NEEDED`, `LABEL_TOO_LONG`, `TOO_MUCH` with `most`',
+  })
+  @Returns(customerDetail)
+  giveDiscount(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id', idParam) id: string,
+    @Body(new ZodPipe(discountBody)) body: z.infer<typeof discountBody>,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof customerDetail>> {
+    return this.customers.giveDiscount(auth.staff, id, body, client);
+  }
+
+  @Delete(':id/discounts/:discountId')
+  @RequirePermission('customers.change')
+  @ApiOperation({
+    summary: 'Remove a discount not used yet',
+    description: 'One already used or removed changes nothing; the answer shows what is left.',
+  })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @Returns(customerDetail)
+  removeDiscount(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id', idParam) id: string,
+    @Param('discountId', idParam) discountId: string,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof customerDetail>> {
+    return this.customers.removeDiscount(auth.staff, id, discountId, client);
   }
 
   @Delete(':id/block')

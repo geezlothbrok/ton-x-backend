@@ -6,9 +6,19 @@ import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { DiscountsService } from '../discounts/discounts.service.js';
+import { adjustmentView } from '../adjustments/adjustments.service.js';
+import {
+  ADJUSTMENT_DONE_WORDS,
+  ADJUSTMENT_LABEL,
+  cedisWords,
+  limitsP,
+} from '../adjustments/adjustment.rules.js';
+import { netKeepP, netOwedP } from '../money/ledger.rules.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import {
   Prisma,
+  type AdjustmentKind,
   type Booking,
   type BookingStatus,
   type BookingStop,
@@ -118,6 +128,7 @@ export class BookingsService {
     private readonly limits: RateLimitService,
     private readonly dispatch: DispatchService,
     private readonly notifications: NotificationsService,
+    private readonly discounts: DiscountsService,
   ) {}
 
   // ——— Customer ———
@@ -177,8 +188,12 @@ export class BookingsService {
           throw apiError(409, 'NOT_ELIGIBLE', { reason: verdict?.reason ?? 'none' });
 
         const subtotalP = price.totalP;
-        let discountP = 0;
+        let discountP: number;
         let promoId: string | null = null;
+        // One at a time (D-033): a promo code, or else the customer's staff discounts, all
+        // together. With a code the discounts wait for a later trip.
+        let staffDiscountP = 0;
+        let discountIds: string[] = [];
         if (body.promoCode) {
           const r = await this.promos.redeem(tx, userId, body.promoCode, {
             subtotalP,
@@ -186,6 +201,11 @@ export class BookingsService {
           });
           discountP = r.discountP;
           promoId = r.promo.id;
+        } else {
+          const r = await this.discounts.take(tx, userId, subtotalP);
+          staffDiscountP = r.discountP;
+          discountIds = r.discountP > 0 ? r.ids : [];
+          discountP = staffDiscountP;
         }
         const totalP = subtotalP - discountP;
         if (toPesewas(body.quotedTotal) !== totalP)
@@ -214,6 +234,7 @@ export class BookingsService {
             helpersFareP: price.helpersP,
             subtotalP,
             discountP,
+            staffDiscountP,
             totalP,
             feeBasisPoints: quote.feeBasisPoints,
             promoId,
@@ -242,6 +263,7 @@ export class BookingsService {
           await tx.promoRedemption.create({
             data: { promoId, customerId: userId, bookingId: created.id, discountP },
           });
+        await this.discounts.markUsed(tx, discountIds, created.id);
         const id = tripNumber(created.number);
         await this.audit.write(
           {
@@ -271,6 +293,16 @@ export class BookingsService {
                       label: 'Promo code',
                       before: null,
                       after: body.promoCode.toUpperCase(),
+                    },
+                  ]
+                : []),
+              ...(staffDiscountP > 0
+                ? [
+                    {
+                      field: 'discount',
+                      label: 'Discount',
+                      before: null,
+                      after: cedisWords(staffDiscountP),
                     },
                   ]
                 : []),
@@ -327,8 +359,10 @@ export class BookingsService {
         },
       });
       if (count === 0) throw apiError(409, 'WRONG_STATE');
-      // The promo code can be used again on another booking.
+      // The promo code can be used again on another booking, and staff discounts come back
+      // for the next trip (D-033).
       await tx.promoRedemption.deleteMany({ where: { bookingId: b.id } });
+      await this.discounts.giveBack(tx, [b.id]);
       await tx.bookingEvent.create({
         data: {
           bookingId: b.id,
@@ -531,7 +565,8 @@ export class BookingsService {
     const where: Prisma.BookingWhereInput = {
       createdAt: { gte: periodStart(q.period) },
       AND: [adminStatusWhere(q.status), searchWhere(q.q)],
-      ...(q.money === 'waiting' && { id: { in: [] } }), // staff money changes are not built yet
+      // Trips with a money change waiting for a second admin (D-032).
+      ...(q.money === 'waiting' && { adjustments: { some: { status: 'waiting_approval' } } }),
     };
     const [rows, total] = await Promise.all([
       this.prisma.booking.findMany({
@@ -574,11 +609,21 @@ export class BookingsService {
         events: { orderBy: { at: 'asc' } },
         driver: { include: { presence: true, user: { select: { phone: true } } } },
         vehicle: true,
+        adjustments: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            requestedBy: { select: { fullName: true } },
+            decidedBy: { select: { fullName: true } },
+          },
+        },
       },
     });
     if (!b) throw apiError(404, 'NOT_FOUND');
     const staffIds = [
-      ...new Set(b.events.filter((e) => e.actorType === 'admin').map((e) => e.actorId)),
+      ...new Set([
+        ...b.events.filter((e) => e.actorType === 'admin').map((e) => e.actorId),
+        ...b.adjustments.map((a) => a.requestedById),
+      ]),
     ];
     const driverIds = [
       ...new Set(
@@ -610,9 +655,10 @@ export class BookingsService {
     const made = b.events.find((e) => e.kind === 'created');
     const bookedBy =
       made?.actorType === 'admin' && made.actorId ? names.staff.get(made.actorId) : undefined;
-    // Promos are paid by TON X: the driver's share is worked out on the fare before the
-    // promo, and the discount comes off what the driver owes (D-050, for the owner).
-    const feeP = Math.round((b.subtotalP * b.feeBasisPoints) / 10_000);
+    // Promos and staff discounts are paid by TON X: the driver's share is worked out on the
+    // fare before them, and the discount comes off what the driver owes (D-050). A lower
+    // driver fee from staff comes off too, and the driver keeps it.
+    const limits = limitsP(b, b.adjustments, await this.discounts.heldP(this.prisma, b.customerId));
     const waiting = adminStatus(b) === 'no_driver';
     return {
       id: tripNumber(b.number),
@@ -631,10 +677,15 @@ export class BookingsService {
         fare: toCedis(b.subtotalP),
         cashToCollect: toCedis(b.totalP),
         feePct: b.feeBasisPoints / 100,
-        feeDriverOwes: toCedis(feeP - b.discountP),
-        driverKeeps: toCedis(b.subtotalP - feeP + b.waitingFeeP),
+        feeDriverOwes: toCedis(netOwedP(b)),
+        driverKeeps: toCedis(netKeepP(b)),
         waitingFee: toCedis(b.waitingFeeP),
-        adjustments: [],
+        adjustments: b.adjustments.map(adjustmentView),
+        limits: {
+          discount: toCedis(limits.discount),
+          lower_fee: toCedis(limits.lower_fee),
+          cash_refund: toCedis(limits.cash_refund),
+        },
       },
       events: b.events.map((e) => ({
         at: e.at.toISOString(),
@@ -967,6 +1018,17 @@ function eventWords(
       return `The driver reported a load problem (${LOAD_ISSUE_WORDS[String(d.reason)] ?? 'other'})`;
     case 'receiver_shared':
       return 'The customer named someone else to receive the goods';
+    // Money changes by staff (ARefund, D-032; wording for approval)
+    case 'money_adjusted':
+      return `${staff} ${ADJUSTMENT_DONE_WORDS[d.kind as AdjustmentKind] ?? 'changed money by'} ${cedisWords(Number(d.amountP))}`;
+    case 'adjustment_requested':
+      return `${staff} asked for a ${cedisWords(Number(d.amountP))} change (${ADJUSTMENT_LABEL[d.kind as AdjustmentKind]?.toLowerCase() ?? 'money'}); waiting for a second admin`;
+    case 'adjustment_approved': {
+      const asker = names.staff.get(String(d.requestedById)) ?? 'staff';
+      return `${staff} approved: ${asker} ${ADJUSTMENT_DONE_WORDS[d.kind as AdjustmentKind] ?? 'changed money by'} ${cedisWords(Number(d.amountP))}`;
+    }
+    case 'adjustment_declined':
+      return `${staff} declined the ${cedisWords(Number(d.amountP))} change; nothing changed`;
     default:
       return kind;
   }

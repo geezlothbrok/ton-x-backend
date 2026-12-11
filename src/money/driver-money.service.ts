@@ -14,10 +14,10 @@ import {
   dueOnFor,
   feeReference,
   isLate,
-  keepP,
   mondayOf,
   MOMO_ID,
-  owedP,
+  netKeepP,
+  netOwedP,
   startOfDay,
   ymd,
 } from './ledger.rules.js';
@@ -45,6 +45,7 @@ export class DriverMoneyService {
           feeBasisPoints: true,
           discountP: true,
           waitingFeeP: true,
+          feeReliefP: true,
           totalP: true,
         },
       }),
@@ -60,9 +61,9 @@ export class DriverMoneyService {
     const days = Array.from({ length: 7 }, (_, i) => ({ date: ymd(addDays(from, i)), keepP: 0 }));
     for (const b of trips) {
       const day = days.find((d) => d.date === ymd(b.completedAt!));
-      if (day) day.keepP += keepP(b);
+      if (day) day.keepP += netKeepP(b);
     }
-    const keep = trips.reduce((sum, b) => sum + keepP(b), 0);
+    const keep = trips.reduce((sum, b) => sum + netKeepP(b), 0);
     const avg = rated._avg.stars;
     return {
       days: days.map((d) => ({ date: d.date, keep: toCedis(d.keepP) })),
@@ -70,7 +71,7 @@ export class DriverMoneyService {
       // Time online is not recorded yet (D-055): the app shows a dash.
       hoursOnline: null,
       cashCollected: toCedis(trips.reduce((sum, b) => sum + b.totalP, 0)),
-      fees: toCedis(trips.reduce((sum, b) => sum + owedP(b), 0)),
+      fees: toCedis(trips.reduce((sum, b) => sum + netOwedP(b), 0)),
       keep: toCedis(keep),
       score: {
         rating: avg === null ? null : Math.round(avg * 10) / 10,
@@ -89,7 +90,13 @@ export class DriverMoneyService {
       const [trips, waiting, last] = await Promise.all([
         tx.booking.findMany({
           where: { feeStatementId: { in: open.map((s) => s.id) } },
-          select: { completedAt: true, subtotalP: true, feeBasisPoints: true, discountP: true },
+          select: {
+            completedAt: true,
+            subtotalP: true,
+            feeBasisPoints: true,
+            discountP: true,
+            feeReliefP: true,
+          },
           orderBy: { completedAt: 'asc' },
         }),
         tx.driverFeeStatement.findMany({
@@ -110,7 +117,7 @@ export class DriverMoneyService {
         const date = ymd(b.completedAt!);
         const d = days.get(date) ?? { trips: 0, amountP: 0 };
         d.trips += 1;
-        d.amountP += owedP(b);
+        d.amountP += netOwedP(b);
         days.set(date, d);
       }
       const sent = waiting[0];

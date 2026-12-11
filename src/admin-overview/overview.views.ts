@@ -26,7 +26,7 @@ export const overview = z.object({
     urgentComplaints: count,
     /** Papers of approved drivers ending in the next 7 days (Trucks). */
     papersEndingThisWeek: count,
-    /** Money changes waiting for a second admin. Always 0: those changes are not built yet. */
+    /** Money changes waiting for a second admin (D-032), not counting the viewer's own. */
     moneyToApprove: count,
   }),
   /** The newest trips under way, up to 10. */

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { apiError } from '../common/api-error.js';
+import { DiscountsService } from '../discounts/discounts.service.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import type { LatLng } from '../maps/geo.js';
 import { RoutingProvider, type Route } from '../maps/routing.js';
@@ -46,6 +47,7 @@ export class QuotesService {
     private readonly limits: RateLimitService,
     private readonly eligibility: EligibilityService,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly discounts: DiscountsService,
   ) {}
 
   async quote(userId: string, body: QuoteBody) {
@@ -87,6 +89,8 @@ export class QuotesService {
       pricingAt: rules.updatedAt.toISOString(),
     };
     await this.redis.set(`quote:${quoteId}`, JSON.stringify(saved), 'EX', QUOTE_SECONDS);
+    // Staff discounts waiting for the next trip (D-033); the booking checks them again.
+    const discount = await this.discounts.summary(userId);
 
     return {
       quoteId,
@@ -107,6 +111,7 @@ export class QuotesService {
           },
         ]),
       ),
+      ...(discount && { discount: { amount: toCedis(discount.amountP), label: discount.label } }),
     };
   }
 

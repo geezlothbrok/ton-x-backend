@@ -89,7 +89,7 @@ describe('admin customers (e2e)', () => {
       spent: 0,
       discounts: [],
       rating: { score: 0, count: 0 },
-      maxDiscount: 0,
+      maxDiscount: 500,
     });
     await viewer.get(`/admin/customers/${randomUUID()}`).expect(404);
     await viewer.get('/admin/customers/not-an-id').expect(400);

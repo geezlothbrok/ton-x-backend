@@ -39,6 +39,36 @@ export const owedP = (b: { subtotalP: number; feeBasisPoints: number; discountP:
 export const keepP = (b: { subtotalP: number; feeBasisPoints: number; waitingFeeP: number }) =>
   b.subtotalP - feeP(b) + b.waitingFeeP;
 
+/**
+ * What the driver owes for one trip after staff lowered the fee ("Lower driver fee",
+ * ARefund). The weekly statements count the lowering as its own line instead (it may land
+ * on a later week when the trip's week was already paid), so this is for showing one trip.
+ */
+export const netOwedP = (b: {
+  subtotalP: number;
+  feeBasisPoints: number;
+  discountP: number;
+  feeReliefP: number;
+}) => owedP(b) - b.feeReliefP;
+
+/** What the driver keeps from one trip, with any lower fee staff gave back. */
+export const netKeepP = (b: {
+  subtotalP: number;
+  feeBasisPoints: number;
+  waitingFeeP: number;
+  feeReliefP: number;
+}) => keepP(b) + b.feeReliefP;
+
+/**
+ * A weekly statement (pesewas): what its trips owe, plus any credit carried in, less the
+ * lower fees counted on it.
+ */
+export const statementAmountP = (
+  trips: readonly { subtotalP: number; feeBasisPoints: number; discountP: number }[],
+  carriedP: number,
+  reliefsP: number,
+) => trips.reduce((sum, b) => sum + owedP(b), 0) + carriedP - reliefsP;
+
 export type FeeStatus = 'to_check' | 'owing' | 'late' | 'received';
 
 export interface StatementState {

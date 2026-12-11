@@ -6,8 +6,11 @@ import {
   isLate,
   keepP,
   mondayOf,
+  netKeepP,
+  netOwedP,
   owedP,
   paymentStatusOf,
+  statementAmountP,
   ymd,
 } from './ledger.rules.js';
 import { csvCell, csvText } from '../common/csv.js';
@@ -107,5 +110,26 @@ describe('CSV', () => {
         [1, 2],
       ]),
     ).toBe('a,b\r\n1,2\r\n');
+  });
+});
+
+describe('lower driver fees from staff (ARefund)', () => {
+  const t = { subtotalP: 45_000, feeBasisPoints: 1500, discountP: 0, waitingFeeP: 500 };
+
+  it('lowers what the driver owes for the trip, and the driver keeps it', () => {
+    expect(netOwedP({ ...t, feeReliefP: 0 })).toBe(owedP(t));
+    expect(netOwedP({ ...t, feeReliefP: 2000 })).toBe(4750);
+    expect(netKeepP({ ...t, feeReliefP: 2000 })).toBe(keepP(t) + 2000);
+    // What the driver keeps and owes still adds up to the cash collected.
+    expect(netOwedP({ ...t, feeReliefP: 2000 }) + netKeepP({ ...t, feeReliefP: 2000 })).toBe(
+      t.subtotalP + t.waitingFeeP - t.discountP,
+    );
+  });
+
+  it('comes off a weekly statement with the credit carried in', () => {
+    expect(statementAmountP([t, t], 0, 0)).toBe(13_500);
+    expect(statementAmountP([t, t], -1000, 2000)).toBe(10_500);
+    // A statement holding only a lowering for an already paid week is a credit.
+    expect(statementAmountP([], 0, 2000)).toBe(-2000);
   });
 });

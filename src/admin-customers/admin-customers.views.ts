@@ -14,7 +14,7 @@ export const customerRow = z.object({
 });
 export const customerList = z.object({ rows: z.array(customerRow), total: z.number().int() });
 
-/** Trips, money, rating and discounts are zero and empty until Phase 4. */
+/** Trips, money and rating are zero and empty here for now; discounts are real (D-033). */
 export const customerDetail = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -36,8 +36,10 @@ export const customerDetail = z.object({
   }),
   spent: z.number(),
   firstTripAt: z.iso.datetime().optional(),
+  /** Open discounts: money off the next trip (D-033). */
   discounts: z.array(z.object({ id: z.string(), amount: z.number(), label: z.string() })),
   rating: z.object({ score: z.number(), count: z.number().int() }),
+  /** Most off one trip, all discounts together (cedis). */
   maxDiscount: z.number(),
   block: z
     .object({

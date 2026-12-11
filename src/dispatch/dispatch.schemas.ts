@@ -238,6 +238,8 @@ export const customerTripView = z.object({
     helpers: z.number().int(),
     discount: z.number(),
     promoCode: z.string().optional(),
+    /** The staff discount's label when the discount is one (D-033), or "2 discounts". */
+    discountLabel: z.string().optional(),
     waitingFee: z.number(),
   }),
   loadingPhotos: z.array(z.object({ label: z.string(), url: z.string().optional() })),

@@ -64,6 +64,7 @@ model User {
   blockedBy     UserBlock[]          @relation("UserBlockOf")
   reviewReports ReviewReport[]
   supportChats  SupportRequest[]
+  discounts     CustomerDiscount[]
 
   @@map("users")
 }
@@ -591,6 +592,10 @@ model Staff {
   greetingsChanged BirthdayGreeting[]   @relation("BirthdayGreetingUpdatedBy")
   supportClosed    SupportRequest[]     @relation("SupportClosedBy")
   supportSent      SupportMessage[]
+  discountsGiven   CustomerDiscount[]   @relation("DiscountGivenBy")
+  discountsRemoved CustomerDiscount[]   @relation("DiscountRemovedBy")
+  adjustmentsAsked BookingAdjustment[]  @relation("AdjustmentRequestedBy")
+  adjustmentsSaid  BookingAdjustment[]  @relation("AdjustmentDecidedBy")
 
   @@map("staff")
 }
@@ -880,6 +885,12 @@ enum BookingEventKind {
   receiver_shared
   /// Staff checked the cash with the customer and marked it paid (APayments, D-055).
   cash_checked
+  /// Money changes by staff (ARefund, D-029, D-032): made at once, asked for (over GH₵ 500,
+  /// waiting for a second admin), approved or declined.
+  money_adjusted
+  adjustment_requested
+  adjustment_approved
+  adjustment_declined
 }
 
 /// One load offered to one driver for 20 seconds (D-049).
@@ -920,7 +931,10 @@ model Booking {
   helpersFareP     Int           @map("helpers_fare_p")
   /// The fare before any promo, in whole cedis.
   subtotalP        Int           @map("subtotal_p")
+  /// Everything off the fare: a promo code, or the customer's staff discounts (D-033).
   discountP        Int           @default(0) @map("discount_p")
+  /// The part of `discountP` from staff discounts (one or the other, never both).
+  staffDiscountP   Int           @default(0) @map("staff_discount_p")
   /// What the customer pays.
   totalP           Int           @map("total_p")
   /// Our fee when booked (basis points).
@@ -971,6 +985,9 @@ model Booking {
   cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   cancelReason     String?       @map("cancel_reason")
   cancelText       String?       @map("cancel_text")
+  /// Staff lowered what the driver owes on this trip ("Lower driver fee", ARefund), pesewas.
+  /// The fee statements count it through `booking_adjustments` (D-055).
+  feeReliefP       Int           @default(0) @map("fee_relief_p")
   /// The week of TON X fees this completed trip is on (D-055); set when fees are added up.
   feeStatementId   String?       @map("fee_statement_id") @db.Uuid
   /// Staff checked the cash with the customer (APayments "Mark paid"), and how.
@@ -998,6 +1015,8 @@ model Booking {
   messages      TripMessage[]
   complaints    Complaint[]
   supportChats  SupportRequest[]
+  adjustments   BookingAdjustment[]
+  discountsUsed CustomerDiscount[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])
@@ -1328,6 +1347,8 @@ model DriverFeeStatement {
   carriedInto DriverFeeStatement?  @relation("FeeCarriedInto", fields: [carriedIntoId], references: [id], onDelete: Restrict)
   carriedFrom DriverFeeStatement[] @relation("FeeCarriedInto")
   bookings    Booking[]
+  /// Lower driver fees counted on this statement.
+  reliefs     BookingAdjustment[]
 
   @@index([driverId, periodStart])
   @@index([dueOn])
@@ -1366,6 +1387,8 @@ enum NotificationKind {
   complaint_update
   /// Support chat: staff answered the person's question (one per staff message).
   support_reply
+  /// Staff gave the customer money off their next trip (D-033).
+  discount_given
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
@@ -2039,4 +2062,84 @@ model SupportMessage {
 
   @@index([requestId, at])
   @@map("support_messages")
+}
+
+// ——— Staff discounts and money changes on trips (D-029, D-032, D-033) ———
+
+/// Money off a customer's next trip: given on the customer page (ACustomer "Give discount")
+/// or from a trip ("Discount on next trip", ARefund). All the customer's open discounts are
+/// used together on their next booking in the app without a promo code, up to its fare.
+/// Cancelling that booking gives them back; nothing ends them by date.
+model CustomerDiscount {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  customerId   String    @map("customer_id") @db.Uuid
+  amountP      Int       @map("amount_p")
+  /// What it is for; the customer sees it (40 letters at most).
+  label        String
+  givenById    String    @map("given_by_id") @db.Uuid
+  /// The trip money change it came from ("Discount on next trip").
+  adjustmentId String?   @unique @map("adjustment_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The booking it was used on; cleared again when that booking is cancelled.
+  usedOnId     String?   @map("used_on_id") @db.Uuid
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(3)
+  /// Staff removed it before it was used (a mistake undone).
+  removedAt    DateTime? @map("removed_at") @db.Timestamptz(3)
+  removedById  String?   @map("removed_by_id") @db.Uuid
+
+  customer   User               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  givenBy    Staff              @relation("DiscountGivenBy", fields: [givenById], references: [id], onDelete: Restrict)
+  removedBy  Staff?             @relation("DiscountRemovedBy", fields: [removedById], references: [id], onDelete: SetNull)
+  usedOn     Booking?           @relation(fields: [usedOnId], references: [id], onDelete: SetNull)
+  adjustment BookingAdjustment? @relation(fields: [adjustmentId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+  @@index([usedOnId])
+  @@map("customer_discounts")
+}
+
+/// ARefund kinds: money off the customer's next trip, less fee for the driver, or cash paid
+/// back to the customer at the office.
+enum AdjustmentKind {
+  discount
+  lower_fee
+  cash_refund
+}
+
+enum AdjustmentStatus {
+  done
+  /// Over GH₵ 500: changes nothing until a different staff member approves it (D-032).
+  waiting_approval
+  declined
+}
+
+/// A money change staff made on a trip (ARefund). Amounts are pesewas.
+model BookingAdjustment {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  bookingId      String           @map("booking_id") @db.Uuid
+  kind           AdjustmentKind
+  amountP        Int              @map("amount_p")
+  reason         String
+  status         AdjustmentStatus
+  requestedById  String           @map("requested_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The second staff member who approved or declined it.
+  decidedById    String?          @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?        @map("decided_at") @db.Timestamptz(3)
+  /// When it changed the money: at once, or when approved.
+  appliedAt      DateTime?        @map("applied_at") @db.Timestamptz(3)
+  /// A lower driver fee: the weekly statement it lowered (D-055). Empty until the driver's
+  /// fees are next added up after the trip is completed.
+  feeStatementId String?          @map("fee_statement_id") @db.Uuid
+
+  booking      Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  requestedBy  Staff               @relation("AdjustmentRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    Staff?              @relation("AdjustmentDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  feeStatement DriverFeeStatement? @relation(fields: [feeStatementId], references: [id], onDelete: Restrict)
+  discount     CustomerDiscount?
+
+  @@index([bookingId, createdAt])
+  @@index([status])
+  @@index([feeStatementId])
+  @@map("booking_adjustments")
 }

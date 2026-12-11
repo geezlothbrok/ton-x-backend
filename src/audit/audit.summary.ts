@@ -73,6 +73,16 @@ const WORDS: Record<string, Words> = {
   'customer.policies_accepted': (e) => `Agreed to ${labels(e) || 'the policies'}`,
   'customer.blocked': (e) => `Blocked ${nameOf(e)}`,
   'customer.unblocked': (e) => `Lifted the block on ${nameOf(e)}`,
+  // Staff discounts (D-033): "Gave Ama Owusu GH₵ 20 off the next trip"
+  'customer.discount_given': (e) => {
+    const was = e.changes.find((c) => c.field === 'discounts');
+    const label = after(e, 'Label');
+    return `Gave ${nameOf(e)} money off the next trip${was ? ` (now ${was.after})` : ''}${label ? `: ${label}` : ''}`;
+  },
+  'customer.discount_removed': (e) => {
+    const label = e.changes.find((c) => c.field === 'label')?.before;
+    return `Removed a discount from ${nameOf(e)}${label ? `: ${label}` : ''}`;
+  },
   'customer.account_deleted': () => 'Deleted their customer account',
   // Drivers
   'driver.profile_changed': (e) =>
@@ -138,6 +148,25 @@ const WORDS: Record<string, Words> = {
   // The trip (D-053)
   'booking.completed': (e) => `Confirmed the cash for ${nameOf(e)}`,
   'booking.pin_unlocked': (e) => `Unlocked the loading PIN of ${nameOf(e)}`,
+  // Money changes on a trip (ARefund, D-032): the first change is the kind and the amount.
+  'booking.adjusted': (e) => {
+    const c = e.changes[0];
+    return c ? `${c.label} on ${nameOf(e)}: ${c.after ?? ''}` : `Changed money on ${nameOf(e)}`;
+  },
+  'booking.adjustment_requested': (e) => {
+    const c = e.changes[0];
+    return `Asked for ${c ? `${c.label.toLowerCase()} of ${c.after ?? ''}` : 'a money change'} on ${nameOf(e)}; waiting for a second admin`;
+  },
+  'booking.adjustment_approved': (e) => {
+    const c = e.changes[0];
+    const by = after(e, 'Asked by');
+    return `Approved ${by ? `${by}'s ` : 'the '}${c ? `${c.label.toLowerCase()} of ${c.after ?? ''}` : 'money change'} on ${nameOf(e)}`;
+  },
+  'booking.adjustment_declined': (e) => {
+    const c = e.changes[0];
+    const by = after(e, 'Asked by');
+    return `Declined ${by ? `${by}'s ` : 'the '}${c ? `${c.label.toLowerCase()} of ${c.after ?? ''}` : 'money change'} on ${nameOf(e)}`;
+  },
   // Truck types
   'truck_type.created': (e) => `Added the truck type ${nameOf(e)}`,
   'truck_type.changed': (e) =>
