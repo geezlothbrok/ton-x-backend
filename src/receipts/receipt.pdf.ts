@@ -14,7 +14,9 @@ export interface ReceiptData {
   customer: string;
   driver: string;
   truck: { name: string; plate: string; image: string };
-  places: { title: string; subtitle: string }[];
+  places: { title: string; subtitle: string; lat: number; lng: number }[];
+  /** The truck's track from loading to delivery, oldest first; empty draws straight lines. */
+  path: { lat: number; lng: number }[];
   distanceKm: number;
   durationMin: number;
   goods: { kind: string; weight: string; helpers: number };
@@ -37,6 +39,9 @@ const C = {
   divider: '#E1E6EB',
   surface: '#F3F5F8',
   white: '#FFFFFF',
+  // The apps' map style (light land, faint streets).
+  mapLand: '#EEF1F4',
+  mapGrid: '#E2E7EC',
 };
 
 const ASSETS = fileURLToPath(new URL('../../assets/', import.meta.url));
@@ -161,41 +166,40 @@ export function receiptPdf(r: ReceiptData): Promise<Buffer> {
       valign: 'center',
     });
 
-  // ── Route: a dot for the pickup, a square for the drop-off, a line between.
+  // ── Route: the trip on a small map on the left, the places on the right.
   y += cardH + 30;
   doc.font('semibold').fontSize(12).fillColor(C.navy).text('Route', M, y);
   y += 24;
   const rowH = 40;
   const n = r.places.length;
+  const mapW = Math.round(inner * 0.48);
+  const mapH = Math.max(150, n * rowH);
+  drawTripMap(doc, r, M, y, mapW, mapH);
+  const lx = M + mapW + 22;
+  const lw = inner - mapW - 22;
+  const ly = y + Math.max(0, (mapH - n * rowH) / 2) + 8;
   if (n > 1)
     doc
-      .moveTo(M + 6, y + 8)
-      .lineTo(M + 6, y + (n - 1) * rowH + 6)
+      .moveTo(lx + 6, ly + 8)
+      .lineTo(lx + 6, ly + (n - 1) * rowH + 6)
       .lineWidth(1.5)
       .strokeColor(C.divider)
       .stroke();
   r.places.forEach((p, i) => {
-    const py = y + i * rowH;
-    if (i === n - 1) doc.rect(M + 1, py + 2, 10, 10).fill(C.orange);
-    else if (i === 0) doc.circle(M + 6, py + 7, 5).fill(C.navy);
-    else
-      doc
-        .circle(M + 6, py + 7, 4)
-        .lineWidth(1.5)
-        .strokeColor(C.navy)
-        .fillAndStroke(C.white, C.navy);
+    const py = ly + i * rowH;
+    placeMark(doc, i, n, lx + 6, py + 7);
     doc
       .font('semibold')
       .fontSize(11)
       .fillColor(C.navy)
-      .text(p.title, M + 24, py, { width: inner - 24, lineBreak: false, ellipsis: true });
+      .text(p.title, lx + 22, py, { width: lw - 22, lineBreak: false, ellipsis: true });
     doc
       .font('regular')
       .fontSize(9.5)
       .fillColor(C.muted)
-      .text(p.subtitle, M + 24, py + 15, { width: inner - 24, lineBreak: false, ellipsis: true });
+      .text(p.subtitle, lx + 22, py + 15, { width: lw - 22, lineBreak: false, ellipsis: true });
   });
-  y += n * rowH + 14;
+  y += mapH + 22;
 
   // ── Trip facts, two columns of label and value.
   const rule = (at: number) =>
@@ -301,4 +305,84 @@ export function receiptPdf(r: ReceiptData): Promise<Buffer> {
 
   doc.end();
   return done;
+}
+
+/** The pickup's dot, a stop's ring, the drop-off's square (as in the apps' route summary). */
+function placeMark(doc: PDFKit.PDFDocument, i: number, n: number, x: number, y: number) {
+  if (i === n - 1)
+    doc
+      .rect(x - 5, y - 5, 10, 10)
+      .lineWidth(2)
+      .fillAndStroke(C.orange, C.white);
+  else if (i === 0) doc.circle(x, y, 5.5).lineWidth(2).fillAndStroke(C.navy, C.white);
+  else doc.circle(x, y, 4.5).lineWidth(1.5).fillAndStroke(C.white, C.navy);
+}
+
+/**
+ * The trip only: the truck's track (or straight lines between the places when there is
+ * none) drawn to fit a rounded panel in the map's colours, with the places marked. No map
+ * tiles: nothing about the trip leaves the server to draw it.
+ */
+function drawTripMap(
+  doc: PDFKit.PDFDocument,
+  r: ReceiptData,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const marks = r.places.map((p) => ({ lat: p.lat, lng: p.lng }));
+  const line = r.path.length > 1 ? r.path : marks;
+  const all = [...line, ...marks];
+  const lat0 = (Math.min(...all.map((p) => p.lat)) + Math.max(...all.map((p) => p.lat))) / 2;
+  const k = Math.cos((lat0 * Math.PI) / 180);
+  const px = (p: { lat: number; lng: number }) => p.lng * k;
+  const py = (p: { lat: number; lng: number }) => -p.lat;
+  const xs = all.map(px);
+  const ys = all.map(py);
+  // At least about 600 m across, so a short trip is not drawn huge.
+  const minSpan = 0.0055;
+  const spanX = Math.max(Math.max(...xs) - Math.min(...xs), minSpan);
+  const spanY = Math.max(Math.max(...ys) - Math.min(...ys), minSpan);
+  const pad = 22;
+  const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanY);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const at = (p: { lat: number; lng: number }): [number, number] => [
+    x + w / 2 + (px(p) - cx) * scale,
+    y + h / 2 + (py(p) - cy) * scale,
+  ];
+
+  doc.save();
+  doc.roundedRect(x, y, w, h, 12).clip();
+  doc.rect(x, y, w, h).fill(C.mapLand);
+  // A light street grid, so the panel reads as a map without claiming real streets.
+  doc.lineWidth(0.6).strokeColor(C.mapGrid);
+  for (let gx = x + 18; gx < x + w; gx += 26)
+    doc
+      .moveTo(gx, y)
+      .lineTo(gx, y + h)
+      .stroke();
+  for (let gy = y + 14; gy < y + h; gy += 26)
+    doc
+      .moveTo(x, gy)
+      .lineTo(x + w, gy)
+      .stroke();
+
+  const trace = () => {
+    const [first, ...rest] = line.map(at);
+    doc.moveTo(first[0], first[1]);
+    for (const [lx, ly] of rest) doc.lineTo(lx, ly);
+  };
+  doc.lineJoin('round').lineCap('round');
+  trace();
+  doc.lineWidth(7).strokeColor(C.navy).stroke();
+  trace();
+  doc.lineWidth(4).strokeColor(C.orange).stroke();
+  marks.forEach((m, i) => {
+    const [mx, my] = at(m);
+    placeMark(doc, i, marks.length, mx, my);
+  });
+  doc.restore();
+  doc.roundedRect(x, y, w, h, 12).lineWidth(1).strokeColor(C.divider).stroke();
 }

@@ -16,6 +16,8 @@ import {
 
 /** Receipt downloads a minute from one address. */
 const DOWNLOADS_PER_MINUTE = 30;
+/** Track points drawn on the receipt's map at most. */
+const TRACK_POINTS = 400;
 
 /**
  * Receipt PDFs (CReceipt "Download PDF"). The app asks for a link while signed in; the link
@@ -70,7 +72,10 @@ export class ReceiptsService {
       places: [trip.pickup, ...trip.stops, trip.dropoff].map((s) => ({
         title: s.title,
         subtitle: s.subtitle,
+        lat: s.coord.latitude,
+        lng: s.coord.longitude,
       })),
+      path: await this.track(claim.u, trip.id),
       distanceKm: trip.distanceKm,
       durationMin: trip.durationMin,
       goods: {
@@ -85,5 +90,25 @@ export class ReceiptsService {
       cancelFee: trip.cancelled?.fee ?? 0,
     });
     return { file, fileName: `TONX-receipt-${trip.id}.pdf` };
+  }
+
+  /**
+   * The truck's saved track from loading to delivery, thinned to at most TRACK_POINTS.
+   * Empty for a trip that never left (cancelled) or has no saved points.
+   */
+  private async track(customerId: string, trip: string) {
+    const b = await this.prisma.booking.findFirst({
+      where: { number: Number(trip.replace(/^TX-/i, '')), customerId },
+      select: { id: true, loadedAt: true, deliveredAt: true, arrivedDropoffAt: true },
+    });
+    const end = b?.deliveredAt ?? b?.arrivedDropoffAt;
+    if (!b?.loadedAt || !end) return [];
+    const points = await this.prisma.driverLocationPoint.findMany({
+      where: { bookingId: b.id, recordedAt: { gte: b.loadedAt, lte: end } },
+      select: { lat: true, lng: true },
+      orderBy: { recordedAt: 'asc' },
+    });
+    const step = Math.ceil(points.length / TRACK_POINTS) || 1;
+    return points.filter((_p, i) => i % step === 0 || i === points.length - 1);
   }
 }
