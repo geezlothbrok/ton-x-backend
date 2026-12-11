@@ -18,6 +18,8 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
+# Fonts and truck pictures for receipt PDFs (src/receipts).
+COPY --from=build --chown=node:node /app/assets ./assets
 COPY --chown=node:node package.json ./
 USER node
 EXPOSE 3000

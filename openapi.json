@@ -43393,6 +43393,107 @@
           "app config"
         ]
       }
+    },
+    "/api/v1/trips/{id}/receipt-link": {
+      "post": {
+        "description": "Paid trips and trips the customer cancelled. Totals only (D-078). The link needs no sign-in, so it is short-lived and made only for the signed-in customer’s own trip.",
+        "operationId": "ReceiptLink_link",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "fileName": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "fileName",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`NOT_FINISHED` (not paid or cancelled yet)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A 5-minute link to the trip’s receipt PDF, for the phone’s browser",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/api/v1/receipts/{token}": {
+      "get": {
+        "operationId": "ReceiptPdf_pdf",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF (A4, one page)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`LINK_ENDED` (older than 5 minutes, or not a real link)"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS` with `retryAfter` (30 a minute per address)"
+          }
+        },
+        "summary": "The receipt PDF (from a receipt link; no sign-in)",
+        "tags": [
+          "receipts"
+        ]
+      }
     }
   },
   "info": {
