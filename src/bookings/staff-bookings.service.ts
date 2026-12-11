@@ -10,7 +10,7 @@ import { DispatchService } from '../dispatch/dispatch.service.js';
 import { SEARCH_SECONDS } from '../dispatch/rules.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import { Prisma, type Staff } from '../generated/prisma/client.js';
-import { straightKm } from '../maps/geo.js';
+import { SAME_PLACE_KM, straightKm } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
 import { toCedis, toPesewas } from '../pricing/money.js';
 import { QuotesService } from '../quotes/quotes.service.js';
@@ -30,7 +30,6 @@ const BOOKINGS_PER_HOUR = 60;
 /** Place searches per staff member per minute (the search runs as they type). */
 const PLACES_PER_MIN = 120;
 /** A pickup and drop-off closer than this are the same place. */
-const SAME_PLACE_KM = 0.05;
 
 const coordOf = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng });
 const hashOf = (body: StaffBookingBody) =>

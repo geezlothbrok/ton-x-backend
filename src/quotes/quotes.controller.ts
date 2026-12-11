@@ -42,6 +42,10 @@ export class QuotesController {
       'Worked out on the server from the saved prices and a road route. A booking made with `quoteId` within 15 minutes keeps these prices.',
   })
   @ApiBody({ schema: apiSchema(quoteBody) })
+  @ApiResponse({
+    status: 422,
+    description: '`SAME_PLACE` (pickup and drop-off under 50 m apart), `REGION_CLOSED`',
+  })
   @ApiResponse({ status: 429, description: '`TOO_MANY_QUOTES`' })
   @Returns(quoteView)
   quote(

@@ -4,7 +4,7 @@ import type { Redis } from 'ioredis';
 import { apiError } from '../common/api-error.js';
 import { DiscountsService } from '../discounts/discounts.service.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
-import type { LatLng } from '../maps/geo.js';
+import { SAME_PLACE_KM, straightKm, type LatLng } from '../maps/geo.js';
 import { RoutingProvider, type Route } from '../maps/routing.js';
 import { toCedis, wholeCedis } from '../pricing/money.js';
 import { PricingService } from '../pricing/pricing.service.js';
@@ -69,6 +69,10 @@ export class QuotesService {
     if (closed) throw apiError(422, 'REGION_CLOSED', { region: closed });
 
     const points = [body.pickup, ...body.stops, body.dropoff];
+    // Every place on the pickup's spot: nothing to carry anywhere. A round trip through a
+    // stop (back to the pickup) is still a trip.
+    if (points.every((p) => straightKm(body.pickup, p) < SAME_PLACE_KM))
+      throw apiError(422, 'SAME_PLACE');
     const route = await this.routeFor(points);
     const distanceKm = Math.max(1, Math.round(route.distanceM / 1000));
     const durationMin = Math.max(5, Math.round(route.durationS / 60));

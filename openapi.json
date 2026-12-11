@@ -10214,6 +10214,9 @@
           "401": {
             "description": "`NOT_SIGNED_IN`"
           },
+          "422": {
+            "description": "`SAME_PLACE` (pickup and drop-off under 50 m apart), `REGION_CLOSED`"
+          },
           "429": {
             "description": "`TOO_MANY_QUOTES`"
           }

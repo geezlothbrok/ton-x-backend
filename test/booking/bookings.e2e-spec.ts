@@ -144,6 +144,16 @@ describe('bookings (e2e)', () => {
   const book = (who: SignedInUser, body: object, k = key()) =>
     who.as.post('/bookings').set('Idempotency-Key', k).send(body);
 
+  it('refuses to price a trip that goes nowhere, but not a round trip through a stop', async () => {
+    const near = { latitude: ABOSSEY.latitude + 0.0002, longitude: ABOSSEY.longitude };
+    const res = await customer.as
+      .post('/quotes')
+      .send({ pickup: ABOSSEY, dropoff: near })
+      .expect(422);
+    expect(res.body.code).toBe('SAME_PLACE');
+    await quote(customer, { dropoff: near, stops: [COMMUNITY_1] });
+  });
+
   it('marks which truck types can take the journey (Spec §18)', async () => {
     const q = await quote(customer);
     expect(q.prices[light]).toMatchObject({ eligible: true });

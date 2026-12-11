@@ -23,6 +23,9 @@ export function straightKm(a: LatLng, b: LatLng): number {
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
 
+/** Pickup and drop-off closer than this are the same place: no trip to price. */
+export const SAME_PLACE_KM = 0.05;
+
 /** Straight-line distance in metres. */
 export const metresBetween = (a: LatLng, b: LatLng) => straightKm(a, b) * 1000;
 
