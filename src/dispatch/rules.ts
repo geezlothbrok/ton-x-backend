@@ -106,14 +106,18 @@ export function headingOf(h?: number | null): number | null {
   return Math.round(h) % 360;
 }
 
+/** Below this speed (m/s, walking pace) a heading of 0 says nothing about the direction. */
+export const HEADING_MIN_SPEED = 1;
+
 /**
  * The phone's own heading when it can be used (D-076). Many phones, and the Android
- * emulator, send no heading or 0 with no speed when they do not know it.
+ * emulator, send no heading, or 0 with no speed or a tiny one, when they do not know it.
  */
 export function phoneHeading(p: Pick<Point, 'heading' | 'speed'>): number | null {
   const h = headingOf(p.heading);
   if (h === null) return null;
-  const moving = typeof p.speed === 'number' && Number.isFinite(p.speed) && p.speed > 0;
+  const moving =
+    typeof p.speed === 'number' && Number.isFinite(p.speed) && p.speed >= HEADING_MIN_SPEED;
   return h === 0 && !moving ? null : h;
 }
 

@@ -122,12 +122,15 @@ describe('the truck’s heading when the phone sends none (D-076)', () => {
     });
   });
 
-  it('treats no heading, -1, or 0 without speed as unknown', () => {
+  it('treats no heading, -1, or 0 without speed (or below walking pace) as unknown', () => {
     expect(phoneHeading({ heading: null, speed: 5 })).toBeNull();
     expect(phoneHeading({ heading: undefined })).toBeNull();
     expect(phoneHeading({ heading: -1, speed: 5 })).toBeNull();
     expect(phoneHeading({ heading: 0, speed: 0 })).toBeNull();
     expect(phoneHeading({ heading: 0, speed: null })).toBeNull();
+    // The Android emulator sends a tiny speed with heading 0.
+    expect(phoneHeading({ heading: 0, speed: 0.01 })).toBeNull();
+    expect(headingFor(p(east.latitude, east.longitude, 0, 0.01), kaneshie, 10).heading).toBe(90);
   });
 
   it('works out the direction from where it was last worked out, after 15 m', () => {
