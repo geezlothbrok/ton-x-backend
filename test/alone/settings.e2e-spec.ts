@@ -213,6 +213,37 @@ describe('admin settings (e2e)', () => {
     await give(100).expect(200);
   });
 
+  it('a region turned off takes no quotes or bookings from customers there', async () => {
+    const who = await phoneSignIn(ctx, nextIp(), 'customer');
+    const quote = () => who.as.post('/quotes').send({ pickup: ABOSSEY, dropoff: COMMUNITY_1 });
+    const before = (await quote().expect(200)).body as { quoteId: string };
+    const s = await current();
+    await save({ regions: s.regions.map((r) => ({ ...r, on: r.id !== 'greater-accra' })) });
+    expect((await quote().expect(422)).body).toEqual({
+      code: 'REGION_CLOSED',
+      region: 'Greater Accra',
+    });
+    // A quote from before is refused at booking too.
+    const typeId = (await ctx.prisma.truckType.findFirstOrThrow({ where: { hidden: false } })).id;
+    const refused = await who.as
+      .post('/bookings')
+      .set('Idempotency-Key', `k_${randomBytes(9).toString('base64url')}`)
+      .send({
+        quoteId: before.quoteId,
+        truckTypeId: typeId,
+        pickup: place('Abossey Okai', ABOSSEY),
+        dropoff: place('Community 1', COMMUNITY_1),
+        stops: [],
+        goods: { kind: 'spare-parts', weight: 'under-1t', helpers: 0, note: '', photoCount: 0 },
+        when: { mode: 'now' },
+        quotedTotal: 1,
+      })
+      .expect(422);
+    expect(refused.body).toMatchObject({ code: 'REGION_CLOSED' });
+    await save({ regions: s.regions.map((r) => ({ ...r, on: true })) });
+    await quote().expect(200);
+  });
+
   it('dispatch uses the search distances and seconds to accept', async () => {
     const name = `Test settings dispatch ${randomBytes(3).toString('hex')}`;
     const type = await ctx.prisma.truckType.create({

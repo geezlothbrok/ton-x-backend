@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { regionOf } from '../campaigns/campaign.rules.js';
 import type { z } from 'zod';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -8,6 +9,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { AppSettings, Staff } from '../generated/prisma/client.js';
 import {
   DEFAULT_SETTINGS,
+  regionId,
   regionsOf,
   settingsChanges,
   settingsProblem,
@@ -63,6 +65,17 @@ export class SettingsService {
       if (this.cached?.value === value) this.cached = null;
     });
     return value;
+  }
+
+  /**
+   * The region of a pickup when staff turned that region off (customers there cannot book,
+   * as the Settings page says), or null when it is open. Region = nearest regional capital.
+   */
+  async closedRegionAt(lat: number, lng: number): Promise<string | null> {
+    const { regionsOff } = await this.current();
+    if (regionsOff.length === 0) return null;
+    const name = regionOf(lat, lng);
+    return regionsOff.includes(regionId(name)) ? name : null;
   }
 
   /** Forget the copy (tests that change the row directly). */

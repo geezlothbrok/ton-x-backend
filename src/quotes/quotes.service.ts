@@ -11,6 +11,7 @@ import { PricingService } from '../pricing/pricing.service.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { REDIS } from '../redis/redis.module.js';
 import type { QuoteBody } from './quotes.schemas.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 /** A booking can use a quote's prices for this long (D-049). */
 export const QUOTE_SECONDS = 15 * 60;
@@ -48,11 +49,16 @@ export class QuotesService {
     private readonly eligibility: EligibilityService,
     @Inject(REDIS) private readonly redis: Redis,
     private readonly discounts: DiscountsService,
+    private readonly settings: SettingsService,
   ) {}
 
   async quote(userId: string, body: QuoteBody) {
     const hit = await this.limits.hit(`quote:${userId}`, QUOTES_PER_10_MIN, 600);
     if (!hit.allowed) throw apiError(429, 'TOO_MANY_QUOTES', { retryAfter: hit.retryAfterSec });
+
+    // Settings: a region staff turned off takes no bookings (D-037).
+    const closed = await this.settings.closedRegionAt(body.pickup.latitude, body.pickup.longitude);
+    if (closed) throw apiError(422, 'REGION_CLOSED', { region: closed });
 
     const points = [body.pickup, ...body.stops, body.dropoff];
     const route = await this.routeFor(points);

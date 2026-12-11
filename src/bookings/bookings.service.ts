@@ -1,3 +1,4 @@
+import { SettingsService } from '../settings/settings.service.js';
 import { createHash } from 'node:crypto';
 import { regionOf } from '../campaigns/campaign.rules.js';
 import { Injectable } from '@nestjs/common';
@@ -129,6 +130,7 @@ export class BookingsService {
     private readonly dispatch: DispatchService,
     private readonly notifications: NotificationsService,
     private readonly discounts: DiscountsService,
+    private readonly settings: SettingsService,
   ) {}
 
   // ——— Customer ———
@@ -162,6 +164,12 @@ export class BookingsService {
     const quote = await this.quotes.saved(userId, body.quoteId);
     if (!quote) throw apiError(409, 'QUOTE_ENDED');
     this.sameRoute(quote, body);
+    // The region may have been turned off since the quote (D-037).
+    const closed = await this.settings.closedRegionAt(
+      body.pickup.coord.latitude,
+      body.pickup.coord.longitude,
+    );
+    if (closed) throw apiError(422, 'REGION_CLOSED', { region: closed });
     const price = quote.prices[body.truckTypeId];
     const type = await this.prisma.truckType.findUnique({ where: { id: body.truckTypeId } });
     if (!price || !type || type.hidden) throw apiError(409, 'TRUCK_UNAVAILABLE');
