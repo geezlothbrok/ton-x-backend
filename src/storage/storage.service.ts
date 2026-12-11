@@ -15,6 +15,13 @@ import type { Env } from '../config/env.js';
 export const LINK_SECONDS = 300;
 
 /**
+ * Links are signed as of the start of the current minute, so a screen that asks again every
+ * second gets the same link (a new one each time made the picture reload and never show).
+ * The extra minute keeps every link working for at least LINK_SECONDS from when it is given.
+ */
+const LINK_STEP_SECONDS = 60;
+
+/**
  * Private file storage over the Amazon S3 protocol (SeaweedFS locally, D-045). Nothing in
  * the bucket is public: the API writes files after checking them, and staff open them
  * through links that stop working after LINK_SECONDS.
@@ -82,8 +89,10 @@ export class StorageService implements OnModuleInit, OnApplicationShutdown {
     );
   }
 
-  /** A link that opens the file for LINK_SECONDS, shown in the browser, never cached. */
+  /** A link that opens the file for at least LINK_SECONDS, shown in the browser, never cached. */
   async link(key: string): Promise<string> {
+    const step = LINK_STEP_SECONDS * 1000;
+    const signingDate = new Date(Math.floor(Date.now() / step) * step);
     return getSignedUrl(
       this.s3,
       new GetObjectCommand({
@@ -92,7 +101,7 @@ export class StorageService implements OnModuleInit, OnApplicationShutdown {
         ResponseContentDisposition: 'inline',
         ResponseCacheControl: 'private, no-store',
       }),
-      { expiresIn: LINK_SECONDS },
+      { expiresIn: LINK_SECONDS + LINK_STEP_SECONDS, signingDate },
     );
   }
 
