@@ -32,7 +32,13 @@ import { PromosService } from '../promos/promos.service.js';
 import { QuotesService, type SavedQuote } from '../quotes/quotes.service.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { DispatchService, WITH_DRIVER } from '../dispatch/dispatch.service.js';
-import { LATER_CURRENT_MINUTES, SEARCH_SECONDS, searchProgress } from '../dispatch/rules.js';
+import {
+  LATER_CURRENT_MINUTES,
+  minutesFor,
+  roadKm,
+  SEARCH_SECONDS,
+  searchProgress,
+} from '../dispatch/rules.js';
 import { customerCancelled } from '../notifications/notification.rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { tripPeople } from '../notifications/trip-people.js';
@@ -538,10 +544,35 @@ export class BookingsService {
       take: 100,
     });
     const now = Date.now();
+    // Where the trucks of moving trips are, for the minutes on the orange card.
+    const moving = rows.filter(
+      (b) => b.driverId && (b.status === 'accepted' || b.status === 'in_transit'),
+    );
+    const positions = new Map(
+      (moving.length
+        ? await this.prisma.driverPresence.findMany({
+            where: { driverId: { in: moving.map((b) => b.driverId as string) } },
+            select: { driverId: true, lat: true, lng: true },
+          })
+        : []
+      ).map((p) => [p.driverId, p]),
+    );
     return rows.map((b) => {
       const { pickup, dropoff } = this.ends(b.stops);
       const stage = LIST_STAGE[b.status];
       const onTheWay = stage !== undefined && (b.status !== 'accepted' || isCurrent(b, now));
+      const p = b.driverId ? positions.get(b.driverId) : undefined;
+      const target = stage === 'to_pickup' ? pickup : stage === 'in_transit' ? dropoff : undefined;
+      // Same estimate as the trip screen (D-051), to the pickup or the drop-off.
+      const etaMin =
+        onTheWay && target && p?.lat != null && p.lng != null
+          ? minutesFor(
+              roadKm(
+                { latitude: p.lat, longitude: p.lng },
+                { latitude: target.lat, longitude: target.lng },
+              ),
+            )
+          : undefined;
       const firstName = b.driver?.fullName?.trim().split(/\s+/)[0];
       // Closed as not paid (DISPUTED) is a delivered trip on the customer's list.
       const done = b.status === 'completed' || b.status === 'disputed';
@@ -564,6 +595,7 @@ export class BookingsService {
         date: (scope === 'active' ? (b.pickupAt ?? b.createdAt) : b.createdAt).toISOString(),
         ...(onTheWay && stage && { tripStatus: stage }),
         ...(firstName && { driverFirstName: firstName }),
+        ...(etaMin !== undefined && { etaMin }),
       };
     });
   }
