@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { AdminFeesService } from '../../src/money/admin-fees.service.js';
+import { FeeReminderRunner } from '../../src/money/fee-reminder.runner.js';
 import { createTestApp } from '../setup/app.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { uniquePlate } from '../setup/drivers.js';
@@ -292,6 +294,43 @@ describe('money (e2e)', () => {
     expect((await adminFees(d.name)).rows).toEqual([
       expect.objectContaining({ amount: 35, status: 'owing' }),
     ]);
+  });
+
+  it('reminds drivers by itself before, on and after the due day, once a day (D-086)', async () => {
+    const d = await driver();
+    await trip(d, { daysAgo: 14 });
+    await fees(d);
+    const st = await ctx.prisma.driverFeeStatement.findFirstOrThrow({
+      where: { driverId: d.userId, amountP: { gt: 0 } },
+    });
+    const at = (days: number, hour = 10) =>
+      new Date(st.dueOn.getTime() + days * DAY + hour * 3_600_000);
+    const auto = ctx.app.get(AdminFeesService);
+    const runner = ctx.app.get(FeeReminderRunner);
+
+    // Before 9:00 nothing goes; the day before at 10:00 it does, once.
+    expect(await runner.sweep(at(-1, 8))).toEqual({ reminded: 0 });
+    expect(await auto.autoRemind(at(-1), [d.userId])).toEqual({ reminded: 1 });
+    expect(await auto.autoRemind(at(-1, 15), [d.userId])).toEqual({ reminded: 0 });
+    // Not two days late; one day late it says "late".
+    expect(await auto.autoRemind(at(2), [d.userId])).toEqual({ reminded: 0 });
+    expect(await auto.autoRemind(at(1), [d.userId])).toEqual({ reminded: 1 });
+
+    const news = await ctx.prisma.notification.findMany({
+      where: { userId: d.userId, kind: 'fee_reminder' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(news.map((n) => n.title)).toEqual(['TON X fees are due', 'Your TON X fees are late']);
+    const audit = await ctx.prisma.auditEvent.findMany({
+      where: { driverId: d.userId, action: 'fee.reminded' },
+    });
+    expect(audit).toHaveLength(2);
+    expect(audit.every((a) => a.source === 'background_job')).toBe(true);
+
+    // Paid: no more reminders.
+    const [row] = (await adminFees(d.name)).rows;
+    await finance.post(`/admin/fees/${row.id}/received`).expect(200);
+    expect(await auto.autoRemind(at(3), [d.userId])).toEqual({ reminded: 0 });
   });
 
   it('lets staff mark fees received and remind drivers once a day', async () => {

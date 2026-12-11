@@ -126,3 +126,18 @@ export function paymentStatusOf(b: {
   if (b.completedAt) return b.customerPaidAt ? 'both' : 'driver_only';
   return b.noPay ? 'not_paid' : null;
 }
+
+/** Automatic reminders start at this hour, Ghana time (UTC). */
+export const AUTO_REMIND_HOUR = 9;
+
+/**
+ * Whether a fee still owed gets an automatic reminder today (D-086): the day before it is
+ * due and on the day ("TON X fees are due"), then on days 1, 3 and 7 late and every 7 days
+ * after ("Your TON X fees are late"). Null on other days.
+ */
+export function autoReminderFor(dueOn: Date, now: Date): { late: boolean } | null {
+  const days = Math.round((Date.parse(ymd(now)) - Date.parse(ymd(dueOn))) / DAY_MS);
+  if (days === -1 || days === 0) return { late: false };
+  if (days === 1 || days === 3 || (days > 0 && days % 7 === 0)) return { late: true };
+  return null;
+}

@@ -14,6 +14,7 @@ import { toCedis } from '../pricing/money.js';
 import { FeesLedger } from './fees-ledger.service.js';
 import {
   addDays,
+  autoReminderFor,
   feeNumberOf,
   feeReference,
   feeStatusOf,
@@ -67,6 +68,17 @@ function feeOf(r: Row, now: Date): Fee {
     }),
   };
 }
+
+/** Automatic reminders in the audit log. */
+const REMINDERS = {
+  type: 'system' as const,
+  id: null,
+  role: 'Fees',
+  name: 'Automatic fee reminders',
+};
+
+/** Late fees older than this get no more automatic reminders (staff follow them up). */
+const AUTO_REMIND_MAX_DAYS = 60;
 
 const remindedToday = (r: { remindedAt: Date | null }, now: Date) =>
   !!r.remindedAt && ymd(r.remindedAt) === ymd(now);
@@ -276,6 +288,64 @@ export class AdminFeesService {
       }
       return { reminded: due.length, alreadyToday: rows.length - due.length };
     });
+  }
+
+  /**
+   * Automatic reminders (D-086), run by FeeReminderRunner from 9:00 Ghana time: every fee
+   * still owed whose day it is (autoReminderFor) and that nobody reminded today. One
+   * transaction per fee holding its row, so two copies never send twice (and the
+   * notification's key is the same as staff "Remind" on that day).
+   */
+  async autoRemind(now = new Date(), onlyDrivers?: string[]): Promise<{ reminded: number }> {
+    // `onlyDrivers`: the end-to-end tests, which share a database across files.
+    if (onlyDrivers)
+      for (const id of onlyDrivers)
+        await this.prisma.$transaction((tx) => this.ledger.syncIn(tx, id, now));
+    else await this.ledger.syncAll(now);
+    const today = new Date(`${ymd(now)}T00:00:00.000Z`);
+    const rows = await this.prisma.driverFeeStatement.findMany({
+      where: {
+        amountP: { gt: 0 },
+        reportedAt: null,
+        receivedAt: null,
+        carriedIntoId: null,
+        dueOn: { gte: addDays(today, -AUTO_REMIND_MAX_DAYS), lte: addDays(today, 1) },
+        ...(onlyDrivers && { driverId: { in: onlyDrivers } }),
+      },
+      select: { id: true, dueOn: true, remindedAt: true },
+    });
+    let reminded = 0;
+    for (const c of rows) {
+      if (!autoReminderFor(c.dueOn, now) || remindedToday(c, now)) continue;
+      const sent = await this.prisma.$transaction(async (tx) => {
+        const [held] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM driver_fee_statements WHERE id = ${c.id}::uuid FOR UPDATE SKIP LOCKED`;
+        if (!held) return false;
+        const r = await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: c.id }, include });
+        const due = autoReminderFor(r.dueOn, now);
+        const status = feeStatusOf(r, now);
+        if (!due || remindedToday(r, now) || (status !== 'owing' && status !== 'late'))
+          return false;
+        await tx.driverFeeStatement.update({ where: { id: r.id }, data: { remindedAt: now } });
+        await this.remindDriver(tx, r, due.late, now);
+        await this.audit.write(
+          {
+            actor: REMINDERS,
+            action: 'fee.reminded',
+            category: 'payment',
+            resource: { type: 'fee', id: r.id, name: feeReference(r.number) },
+            outcome: 'success',
+            reason: `Automatic reminder to ${nameOf(r)} about ${due.late ? 'late ' : ''}fee ${feeReference(r.number)}`,
+            source: 'background_job',
+            related: { driverId: r.driverId },
+          },
+          tx,
+        );
+        return true;
+      });
+      if (sent) reminded++;
+    }
+    return { reminded };
   }
 
   private async find(tx: Prisma.TransactionClient, ref: string) {

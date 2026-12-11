@@ -1,4 +1,5 @@
 import {
+  autoReminderFor,
   dueOnFor,
   feeNumberOf,
   feeReference,
@@ -139,5 +140,23 @@ describe('lower driver fees from staff (ARefund)', () => {
     expect(statementAmountP([t, t], -1000, 2000)).toBe(10_500);
     // A statement holding only a lowering for an already paid week is a credit.
     expect(statementAmountP([], 0, 2000)).toBe(-2000);
+  });
+});
+
+describe('automatic fee reminders (D-086)', () => {
+  const due = new Date('2026-12-14T00:00:00.000Z'); // a Monday
+  const on = (day: string) => autoReminderFor(due, new Date(`${day}T09:30:00.000Z`));
+
+  it('reminds the day before, on the day, then on days 1, 3 and 7 late and weekly', () => {
+    expect(on('2026-12-12')).toBeNull();
+    expect(on('2026-12-13')).toEqual({ late: false });
+    expect(on('2026-12-14')).toEqual({ late: false });
+    expect(on('2026-12-15')).toEqual({ late: true });
+    expect(on('2026-12-16')).toBeNull();
+    expect(on('2026-12-17')).toEqual({ late: true });
+    expect(on('2026-12-18')).toBeNull();
+    expect(on('2026-12-21')).toEqual({ late: true });
+    expect(on('2026-12-27')).toBeNull();
+    expect(on('2026-12-28')).toEqual({ late: true });
   });
 });
