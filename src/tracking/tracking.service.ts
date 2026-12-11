@@ -143,7 +143,7 @@ export class TrackingService {
             stops: { orderBy: { seq: 'asc' } },
             truckType: { select: { name: true } },
             vehicle: { select: { plate: true } },
-            driver: { select: { fullName: true, presence: true } },
+            driver: { select: { driver: { select: { fullName: true, presence: true } } } },
           },
         },
       },
@@ -157,7 +157,7 @@ export class TrackingService {
     const stage = stageOf(b, now);
     const pickup = b.stops[0];
     const dropoff = b.stops[b.stops.length - 1];
-    const p = b.driver?.presence;
+    const p = b.driver?.driver?.presence;
     const truckAt =
       showsTruck(stage) && p?.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null;
     const steps: PublicView['steps'] = [
@@ -181,7 +181,7 @@ export class TrackingService {
       ...(showsDriver(stage) &&
         b.vehicle && {
           driver: {
-            firstName: firstNameOf(b.driver?.fullName, 'Your driver'),
+            firstName: firstNameOf(b.driver?.driver?.fullName, 'Your driver'),
             plate: b.vehicle.plate,
           },
         }),

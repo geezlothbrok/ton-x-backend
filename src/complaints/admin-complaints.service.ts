@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
+import { FORMER_DRIVER } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService, type AuditChange } from '../audit/audit.service.js';
 import { tripNumber } from '../bookings/trip-number.js';
@@ -334,7 +335,8 @@ export class AdminComplaintsService {
       ...(b.driverId && {
         driver: {
           id: b.driverId,
-          name: driver?.fullName ?? 'Driver',
+          // No profile left: the driver deleted their account (D-055 item 11).
+          name: driver ? (driver.fullName ?? 'Driver') : FORMER_DRIVER,
           plate: b.vehicle?.plate ?? '',
           blocked: driverBlocked.has(b.driverId),
         },

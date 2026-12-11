@@ -4,7 +4,12 @@ import { SettingsService } from '../settings/settings.service.js';
 import { createHash } from 'node:crypto';
 import { regionOf } from '../campaigns/campaign.rules.js';
 import { Injectable } from '@nestjs/common';
-import { customerActor } from '../accounts/views.js';
+import {
+  customerActor,
+  FORMER_DRIVER,
+  tripDriverName,
+  type TripDriver,
+} from '../accounts/views.js';
 import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
@@ -112,7 +117,7 @@ function pickupAtOf(day: string, time: string): Date | null {
 const hashOf = (body: CreateBookingBody) =>
   createHash('sha256').update(JSON.stringify(body)).digest('hex');
 
-type WithStops = Booking & { stops: BookingStop[]; driver?: { fullName: string | null } | null };
+type WithStops = Booking & { stops: BookingStop[]; driver?: TripDriver | null };
 
 /** A later load a driver took is theirs to drive when it is this close (D-051). */
 const isCurrent = (b: Booking, now = Date.now()) =>
@@ -541,7 +546,7 @@ export class BookingsService {
       include: {
         stops: { orderBy: { seq: 'asc' } },
         truckType: true,
-        driver: { select: { fullName: true } },
+        driver: { select: { driver: { select: { fullName: true } } } },
       },
       take: 100,
     });
@@ -579,7 +584,7 @@ export class BookingsService {
             ? minutesLeft(lines)
             : minutesFor(roadKm(truck, { latitude: target.lat, longitude: target.lng }))
           : undefined;
-      const firstName = b.driver?.fullName?.trim().split(/\s+/)[0];
+      const firstName = b.driver?.driver?.fullName?.trim().split(/\s+/)[0];
       // Closed as not paid (DISPUTED) is a delivered trip on the customer's list.
       const done = b.status === 'completed' || b.status === 'disputed';
       out.push({
@@ -656,7 +661,7 @@ export class BookingsService {
         truckType: true,
         customer: { include: { customer: true } },
         events: { orderBy: { at: 'asc' } },
-        driver: { include: { presence: true, user: { select: { phone: true } } } },
+        driver: { select: { id: true, phone: true, driver: { include: { presence: true } } } },
         vehicle: true,
         adjustments: {
           orderBy: { createdAt: 'asc' },
@@ -699,7 +704,9 @@ export class BookingsService {
       staff: new Map(staff.map((x) => [x.id, x.fullName])),
       driver: new Map(drivers.map((x) => [x.userId, x.fullName ?? 'Driver'])),
     };
-    const p = b.driver?.presence;
+    // Drivers who deleted their account since (D-055 item 11).
+    for (const id of driverIds) if (!names.driver.has(id)) names.driver.set(id, FORMER_DRIVER);
+    const p = b.driver?.driver?.presence;
     const { pickup, dropoff } = this.ends(b.stops);
     const made = b.events.find((e) => e.kind === 'created');
     const bookedBy =
@@ -756,14 +763,15 @@ export class BookingsService {
       ...(b.driver &&
         b.vehicle && {
           driver: {
-            id: b.driver.userId,
-            name: b.driver.fullName ?? 'Driver',
-            phone: b.driver.user.phone ?? '',
+            id: b.driver.id,
+            name: tripDriverName(b.driver),
+            // A former driver's number is not shown, even while their customer account stays.
+            phone: (b.driver.driver && b.driver.phone) ?? '',
             plate: b.vehicle.plate,
           },
         }),
       // Where the driver's truck is, while the driver has the load and is online.
-      ...(b.driver &&
+      ...(b.driver?.driver &&
         p?.online &&
         p.lat != null &&
         p.lng != null &&
@@ -807,7 +815,10 @@ export class BookingsService {
   private async own(userId: string, id: string): Promise<WithStops> {
     const b = await this.prisma.booking.findFirst({
       where: { number: numberOf(id), customerId: userId },
-      include: { stops: { orderBy: { seq: 'asc' } }, driver: { select: { fullName: true } } },
+      include: {
+        stops: { orderBy: { seq: 'asc' } },
+        driver: { select: { driver: { select: { fullName: true } } } },
+      },
     });
     if (!b) throw apiError(404, 'NOT_FOUND');
     return b;
@@ -834,8 +845,8 @@ export class BookingsService {
       // A driver took the later load (CScheduled "Your driver has been told").
       ...(b.driverId &&
         !CANCELLED.includes(b.status) &&
-        b.driver?.fullName && {
-          driverName: b.driver.fullName,
+        b.driver?.driver?.fullName && {
+          driverName: b.driver.driver.fullName,
         }),
       ...(CANCELLED.includes(b.status) && { cancelled: true }),
     };

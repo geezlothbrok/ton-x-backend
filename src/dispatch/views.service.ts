@@ -1,3 +1,4 @@
+import { FORMER_DRIVER } from '../accounts/views.js';
 import { blockedAmong } from '../complaints/blocked.js';
 import { monthOf } from '../complaints/complaints.rules.js';
 import { randomUUID } from 'node:crypto';
@@ -267,7 +268,7 @@ export class DispatchViews {
         stops: true,
         truckType: true,
         customer: { include: { customer: true } },
-        driver: { include: { presence: true } },
+        driver: { select: { driver: { include: { presence: true } } } },
         ratings: { where: { direction: 'driver_to_customer' }, select: { id: true } },
       },
     });
@@ -287,7 +288,7 @@ export class DispatchViews {
       dropoff,
       s.slice(1, -1).map(coordOf),
     );
-    const p = b.driver?.presence;
+    const p = b.driver?.driver?.presence;
     const known = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : null;
     const here = known ?? leg.rest;
     const moving = status === 'to_pickup' || status === 'in_transit';
@@ -441,7 +442,7 @@ export class DispatchViews {
         vehicle: true,
         promo: true,
         discountsUsed: { select: { label: true }, orderBy: { createdAt: 'asc' } },
-        driver: { include: { presence: true, user: { select: { phone: true } } } },
+        driver: { select: { phone: true, driver: { include: { presence: true } } } },
         events: { where: { kind: 'driver_cancelled' }, orderBy: { at: 'desc' }, take: 1 },
         evidence: { orderBy: { takenAt: 'asc' } },
         ratings: { where: { direction: 'customer_to_driver' } },
@@ -456,7 +457,11 @@ export class DispatchViews {
     const pickup = s[0];
     const dropoff = s[s.length - 1];
     const leg = legOf(status, coordOf(pickup), coordOf(dropoff), s.slice(1, -1).map(coordOf));
-    const p = b.driver?.presence;
+    // The driver's profile; empty once they deleted the driver account (D-055 item 11): the
+    // trip stays in the customer's history with "Former driver" and nothing about the person.
+    const profile = b.driver?.driver ?? null;
+    const former = Boolean(b.driver) && !profile;
+    const p = profile?.presence;
     const known = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : null;
     const truckAt = known ?? leg.rest;
     const moving = status === 'to_pickup' || status === 'in_transit';
@@ -478,24 +483,25 @@ export class DispatchViews {
       p?.receivedAt && p.receivedAt < new Date(Date.now() - FRESH_SECONDS * 1000)
         ? p.receivedAt
         : null;
-    const completed = b.driverId
-      ? await this.prisma.booking.count({ where: { driverId: b.driverId, status: 'completed' } })
+    const driverId = former ? null : b.driverId;
+    const completed = driverId
+      ? await this.prisma.booking.count({ where: { driverId, status: 'completed' } })
       : 0;
-    const name = b.driver?.fullName ?? 'Your driver';
-    const review = await this.shownReview(b.driverId);
+    const name = former ? FORMER_DRIVER : (profile?.fullName ?? 'Your driver');
+    const review = await this.shownReview(driverId);
     return {
       id: tripNumber(b.number),
       status,
       driver: {
-        id: b.driverId ?? '',
+        id: driverId ?? '',
         name,
-        firstName: firstName(name),
+        firstName: former ? FORMER_DRIVER : firstName(name),
         initials: initials(name),
-        rating: await this.ratingOf(b.driverId, 'customer_to_driver'),
+        rating: await this.ratingOf(driverId, 'customer_to_driver'),
         tripCount: completed,
-        phone: b.driver?.user.phone ?? '',
+        phone: (profile && b.driver?.phone) ?? '',
         // What TON X checked before approving the driver (D-045).
-        checks: b.driver
+        checks: profile
           ? ['Ghana Card checked', 'Driving licence checked', 'Truck papers checked']
           : [],
         ...(review && { review }),

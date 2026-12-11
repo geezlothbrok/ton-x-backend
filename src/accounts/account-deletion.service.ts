@@ -9,6 +9,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { FeesLedger } from '../money/fees-ledger.service.js';
 import { toCedis } from '../pricing/money.js';
 import { StorageService } from '../storage/storage.service.js';
+import { CANCELLED_LOADS, FINISHED_FOR_DRIVER, onTripForDeletion } from './deletion.rules.js';
 import { customerActor, driverActor } from './views.js';
 
 /**
@@ -22,6 +23,10 @@ import { customerActor, driverActor } from './views.js';
  *
  * Deleting the driver side also deletes their paper and truck photos from storage, and
  * retires their truck so its plate can be registered again by the truck's next driver.
+ * Finished trips stay (D-055 item 11): like a deleted customer's bookings they keep the
+ * person's `users` row, with the truck, money, fee weeks, photos and ratings, but the driver
+ * profile (name, date of birth, emergency contact, papers) is gone, so customers and staff
+ * see "Former driver".
  */
 @Injectable()
 export class AccountDeletionService {
@@ -179,13 +184,16 @@ export class AccountDeletionService {
   /**
    * A driver leaving gives back every load they hold (D-051): a later load returns to the
    * list for other drivers, the load they were driving to is offered again at the same
-   * price. Past cancelled loads forget them; the events and audit log keep who it was.
+   * price. A trip from the pickup on, until the cash is confirmed, refuses the deletion.
+   * Past cancelled loads forget them; the events and audit log keep who it was. Finished
+   * trips (completed, or closed as not paid) keep them, for the business records and the
+   * customer's history (D-055 item 11).
    */
   private async releaseLoads(tx: Prisma.TransactionClient, driverId: string) {
     const held = await tx.booking.findMany({
-      where: { driverId, status: { notIn: ['cancelled_by_customer', 'cancelled_by_driver'] } },
+      where: { driverId, status: { notIn: [...FINISHED_FOR_DRIVER, ...CANCELLED_LOADS] } },
     });
-    if (held.some((b) => b.status !== 'accepted')) throw apiError(409, 'ON_TRIP');
+    if (held.some((b) => onTripForDeletion(b.status))) throw apiError(409, 'ON_TRIP');
     const now = Date.now();
     const soon = now + LATER_CURRENT_MINUTES * 60_000;
     for (const b of held) {
@@ -221,7 +229,7 @@ export class AccountDeletionService {
       offers.map((o) => o.bookingId),
     );
     await tx.booking.updateMany({
-      where: { driverId, status: { in: ['cancelled_by_customer', 'cancelled_by_driver'] } },
+      where: { driverId, status: { in: [...CANCELLED_LOADS] } },
       data: { driverId: null, vehicleId: null },
     });
   }

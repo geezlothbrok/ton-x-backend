@@ -1,5 +1,6 @@
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../database/prisma.service.js';
+import { FORMER_DRIVER } from '../accounts/views.js';
 import type { PartyRoleName } from './complaints.rules.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
@@ -17,9 +18,12 @@ export interface PersonNames {
   driver: { fullName: string | null } | null;
 }
 
-/** The person's name in the role they have here ("Kwame Mensah", or the business). */
+/**
+ * The person's name in the role they have here ("Kwame Mensah", or the business). A driver
+ * who deleted their driver account is "Former driver" (D-055 item 11).
+ */
 export function personName(u: PersonNames | null | undefined, role: PartyRoleName): string {
-  if (role === 'driver') return u?.driver?.fullName ?? 'Driver';
+  if (role === 'driver') return u && !u.driver ? FORMER_DRIVER : (u?.driver?.fullName ?? 'Driver');
   return u?.customer?.fullName ?? u?.customer?.businessName ?? 'Customer';
 }
 

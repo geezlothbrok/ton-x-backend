@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
+import { tripDriverName } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService } from '../audit/audit.service.js';
 import { numberOf, tripNumber } from '../bookings/trip-number.js';
@@ -34,7 +35,7 @@ const STATUS_WORDS: Record<PaymentStatus, string> = {
 };
 
 const include = {
-  driver: { select: { fullName: true } },
+  driver: { select: { driver: { select: { fullName: true } } } },
   cashCheckedBy: { select: { fullName: true } },
   events: { where: { kind: 'no_pay_reported' as const }, select: { id: true }, take: 1 },
 } satisfies Prisma.BookingInclude;
@@ -54,7 +55,8 @@ function paymentOf(b: Row): Payment | null {
   return {
     tripId: tripNumber(b.number),
     driverId: b.driverId,
-    driver: b.driver?.fullName ?? 'Deleted driver',
+    // "Former driver" once they deleted the driver account (D-055 item 11).
+    driver: tripDriverName(b.driver),
     cash: toCedis(b.totalP),
     fee: toCedis(netOwedP(b)),
     at: (b.completedAt ?? b.deliveredAt ?? b.updatedAt).toISOString(),

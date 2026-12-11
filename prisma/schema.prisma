@@ -52,7 +52,9 @@ model User {
   sessions      Session[]
   blocks        AccountBlock[]
   acceptances   PolicyAcceptance[]
-  bookings      Booking[]
+  bookings      Booking[]            @relation("BookingCustomer")
+  /// Trips this person drove. Kept when the driver account is deleted (D-055 item 11).
+  drivenTrips   Booking[]            @relation("BookingDriver")
   promoUses     PromoRedemption[]
   feeStatements DriverFeeStatement[]
   notifications Notification[]
@@ -243,7 +245,6 @@ model DriverProfile {
   papers     DriverPaper[]
   renewals   PaperRenewal[]
   presence   DriverPresence?
-  bookings   Booking[]
   offers     BookingOffer[]
 
   @@index([approval, submittedAt])
@@ -1025,10 +1026,13 @@ model Booking {
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  customer      User                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer      User                  @relation("BookingCustomer", fields: [customerId], references: [id], onDelete: Restrict)
   truckType     TruckType             @relation(fields: [truckTypeId], references: [id], onDelete: Restrict)
   promo         Promo?                @relation(fields: [promoId], references: [id], onDelete: Restrict)
-  driver        DriverProfile?        @relation(fields: [driverId], references: [userId], onDelete: Restrict)
+  /// The person who drove (their `users` row, like the customer): it stays when they delete
+  /// the driver account, so past trips keep their driver without the person's details.
+  /// Their driver profile is `driver.driver` (empty once deleted).
+  driver        User?                 @relation("BookingDriver", fields: [driverId], references: [id], onDelete: Restrict)
   vehicle       Vehicle?              @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   assignedBy    Staff?                @relation("BookingAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
   cashCheckedBy Staff?                @relation("BookingCashCheckedBy", fields: [cashCheckedById], references: [id], onDelete: SetNull)

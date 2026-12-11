@@ -68,11 +68,12 @@ export class DriverAccountController {
   @ApiOperation({
     summary: 'Delete the driver account',
     description:
-      'Removes the driver side; a customer account on the same number stays. Loads the driver took go back to other drivers (D-051). TON X fees owed must be paid first (D-055).',
+      'Removes the driver side; a customer account on the same number stays. Loads the driver took go back to other drivers (D-051). TON X fees owed must be paid first (D-055). Finished trips stay for the records and the customers\' history, shown as "Former driver" (D-055 item 11).',
   })
   @ApiResponse({
     status: 409,
-    description: '`ON_TRIP` (after arriving at a pickup), `FEES_OWED` with `amount`',
+    description:
+      '`ON_TRIP` (from arriving at a pickup until the cash is confirmed), `FEES_OWED` with `amount`',
   })
   @Returns(okResult)
   async remove(

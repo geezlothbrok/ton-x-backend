@@ -223,12 +223,12 @@ export class CustomerTripService {
         where: { id: b.id },
         include: {
           vehicle: true,
-          driver: true,
+          driver: { include: { driver: true } },
           customer: { include: { customer: true } },
         },
       });
       const sender = firstName(full.customer.customer?.fullName) || 'A TON X customer';
-      const driver = firstName(full.driver?.fullName);
+      const driver = firstName(full.driver?.driver?.fullName);
       const truck = full.vehicle ? ` Truck ${full.vehicle.plate}` : '';
       const by = driver ? `, driver ${driver}` : '';
       await this.sms.send(

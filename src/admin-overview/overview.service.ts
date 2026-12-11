@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { adminStatusWhere } from '../bookings/bookings.service.js';
+import { tripDriverName } from '../accounts/views.js';
 import { tripNumber } from '../bookings/trip-number.js';
 import { COMPLAINT_STATUSES, isOpenStatus } from '../complaints/complaints.rules.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -181,7 +182,14 @@ export class OverviewService {
         stops: { orderBy: { seq: 'asc' } },
         truckType: { select: { name: true } },
         driver: {
-          select: { fullName: true, presence: { select: { online: true, lat: true, lng: true } } },
+          select: {
+            driver: {
+              select: {
+                fullName: true,
+                presence: { select: { online: true, lat: true, lng: true } },
+              },
+            },
+          },
         },
       },
     });
@@ -189,7 +197,7 @@ export class OverviewService {
       const status = RUNNING[b.status] ?? 'to_pickup';
       const pickup = b.stops[0];
       const dropoff = b.stops[b.stops.length - 1];
-      const p = b.driver?.presence;
+      const p = b.driver?.driver?.presence;
       const target = status === 'to_pickup' ? pickup : status === 'on_the_way' ? dropoff : null;
       const km =
         target && p?.online && p.lat != null && p.lng != null
@@ -203,7 +211,7 @@ export class OverviewService {
         id: tripNumber(b.number),
         truck: b.truckType.name,
         route: `${place(pickup)} to ${place(dropoff)}`,
-        driver: b.driver?.fullName ?? 'Driver',
+        driver: tripDriverName(b.driver),
         // At the pickup or the drop-off, or no position yet: nothing left to drive.
         minutesLeft: km ? minutesFor(km) : 0,
         status,
