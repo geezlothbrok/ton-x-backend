@@ -16,7 +16,7 @@ import {
   minutesSince,
   PICKUP_TARGET_MIN,
 } from './overview.rules.js';
-import type { overview } from './overview.views.js';
+import type { deskCounts, overview } from './overview.views.js';
 
 type Overview = z.infer<typeof overview>;
 type RunningStatus = Overview['running'][number]['status'];
@@ -43,6 +43,19 @@ export class OverviewService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
   ) {}
+
+  /** The sidebar badges: only the desks this person may see are counted. */
+  async desk(permissions: readonly string[]): Promise<z.infer<typeof deskCounts>> {
+    const [complaints, support] = await Promise.all([
+      permissions.includes('complaints.view')
+        ? this.prisma.complaint.count({ where: { status: { notIn: FINISHED }, assigneeId: null } })
+        : null,
+      permissions.includes('support.view')
+        ? this.prisma.supportRequest.count({ where: { status: 'open' } })
+        : null,
+    ]);
+    return { complaints, support };
+  }
 
   /** `staffId`: the viewer, whose own money changes are left out of "to approve" (D-032). */
   async today(staffId: string, now = new Date()): Promise<Overview> {

@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { customerActor, driverActor } from '../accounts/views.js';
 import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
+import { DispatchService } from '../dispatch/dispatch.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { BookingStatus, Prisma } from '../generated/prisma/client.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
@@ -24,15 +25,19 @@ const BLOCK_CHANGES_PER_HOUR = 30;
 /**
  * Blocks between customers and drivers (Spec §19 F, D-018). After a trip, a customer can
  * block the driver and a driver the customer. Dispatch never matches the two again and chat
- * between them is closed (see `blockedBetween`). The other person is not told; trips,
- * payments and complaints are kept in full; a trip under way is not cancelled.
+ * between them is closed (see `blockedBetween`), and an offer one of them holds for the
+ * other's load right now is withdrawn. The other person is not told; trips, payments and
+ * complaints are kept in full; a trip under way is not cancelled.
  */
 @Injectable()
 export class BlocksService {
+  private readonly log = new Logger(BlocksService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly limits: RateLimitService,
+    private readonly dispatch: DispatchService,
   ) {}
 
   private async limit(owner: Owner) {
@@ -91,7 +96,7 @@ export class BlocksService {
     const had = await this.prisma.userBlock.findFirst({
       where: { blockerId: owner.userId, blockedId: userId, active: true },
     });
-    if (had) return { ok: true as const };
+    if (had) return this.withdrawOffers(owner.userId, userId);
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.userBlock.create({
@@ -103,6 +108,19 @@ export class BlocksService {
       // The same block sent twice at once: the other request made it.
       if ((e as { code?: string }).code !== 'P2002') throw e;
     }
+    return this.withdrawOffers(owner.userId, userId);
+  }
+
+  /**
+   * An offer already on the driver's phone for the other's load ends now and dispatch asks
+   * the next driver. A trip they already share keeps going (D-030: a running trip
+   * finishes; Cancel and Safety cover the rest). The block is saved either way: if this
+   * fails, the offer simply runs out (20 seconds) and accepting it is refused.
+   */
+  private async withdrawOffers(a: string, b: string) {
+    await this.dispatch.withdrawBlocked(a, b).catch((e: unknown) => {
+      this.log.warn(`Could not withdraw offers after a block: ${String(e)}`);
+    });
     return { ok: true as const };
   }
 

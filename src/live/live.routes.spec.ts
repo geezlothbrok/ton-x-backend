@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveriesFor, type LiveLookup } from './live.routes.js';
+import { deliveriesFor, staffRooms, type LiveLookup } from './live.routes.js';
 
 const look = (over: Partial<LiveLookup> = {}): LiveLookup => ({
   parties: () => Promise.resolve({ number: 20509, customerId: 'c1', driverId: 'd1' }),
@@ -107,5 +107,46 @@ describe('live routes', () => {
   it('keeps chat news to the two people on the trip', async () => {
     const [d] = await deliveriesFor({ t: 'chat', id: 'm1', b: 'b1' }, look());
     expect(d).toMatchObject({ type: 'chat.message', rooms: ['customer:c1', 'driver:d1'] });
+  });
+  it('puts staff only in the rooms their permissions open', () => {
+    expect(staffRooms([])).toEqual([]);
+    expect(staffRooms(['bookings.view', 'complaints.view'])).toEqual([
+      'staff:bookings',
+      'staff:complaints',
+    ]);
+    expect(staffRooms(['support.view', 'support.change', 'live.view'])).toEqual([
+      'staff:live',
+      'staff:support',
+    ]);
+    // "Handle" without "See" opens nothing.
+    expect(staffRooms(['complaints.handle', 'support.change'])).toEqual([]);
+  });
+
+  it('tells staff who may see complaints about a new one and a new message, by id only', async () => {
+    const [n] = await deliveriesFor({ t: 'complaint', id: 'c1', k: 'new' }, look());
+    expect(n).toEqual({
+      rooms: ['staff:complaints'],
+      type: 'complaint.new',
+      id: 'complaint:c1',
+      data: { complaintId: 'c1' },
+    });
+    const [m] = await deliveriesFor({ t: 'complaint', id: 'c1', k: 'message', m: 'm1' }, look());
+    expect(m).toEqual({
+      rooms: ['staff:complaints'],
+      type: 'complaint.message',
+      id: 'complaint_message:m1',
+      data: { complaintId: 'c1' },
+    });
+    expect(await deliveriesFor({ t: 'complaint', id: 'c1', k: 'message' }, look())).toEqual([]);
+  });
+
+  it('tells staff who may see support about a person’s new message, by id only', async () => {
+    const [d] = await deliveriesFor({ t: 'support', id: 'r1', m: 'm9' }, look());
+    expect(d).toEqual({
+      rooms: ['staff:support'],
+      type: 'support.message',
+      id: 'support_message:m9',
+      data: { requestId: 'r1' },
+    });
   });
 });

@@ -63,6 +63,15 @@ export const liveData = {
       'staff_message',
     ]),
   }),
+  /**
+   * A new complaint came in (staff with "See complaints"). Ids only: the desk fetches the
+   * complaint over REST, which decides what each person may see.
+   */
+  'complaint.new': z.object({ complaintId: z.string() }),
+  /** The person who complained (or the one it is about) wrote on a complaint. */
+  'complaint.message': z.object({ complaintId: z.string() }),
+  /** A person wrote in their support chat (staff with "See support requests"). */
+  'support.message': z.object({ requestId: z.string() }),
   /** News may have been missed (the server lost its feed for a moment): fetch again. */
   resync: z.object({}),
   /** The connection is about to close: `expired` (get a fresh token), `signed_out`. */
@@ -91,6 +100,9 @@ export const liveEvents = z.object({
   'fleet.position': envelopeOf(liveData['fleet.position']),
   'fleet.changed': envelopeOf(liveData['fleet.changed']),
   'notification.new': envelopeOf(liveData['notification.new']),
+  'complaint.new': envelopeOf(liveData['complaint.new']),
+  'complaint.message': envelopeOf(liveData['complaint.message']),
+  'support.message': envelopeOf(liveData['support.message']),
   resync: envelopeOf(liveData.resync),
   'session.ended': envelopeOf(liveData['session.ended']),
 } satisfies Record<LiveType, z.ZodType>);

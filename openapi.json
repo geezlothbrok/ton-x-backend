@@ -22660,8 +22660,15 @@
                           "/rules",
                           "/trip",
                           "/trip/chat",
-                          "/support/chat"
+                          "/support/chat",
+                          "/support/complaints/[id]"
                         ]
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -38819,6 +38826,58 @@
         ]
       }
     },
+    "/api/v1/admin/overview/desk": {
+      "get": {
+        "description": "Open to all staff; a desk the viewer may not see is `null`. The dashboard asks again when the live channel says a complaint or support message came in, and polls slowly as a fallback.",
+        "operationId": "AdminOverview_desk",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "complaints": {
+                      "nullable": true,
+                      "description": "Open complaints nobody has taken yet (the desk’s \"New\"); needs complaints.view",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "support": {
+                      "nullable": true,
+                      "description": "Support requests waiting for a reply (\"Open\"); needs support.view",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "complaints",
+                    "support"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "The counts on the Support and Complaints sidebar items",
+        "tags": [
+          "admin overview"
+        ]
+      }
+    },
     "/api/v1/admin/bookings/{id}/adjustments": {
       "post": {
         "description": "Limits (`money.limits` on the trip): a discount up to the fare and the most off one trip (D-033); a lower driver fee on a delivered trip up to what the driver owes for it; a cash refund on a delivered trip up to the cash paid. Over GH₵ 500 the change is saved as `waiting_approval` and changes nothing until a different staff member approves it.",
@@ -41591,6 +41650,120 @@
             ],
             "additionalProperties": false
           },
+          "complaint.new": {
+            "type": "object",
+            "properties": {
+              "v": {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "complaintId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "complaintId"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "v",
+              "id",
+              "at",
+              "data"
+            ],
+            "additionalProperties": false
+          },
+          "complaint.message": {
+            "type": "object",
+            "properties": {
+              "v": {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "complaintId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "complaintId"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "v",
+              "id",
+              "at",
+              "data"
+            ],
+            "additionalProperties": false
+          },
+          "support.message": {
+            "type": "object",
+            "properties": {
+              "v": {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "requestId"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "v",
+              "id",
+              "at",
+              "data"
+            ],
+            "additionalProperties": false
+          },
           "resync": {
             "type": "object",
             "properties": {
@@ -41675,6 +41848,9 @@
           "fleet.position",
           "fleet.changed",
           "notification.new",
+          "complaint.new",
+          "complaint.message",
+          "support.message",
           "resync",
           "session.ended"
         ],

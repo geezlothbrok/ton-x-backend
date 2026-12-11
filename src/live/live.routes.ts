@@ -7,9 +7,21 @@ import type { LiveDataOf, LiveType } from './live.events.js';
  * Who hears about each committed change (D-054). Pure, so it is tested without sockets.
  *
  * Rooms: `customer:<user>` and `driver:<user>` (one per signed-in app, so a person who is
- * both only gets each side's news in that app), `staff:bookings` (staff who may see
- * bookings), `staff:live` (staff who may see the live map).
+ * both only gets each side's news in that app), and one room per staff permission that
+ * has news (`STAFF_ROOMS`).
  */
+
+/** Staff rooms and the permission each needs (checked when the dashboard connects). */
+export const STAFF_ROOMS = [
+  ['bookings.view', 'staff:bookings'],
+  ['live.view', 'staff:live'],
+  ['complaints.view', 'staff:complaints'],
+  ['support.view', 'staff:support'],
+] as const;
+
+/** The rooms a staff member joins: only those their permissions open. */
+export const staffRooms = (permissions: readonly string[]): string[] =>
+  STAFF_ROOMS.filter(([p]) => permissions.includes(p)).map(([, room]) => room);
 
 /** What the database trigger `live_notify()` sends (see the migration). */
 export type LiveNotice =
@@ -36,6 +48,10 @@ export type LiveNotice =
       at: string | null;
     }
   | { t: 'note'; id: string; u: string; a: string; k: string }
+  /** `id` is the complaint; `m` the message, for `k: 'message'`. */
+  | { t: 'complaint'; id: string; k: 'new' | 'message'; m?: string }
+  /** `id` is the support request; `m` the message. */
+  | { t: 'support'; id: string; m: string }
   | { t: 'session'; s: string };
 
 export interface Delivery<T extends LiveType = LiveType> {
@@ -150,6 +166,34 @@ export async function deliveriesFor(n: LiveNotice, look: LiveLookup): Promise<De
         // The same event id a push for it carries (D-039, D-056).
         id: eventIdOf(n.id),
         data: { id: n.id, kind: n.k as LiveDataOf<'notification.new'>['kind'] },
+      };
+      return [d];
+    }
+    case 'complaint': {
+      if (n.k === 'new') {
+        const d: Delivery<'complaint.new'> = {
+          rooms: ['staff:complaints'],
+          type: 'complaint.new',
+          id: `complaint:${n.id}`,
+          data: { complaintId: n.id },
+        };
+        return [d];
+      }
+      if (n.k !== 'message' || !n.m) return [];
+      const d: Delivery<'complaint.message'> = {
+        rooms: ['staff:complaints'],
+        type: 'complaint.message',
+        id: `complaint_message:${n.m}`,
+        data: { complaintId: n.id },
+      };
+      return [d];
+    }
+    case 'support': {
+      const d: Delivery<'support.message'> = {
+        rooms: ['staff:support'],
+        type: 'support.message',
+        id: `support_message:${n.m}`,
+        data: { requestId: n.id },
       };
       return [d];
     }

@@ -5,7 +5,7 @@ import { CurrentStaff, StaffAuth } from '../admin-auth/staff-auth.guard.js';
 import type { StaffWithSession } from '../admin-auth/staff-auth.service.js';
 import { Returns } from '../common/api-schema.js';
 import { OverviewService } from './overview.service.js';
-import { overview } from './overview.views.js';
+import { deskCounts, overview } from './overview.views.js';
 
 /** Admin overview (AOverview, D-028). Open to all staff (D-031); the page hides rows by permission. */
 @ApiTags('admin overview')
@@ -23,5 +23,17 @@ export class AdminOverviewController {
   @Returns(overview)
   today(@CurrentStaff() auth: StaffWithSession): Promise<z.infer<typeof overview>> {
     return this.overview.today(auth.staff.id);
+  }
+
+  @Get('desk')
+  @StaffAuth()
+  @ApiOperation({
+    summary: 'The counts on the Support and Complaints sidebar items',
+    description:
+      'Open to all staff; a desk the viewer may not see is `null`. The dashboard asks again when the live channel says a complaint or support message came in, and polls slowly as a fallback.',
+  })
+  @Returns(deskCounts)
+  desk(@CurrentStaff() auth: StaffWithSession): Promise<z.infer<typeof deskCounts>> {
+    return this.overview.desk(auth.staff.permissions);
   }
 }

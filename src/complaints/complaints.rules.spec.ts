@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { summaryOf } from '../audit/audit.summary.js';
-import { complaintUpdate, pushStyleOf, TOPIC_OF } from '../notifications/notification.rules.js';
+import {
+  complaintUpdate,
+  driverLinkOf,
+  driverLinkParamsOf,
+  pushStyleOf,
+  TOPIC_OF,
+} from '../notifications/notification.rules.js';
 import {
   ANSWERED_NOTE,
   infoRequestOf,
@@ -150,7 +156,7 @@ describe('review moderation (D-018)', () => {
 });
 
 describe('complaint notifications and audit words', () => {
-  it('always reaches people, opens the request in the customer app only', () => {
+  it('always reaches people, and opens the request in the app it came from', () => {
     expect(TOPIC_OF.complaint_update).toBe('essential');
     expect(pushStyleOf('complaint_update', { sound: true, vibration: true })).toEqual({
       sound: 'general_notification.wav',
@@ -163,7 +169,14 @@ describe('complaint notifications and audit words', () => {
       title: 'Update on your request 1187',
       link: { pathname: '/help/requests/[id]', params: { id: 'c1' } },
     });
-    expect(complaintUpdate({ ...base, to: 'driver', theirs: true }).link).toBeNull();
+    const driver = complaintUpdate({ ...base, to: 'driver', theirs: true });
+    expect(driver.link).toEqual({ pathname: '/support/complaints/[id]', params: { id: 'c1' } });
+    expect(driverLinkOf(driver.link)).toBe('/support/complaints/[id]');
+    expect(driverLinkParamsOf(driver.link)).toEqual({ id: 'c1' });
+    expect(driverLinkParamsOf({ pathname: '/fees' })).toBeUndefined();
+    expect(driverLinkParamsOf({ pathname: '/elsewhere', params: { id: 'c1' } })).toBeUndefined();
+    // Someone a complaint is about cannot open it: the message has no link.
+    expect(complaintUpdate({ ...base, to: 'driver', theirs: false }).link).toBeNull();
     expect(complaintUpdate({ ...base, to: 'customer', theirs: false })).toMatchObject({
       title: 'A message from TON X support',
       link: null,

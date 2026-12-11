@@ -259,6 +259,16 @@ export class DispatchService implements OnModuleInit {
       data: { offerId: id },
     });
     if (count === 0) return null;
+    // D-018: a block saved after the search query ran. Checked once this driver's presence
+    // row is held, so a block saved after this check finds the offer: withdrawBlocked waits
+    // for this row before it looks.
+    if (await blockedBetween(tx, b.customerId, c.driverId)) {
+      await tx.driverPresence.updateMany({
+        where: { driverId: c.driverId, offerId: id },
+        data: { offerId: null },
+      });
+      return null;
+    }
     const offer = await tx.bookingOffer.create({
       data: {
         id,
@@ -322,6 +332,60 @@ export class DispatchService implements OnModuleInit {
       });
   }
 
+  /**
+   * A customer and a driver just blocked each other (D-018): withdraw any offer one of them
+   * holds for the other's load, and ask the next driver at once. The other person is not
+   * told why (the driver sees the offer end, as when a booking is cancelled). Call after
+   * the block is saved; safe to call twice.
+   *
+   * A trip already accepted between them is left alone: it keeps going and finishes (as a
+   * running trip does when staff block a driver, D-030); chat between them is closed.
+   */
+  async withdrawBlocked(a: string, b: string) {
+    // Wait for any offer being made to either of them right now to be saved (offerTo holds
+    // the driver's presence row until then and checks blocks again after taking it).
+    // Each row on its own, so this never holds one while waiting for the other.
+    for (const driverId of [a, b])
+      await this.prisma.$queryRaw`
+        SELECT 1 FROM driver_presence WHERE driver_id = ${driverId}::uuid FOR UPDATE`;
+    const open = await this.prisma.bookingOffer.findMany({
+      where: {
+        status: 'pending',
+        OR: [
+          { driverId: a, booking: { customerId: b } },
+          { driverId: b, booking: { customerId: a } },
+        ],
+      },
+      select: { id: true, bookingId: true, driverId: true },
+    });
+    for (const o of open) {
+      const ended = await this.prisma.$transaction(
+        async (tx) => {
+          // The same order as accepting: the booking, then the driver.
+          await this.lockBooking(tx, o.bookingId);
+          await this.lockDriver(tx, o.driverId);
+          const offer = await tx.bookingOffer.findUniqueOrThrow({ where: { id: o.id } });
+          if (offer.status !== 'pending') return false;
+          await this.endOffer(tx, offer, 'withdrawn');
+          await tx.booking.updateMany({
+            where: { id: offer.bookingId, status: 'offered' },
+            data: { status: 'requested' },
+          });
+          // A "new load" push not sent yet is not sent at all (one already on the phone
+          // stays until the app hears the offer ended).
+          await tx.notification.updateMany({
+            where: { userId: offer.driverId, app: 'driver', dedupeKey: `offer:${offer.id}` },
+            data: { expiresAt: new Date() },
+          });
+          return true;
+        },
+        { timeout: 15_000 },
+      );
+      if (ended) await this.kick(o.bookingId);
+    }
+    return open.length;
+  }
+
   /** The booking was cancelled or given to someone: close any open offer. */
   async release(tx: Tx, bookingId: string) {
     const open = await tx.bookingOffer.findMany({ where: { bookingId, status: 'pending' } });
@@ -361,7 +425,14 @@ export class DispatchService implements OnModuleInit {
         const late = now > offer.expiresAt.getTime() + ANSWER_GRACE_SECONDS * 1000;
         if (offer.status !== 'pending' || late || b.status !== 'offered')
           throw apiError(409, 'OFFER_ENDED');
-        // Spec §18: checked again at accept (papers may have ended, a block may be new).
+        // D-018: blocked since the offer was made (withdrawBlocked normally ends it first).
+        // Said as an ended offer: the driver is not told they were blocked.
+        if (await blockedBetween(tx, b.customerId, driverId)) {
+          await this.endOffer(tx, offer, 'withdrawn');
+          await tx.booking.update({ where: { id: b.id }, data: { status: 'requested' } });
+          return { refused: 'blocked', bookingId: b.id };
+        }
+        // Spec §18: checked again at accept (papers may have ended).
         const why = await this.whyNotVehicle(tx, b, offer.vehicleId);
         if (why || (await this.busyElsewhere(tx, driverId, b))) {
           await this.endOffer(tx, offer, 'declined');
@@ -393,7 +464,13 @@ export class DispatchService implements OnModuleInit {
     );
     if (result.refused) {
       await this.kick(result.bookingId);
-      throw apiError(409, result.refused === 'busy' ? 'DRIVER_BUSY' : 'NOT_ELIGIBLE');
+      const code =
+        result.refused === 'busy'
+          ? 'DRIVER_BUSY'
+          : result.refused === 'blocked'
+            ? 'OFFER_ENDED'
+            : 'NOT_ELIGIBLE';
+      throw apiError(409, code);
     }
     return result.bookingId;
   }

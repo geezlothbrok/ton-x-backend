@@ -9,7 +9,7 @@ import type { AppAuthContext } from '../auth/auth.types.js';
 import { apiSchema, okResult, Returns } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
-import { driverLinkOf, iconOf, type Link } from './notification.rules.js';
+import { driverLinkOf, driverLinkParamsOf, iconOf, type Link } from './notification.rules.js';
 import {
   customerNotificationView,
   driverNotificationView,
@@ -90,6 +90,7 @@ export class DriverNotificationsController {
       body: n.body,
       at: n.createdAt.toISOString(),
       link: driverLinkOf(n.link),
+      ...(driverLinkParamsOf(n.link) && { params: driverLinkParamsOf(n.link) }),
     }));
   }
 

@@ -23,6 +23,8 @@ export const driverNotificationView = z.object({
   body: z.string(),
   at: z.string(),
   link: z.enum(DRIVER_LINKS).nullable(),
+  /** For a link to one thing, e.g. `{ id }` with `/support/complaints/[id]`. */
+  params: z.record(z.string(), z.string()).optional(),
 });
 
 export const pushTokenBody = z.object({

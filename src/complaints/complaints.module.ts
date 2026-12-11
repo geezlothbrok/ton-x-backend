@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { DispatchModule } from '../dispatch/dispatch.module.js';
 import {
   AdminComplaintCategoriesController,
   AdminComplaintsController,
@@ -26,7 +27,7 @@ import { ReviewsService } from './reviews.service.js';
  * blocks through `blockedBetween`.
  */
 @Module({
-  imports: [AccessModule, AuthModule],
+  imports: [AccessModule, AuthModule, DispatchModule],
   controllers: [
     ComplaintsController,
     ComplaintPhotoController,

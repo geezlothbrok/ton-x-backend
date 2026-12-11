@@ -112,8 +112,20 @@ export const DRIVER_LINKS = [
   '/trip',
   '/trip/chat',
   '/support/chat',
+  // One of the driver's complaints; `params.id` says which.
+  '/support/complaints/[id]',
 ] as const;
 export type DriverLink = (typeof DRIVER_LINKS)[number];
+
+/** The link's params (only a complaint has them), as strings. */
+export const driverLinkParamsOf = (link: unknown): Record<string, string> | undefined => {
+  const params = (link as Link | null)?.params;
+  if (!driverLinkOf(link) || !params || typeof params !== 'object') return undefined;
+  const out = Object.fromEntries(
+    Object.entries(params).filter((e): e is [string, string] => typeof e[1] === 'string'),
+  );
+  return Object.keys(out).length ? out : undefined;
+};
 
 export const driverLinkOf = (link: unknown): DriverLink | null => {
   const p = (link as Link | null)?.pathname;
@@ -331,10 +343,12 @@ export const complaintUpdate = (c: {
   title: c.theirs ? `Update on your request ${c.reference}` : 'A message from TON X support',
   body: c.text.length > 140 ? `${c.text.slice(0, 139)}…` : c.text,
   icon: 'bell',
-  link:
-    c.theirs && c.to === 'customer'
-      ? { pathname: '/help/requests/[id]', params: { id: c.complaintId } }
-      : null,
+  link: c.theirs
+    ? {
+        pathname: c.to === 'customer' ? '/help/requests/[id]' : '/support/complaints/[id]',
+        params: { id: c.complaintId },
+      }
+    : null,
 });
 
 /**

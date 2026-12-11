@@ -41,3 +41,16 @@ export const overview = z.object({
     }),
   ),
 });
+
+/**
+ * The counts on the sidebar's Support and Complaints items: what is waiting for a person.
+ * Each is null for staff who may not see that desk.
+ */
+export const deskCounts = z.object({
+  complaints: count
+    .nullable()
+    .describe('Open complaints nobody has taken yet (the desk’s "New"); needs complaints.view'),
+  support: count
+    .nullable()
+    .describe('Support requests waiting for a reply ("Open"); needs support.view'),
+});

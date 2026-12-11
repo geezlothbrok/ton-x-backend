@@ -21,7 +21,7 @@ import {
   type LiveRefusal,
   type LiveType,
 } from './live.events.js';
-import type { Delivery } from './live.routes.js';
+import { staffRooms, type Delivery } from './live.routes.js';
 
 /** Sockets one session may hold (a phone reconnecting leaves a stale one for a moment). */
 export const MAX_SOCKETS_PER_SESSION = 3;
@@ -145,8 +145,7 @@ export class LiveServer implements OnApplicationBootstrap, BeforeApplicationShut
       const found = cookie ? await this.staffAuth.authenticate(cookie) : null;
       if (!found) throw refuse('NOT_SIGNED_IN');
       who = { kind: 'staff', staffId: found.staff.id, sessionId: found.session.id };
-      if (found.staff.permissions.includes('bookings.view')) rooms.push('staff:bookings');
-      if (found.staff.permissions.includes('live.view')) rooms.push('staff:live');
+      rooms.push(...staffRooms(found.staff.permissions));
     }
     let same = 0;
     for (const s of this.io?.sockets.sockets.values() ?? []) {

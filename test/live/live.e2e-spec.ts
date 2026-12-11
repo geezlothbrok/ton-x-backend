@@ -250,6 +250,93 @@ describe('live channel (e2e)', () => {
     expect(os.got.filter((g) => g.type !== 'hello').map((g) => g.type)).toEqual([]);
   });
 
+  it('alerts only permitted staff to new complaints and support messages, with ids only', async () => {
+    const customer = await phoneSignIn(ctx, nextIp(), 'customer');
+    const desk = (permissions: Parameters<typeof createStaff>[1]['permissions']) =>
+      createStaff(ctx, { permissions }).then((s) => staffSignIn(ctx, nextIp(), s));
+    const complaintsDesk = await desk(['complaints.view']);
+    const supportDesk = await desk(['support.view', 'support.change']);
+    const bookingsDesk = await desk(['bookings.view', 'complaints.handle']);
+
+    const cs = connect({ cookie: complaintsDesk.cookie, origin: TEST_ENV.CORS_ORIGINS });
+    const ss = connect({ cookie: supportDesk.cookie, origin: TEST_ENV.CORS_ORIGINS });
+    const bs = connect({ cookie: bookingsDesk.cookie, origin: TEST_ENV.CORS_ORIGINS });
+    const ps = connect({ token: customer.accessToken });
+    await Promise.all([cs.ready, ss.ready, bs.ready, ps.ready]);
+
+    const secret = `Private words ${randomBytes(4).toString('hex')}`;
+    const created = await customer.as
+      .post('/complaints')
+      .send({ categoryId: 'other', description: `${secret}. My goods were wet.` })
+      .expect(201);
+    const complaintId = created.body.id as string;
+    const fresh = await cs.waitFor('complaint.new', (x) => x.complaintId === complaintId);
+    expect(fresh.data).toEqual({ complaintId });
+    expect(fresh.id).toBe(`complaint:${complaintId}`);
+
+    await customer.as
+      .post(`/complaints/${complaintId}/messages`)
+      .send({ text: `${secret} again`, photos: [] })
+      .expect(201);
+    const msg = await cs.waitFor('complaint.message', (x) => x.complaintId === complaintId);
+    expect(msg.data).toEqual({ complaintId });
+
+    await customer.as
+      .post('/support/chat')
+      .send({ text: `${secret} for support` })
+      .expect(201);
+    const support = await ss.waitFor('support.message');
+    const requestId = support.data.requestId as string;
+    expect(support.data).toEqual({ requestId });
+    const row = await ctx.prisma.supportRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      include: { messages: true },
+    });
+    expect(row.userId).toBe(customer.userId);
+    expect(support.id).toBe(`support_message:${row.messages[0].id}`);
+
+    // A staff reply is not an alert (the desk that sent it refreshes itself).
+    await supportDesk.post(`/admin/support/${requestId}/messages`).send({ text: 'Hello' });
+
+    // The counts on the sidebar: each desk only for staff who may see it.
+    const counts = (await complaintsDesk.get('/admin/overview/desk').expect(200)).body as Record<
+      string,
+      unknown
+    >;
+    expect(counts).toEqual({ complaints: expect.any(Number), support: null });
+    expect(counts.complaints).toBeGreaterThanOrEqual(1);
+    const supportCounts = (await supportDesk.get('/admin/overview/desk').expect(200))
+      .body as Record<string, unknown>;
+    expect(supportCounts).toEqual({ complaints: null, support: expect.any(Number) });
+    expect(
+      (await bookingsDesk.get('/admin/overview/desk').expect(200)).body as Record<string, unknown>,
+    ).toEqual({ complaints: null, support: null });
+
+    await new Promise((r) => setTimeout(r, 300));
+    // Other test files run at the same time: look at this complaint and this request only.
+    const desks = (got: { type: string; e: Envelope }[]) =>
+      got.filter((g) => /^(complaint|support)\./.test(g.type));
+    const mine = (got: { type: string; e: Envelope }[]) =>
+      desks(got)
+        .filter((g) => g.e.data.complaintId === complaintId || g.e.data.requestId === requestId)
+        .map((g) => g.type);
+    expect(mine(cs.got)).toEqual(['complaint.new', 'complaint.message']);
+    expect(mine(ss.got)).toEqual(['support.message']);
+    // Each desk hears only its own kind; "Handle" without "See" hears nothing, nor does
+    // the person's own app.
+    expect(desks(cs.got).filter((g) => g.type.startsWith('support'))).toEqual([]);
+    expect(desks(ss.got).filter((g) => g.type.startsWith('complaint'))).toEqual([]);
+    expect(desks(bs.got)).toEqual([]);
+    expect(desks(ps.got)).toEqual([]);
+    // Never the words, the phone number or the person's id.
+    for (const g of [...cs.got, ...ss.got]) {
+      const raw = JSON.stringify(g.e);
+      expect(raw).not.toContain('Private words');
+      expect(raw).not.toContain(customer.phone);
+      expect(raw).not.toContain(customer.userId);
+    }
+  });
+
   it('closes the connection when the person signs out', async () => {
     const c = await phoneSignIn(ctx, nextIp(), 'customer');
     const cs = connect({ token: c.accessToken });

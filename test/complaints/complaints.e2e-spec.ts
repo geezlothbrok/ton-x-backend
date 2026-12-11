@@ -943,4 +943,198 @@ describe('complaints and safety (e2e)', () => {
       { id: ama.userId, name: 'Blocking', at: expect.any(String) },
     ]);
   });
+  it('takes a driver’s complaint from the driver app through the desk and back', async () => {
+    const type = await truckType();
+    const yaw = await driver(type, `Yaw Driver ${tag}`);
+    const efua = await customer(`Efua Customer ${tag}`);
+    const trip = await tripBetween(efua, yaw, type);
+
+    // The driver app offers the driver categories only.
+    const cats = (await yaw.as.get('/complaints/categories').expect(200)).body as {
+      id: string;
+    }[];
+    expect(cats.map((c) => c.id)).toEqual(expect.arrayContaining(['d-payment', 'd-other']));
+    expect(cats.map((c) => c.id)).not.toContain('missing-goods');
+    await yaw.as
+      .post('/complaints')
+      .send({ categoryId: 'other', description: 'The customer did not pay me.' })
+      .expect(422, { code: 'UNKNOWN_CATEGORY' });
+
+    const p = photo();
+    const created = await yaw.as
+      .post('/complaints')
+      .send({
+        categoryId: 'd-payment',
+        description: 'Short payment. The customer paid GH₵ 50 less than the fare.',
+        tripId: trip.id,
+        photos: [p.info],
+      })
+      .expect(201);
+    const c = created.body as { id: string; reference: string };
+    expect(created.body).toMatchObject({
+      categoryId: 'd-payment',
+      title: 'Short payment',
+      tripId: trip.id,
+      status: 'submitted',
+      photoCount: 1,
+    });
+    await sendPhoto(yaw, c.id, p);
+
+    // Their list has it; the customer (and their app) cannot open it.
+    const mine = (await yaw.as.get('/complaints').expect(200)).body as { id: string }[];
+    expect(mine.map((x) => x.id)).toEqual([c.id]);
+    await efua.as.get(`/complaints/${c.id}`).expect(404);
+
+    // The desk sees it from the driver, about the customer.
+    const seen = await detail(support, c.reference);
+    expect(seen).toMatchObject({
+      id: c.id,
+      from: { id: yaw.userId, role: 'driver' },
+      about: { id: efua.userId, role: 'customer' },
+    });
+    await owner.post(`/admin/complaints/${c.id}/assign`).send({ adminId: supportId }).expect(200);
+    await support
+      .post(`/admin/complaints/${c.id}/messages`)
+      .send({ to: 'person', text: 'Thank you, Yaw. We are calling the customer.' })
+      .expect(200);
+
+    // The driver reads the answer and writes back with another photo.
+    const p2 = photo();
+    const answered = (
+      await yaw.as
+        .post(`/complaints/${c.id}/messages`)
+        .send({ text: 'Here is the receipt.', photos: [p2.info] })
+        .expect(201)
+    ).body as { messages: { from: string; text: string }[]; photoCount: number };
+    expect(answered.messages).toEqual([
+      expect.objectContaining({
+        from: 'support',
+        text: 'Thank you, Yaw. We are calling the customer.',
+      }),
+      expect.objectContaining({ from: 'me', text: 'Here is the receipt.' }),
+    ]);
+    expect(answered.photoCount).toBe(2);
+    await sendPhoto(yaw, c.id, p2);
+
+    // The notification opens this complaint in the driver app (list and push).
+    const told = await ctx.prisma.notification.findFirstOrThrow({
+      where: { userId: yaw.userId, app: 'driver', kind: 'complaint_update' },
+    });
+    expect(told.link).toEqual({ pathname: '/support/complaints/[id]', params: { id: c.id } });
+    const list = (await yaw.as.get('/drivers/me/notifications').expect(200)).body as {
+      id: string;
+      link: string | null;
+      params?: Record<string, string>;
+    }[];
+    expect(list.find((n) => n.id === told.id)).toMatchObject({
+      link: '/support/complaints/[id]',
+      params: { id: c.id },
+    });
+
+    // The driver closes it.
+    await yaw.as.post(`/complaints/${c.id}/close`).expect(200);
+    expect((await yaw.as.get(`/complaints/${c.id}`).expect(200)).body).toMatchObject({
+      status: 'closed',
+    });
+  });
+
+  it('withdraws an offer already on the driver’s phone when either of them blocks', async () => {
+    const type = await truckType();
+    const kofi = await customer(`Offer Customer ${tag}`);
+    const near = await driver(type, `Near Driver ${tag}`);
+    const far = await driver(type, `Far Driver ${tag}`);
+    await tripBetween(kofi, near, type);
+    const book = async (who: SignedInUser) => {
+      const q = (
+        await who.as.post('/quotes').send({ pickup: ABOSSEY, dropoff: COMMUNITY_1 }).expect(200)
+      ).body as { quoteId: string; prices: Record<string, { total: number }> };
+      const res = await who.as
+        .post('/bookings')
+        .set('Idempotency-Key', key())
+        .send({
+          quoteId: q.quoteId,
+          truckTypeId: type,
+          pickup: place('Abossey Okai', ABOSSEY),
+          dropoff: place('Community 1', COMMUNITY_1),
+          stops: [],
+          goods: { kind: 'spare-parts', weight: 'under-1t', helpers: 0, note: '', photoCount: 0 },
+          when: { mode: 'now' },
+          quotedTotal: q.prices[type].total,
+        })
+        .expect(201);
+      return res.body.bookingId as string;
+    };
+    const offerOf = async (d: SignedInUser) => {
+      const r = await d.as.get('/drivers/me/offer').expect(200);
+      return r.text ? (r.body as { id: string }) : null;
+    };
+    await near.as
+      .post('/drivers/me/online')
+      .send({ position: point(north(0.5), 5) })
+      .expect(200);
+    await far.as
+      .post('/drivers/me/online')
+      .send({ position: point(north(2), 5) })
+      .expect(200);
+
+    // The nearer driver has the offer on their phone when the customer blocks them.
+    await book(kofi);
+    const held = await offerOf(near);
+    expect(held).toMatchObject({ id: expect.any(String) });
+    expect(await offerOf(far)).toBeNull();
+    await kofi.as.post('/blocks').send({ userId: near.userId }).expect(200, { ok: true });
+
+    // Withdrawn at once, its push not sent if it was still waiting; the next driver is asked.
+    const heldRow = await ctx.prisma.bookingOffer.findUniqueOrThrow({ where: { id: held!.id } });
+    expect(heldRow).toMatchObject({ status: 'withdrawn', answeredAt: expect.any(Date) });
+    const bookingId = heldRow.bookingId;
+    expect(await offerOf(near)).toBeNull();
+    const push = await ctx.prisma.notification.findFirstOrThrow({
+      where: { userId: near.userId, dedupeKey: `offer:${held!.id}` },
+    });
+    expect(push.expiresAt!.getTime()).toBeLessThanOrEqual(Date.now());
+    const next = await offerOf(far);
+    expect(next).toMatchObject({ id: expect.any(String) });
+    expect(
+      await ctx.prisma.driverPresence.findUniqueOrThrow({ where: { driverId: near.userId } }),
+    ).toMatchObject({ offerId: null, online: true });
+    // The old offer cannot be taken; the driver is told only that it ended.
+    await near.as.post(`/offers/${held!.id}/accept`).expect(409, { code: 'OFFER_ENDED' });
+
+    // The other driver skips: nobody else is free, and the blocked driver is never asked again.
+    await far.as.post(`/offers/${next!.id}/skip`).expect((r) => {
+      expect(r.status).toBeLessThan(300);
+    });
+    expect(await offerOf(near)).toBeNull();
+    expect(
+      await ctx.prisma.bookingOffer.count({ where: { bookingId, driverId: near.userId } }),
+    ).toBe(1);
+    expect(
+      await ctx.prisma.notification.count({
+        where: { userId: near.userId, kind: 'new_load', createdAt: { gt: push.createdAt } },
+      }),
+    ).toBe(0);
+
+    // A driver blocking a customer withdraws their offer the same way.
+    const abena = await customer(`Second Customer ${tag}`);
+    await tripBetween(abena, near, type);
+    await book(abena);
+    const second = await offerOf(near);
+    expect(second).toMatchObject({ id: expect.any(String) });
+    await near.as.post('/blocks').send({ userId: abena.userId }).expect(200, { ok: true });
+    expect(
+      await ctx.prisma.bookingOffer.findUniqueOrThrow({ where: { id: second!.id } }),
+    ).toMatchObject({ status: 'withdrawn' });
+    expect(await offerOf(near)).toBeNull();
+    expect(await offerOf(far)).toMatchObject({ id: expect.any(String) });
+
+    // A trip they already share keeps going (D-030): only offers are withdrawn.
+    const yaa = await customer(`Running Customer ${tag}`);
+    await tripBetween(yaa, near, type);
+    const running = await tripBetween(yaa, near, type, 'accepted');
+    await yaa.as.post('/blocks').send({ userId: near.userId }).expect(200, { ok: true });
+    expect(
+      await ctx.prisma.booking.findUniqueOrThrow({ where: { id: running.bookingId } }),
+    ).toMatchObject({ status: 'accepted', driverId: near.userId });
+  });
 });
