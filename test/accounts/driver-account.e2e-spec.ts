@@ -65,6 +65,7 @@ describe('driver account (e2e)', () => {
       general: true,
       promotions: false,
       language: 'en',
+      birthdayGreetings: false,
     });
     const res = await me.as.patch('/drivers/me/settings').send({ loudRing: false }).expect(200);
     expect(res.body.loudRing).toBe(false);

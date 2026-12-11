@@ -181,6 +181,27 @@ const WORDS: Record<string, Words> = {
   // Blocks between customers and drivers (D-018)
   'user_block.added': (e) => `Blocked ${nameOf(e)} in the app`,
   'user_block.lifted': (e) => `Unblocked ${nameOf(e)} in the app`,
+  // Campaigns, occasions and birthdays (D-062)
+  'campaign.created': (e) => `Wrote the campaign ${nameOf(e)}`,
+  'campaign.changed': (e) =>
+    `Changed the campaign ${nameOf(e)}${labels(e) ? `: ${labels(e)}` : ''}`,
+  'campaign.submitted': (e) => `Sent the campaign ${nameOf(e)} for approval`,
+  'campaign.scheduled': (e) => `Scheduled the campaign ${nameOf(e)}`,
+  'campaign.approved': (e) => `Approved the campaign ${nameOf(e)}`,
+  'campaign.sent_back': (e) => `Sent the campaign ${nameOf(e)} back to draft`,
+  'campaign.launched': (e) => `The campaign ${nameOf(e)} started sending`,
+  'campaign.paused': (e) => `Paused the campaign ${nameOf(e)}`,
+  'campaign.resumed': (e) => `Resumed the campaign ${nameOf(e)}`,
+  'campaign.cancelled': (e) => `Cancelled the campaign ${nameOf(e)}`,
+  'campaign.finished': (e) => `The campaign ${nameOf(e)} finished`,
+  'campaign.exported': (e) => `Downloaded the results of the campaign ${nameOf(e)}`,
+  'occasion.created': (e) => `Added the occasion ${nameOf(e)}`,
+  'occasion.changed': (e) =>
+    `Changed the occasion ${nameOf(e)}${labels(e) ? `: ${labels(e)}` : ''}`,
+  'occasion.day_confirmed': (e) => `Confirmed the day of ${nameOf(e)}`,
+  'occasion.hidden': (e) => `Hid the occasion ${nameOf(e)}`,
+  'occasion.shown': (e) => `Showed the occasion ${nameOf(e)} again`,
+  'birthday.greeting_changed': (e) => `Changed the ${nameOf(e).toLowerCase()} greeting`,
   // Reading the audit log (written by AuditReadService; the reason holds the search words)
   'audit.searched': (e) => `Searched the audit log: ${e.reason ?? ''}`.trim(),
   'audit.sensitive_viewed': (e) => `Viewed personal details in audit record ${e.resourceId}`,

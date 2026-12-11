@@ -1,3 +1,4 @@
+import { regionOf } from '../campaigns/campaign.rules.js';
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { staffActor } from '../admin-auth/actor.js';
@@ -229,6 +230,7 @@ export class StaffBookingsService {
           data: {
             customerId: user.id,
             truckTypeId: type.id,
+            pickupRegion: regionOf(body.pickup.at.lat, body.pickup.at.lng),
             pickupAt,
             goodsKind: DB_GOODS[body.goods],
             weight: DB_WEIGHT[body.weight],

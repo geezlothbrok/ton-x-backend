@@ -17,6 +17,10 @@ export const promoBody = z
     maxUses: z.number().int().min(1).max(100_000),
     worksOn: z.enum(['all', 'light', 'cargo', 'towing', 'container']),
     lastDay: ymd,
+    /** The fare before the discount must be at least this (D-062). */
+    minFareCedis: z.number().int().min(1).max(100_000).nullish(),
+    /** Most cedis the code may give in total (D-062). */
+    budgetCedis: z.number().int().min(1).max(10_000_000).nullish(),
   })
   .refine((b) => b.amount <= (b.kind === 'cedis' ? MAX_CEDIS_OFF : MAX_PERCENT_OFF), {
     path: ['amount'],
@@ -42,6 +46,10 @@ export const promoView = z.object({
   stopped: z.object({ by: z.string(), at: z.iso.datetime(), reason: z.string() }).optional(),
   /** Discount given so far, in GH₵. */
   givenSoFar: z.number(),
+  minFareCedis: z.number().int().nullable(),
+  budgetCedis: z.number().int().nullable(),
+  /** Only for a campaign's people or for birthday greetings (D-062). */
+  keptFor: z.enum(['campaign', 'birthdays']).nullable(),
 });
 
 /** Checking a code from the customer app (CPromo). */

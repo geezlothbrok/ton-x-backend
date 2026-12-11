@@ -57,6 +57,7 @@ model User {
   feeStatements DriverFeeStatement[]
   notifications Notification[]
   pushTokens    PushToken[]
+  campaignPicks CampaignPick[]
   complaints    Complaint[]          @relation("ComplaintFrom")
   complaintsOn  Complaint[]          @relation("ComplaintAbout")
   blocksMade    UserBlock[]          @relation("UserBlockBy")
@@ -103,14 +104,18 @@ model CustomerProfile {
   businessName String?     @map("business_name")
   /// Object-storage key of the profile photo (uploads arrive in Phase 4).
   photoKey     String?     @map("photo_key")
+  /// Given by the customer, only if they want birthday greetings (D-062). Optional.
+  dateOfBirth  DateTime?   @map("date_of_birth") @db.Date
 
-  tripAlerts   Boolean @default(true) @map("trip_alerts")
-  textMessages Boolean @default(true) @map("text_messages")
-  offers       Boolean @default(false)
-  general      Boolean @default(true)
-  sound        Boolean @default(true)
-  vibration    Boolean @default(true)
-  language     String  @default("en")
+  tripAlerts        Boolean @default(true) @map("trip_alerts")
+  textMessages      Boolean @default(true) @map("text_messages")
+  offers            Boolean @default(false)
+  general           Boolean @default(true)
+  /// Birthday greetings (D-062): off until the person turns them on.
+  birthdayGreetings Boolean @default(false) @map("birthday_greetings")
+  sound             Boolean @default(true)
+  vibration         Boolean @default(true)
+  language          String  @default("en")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -186,15 +191,18 @@ model DriverProfile {
   /// The truck the driver drives now.
   vehicleId       String?         @unique @map("vehicle_id") @db.Uuid
 
-  loudRing        Boolean @default(true) @map("loud_ring")
-  voiceDirections Boolean @default(true) @map("voice_directions")
-  longTrips       Boolean @default(true) @map("long_trips")
-  sound           Boolean @default(true)
-  vibration       Boolean @default(true)
-  tripUpdates     Boolean @default(true) @map("trip_updates")
-  general         Boolean @default(true)
-  promotions      Boolean @default(false)
-  language        String  @default("en")
+  loudRing          Boolean @default(true) @map("loud_ring")
+  voiceDirections   Boolean @default(true) @map("voice_directions")
+  longTrips         Boolean @default(true) @map("long_trips")
+  sound             Boolean @default(true)
+  vibration         Boolean @default(true)
+  tripUpdates       Boolean @default(true) @map("trip_updates")
+  general           Boolean @default(true)
+  promotions        Boolean @default(false)
+  /// Birthday greetings (D-062): off until the driver turns them on. Uses the date of birth
+  /// given at registration only when on.
+  birthdayGreetings Boolean @default(false) @map("birthday_greetings")
+  language          String  @default("en")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -575,6 +583,11 @@ model Staff {
   flagsMade        VehicleFlag[]        @relation("VehicleFlagBy")
   flagsCleared     VehicleFlag[]        @relation("VehicleFlagClearedBy")
   reviewDecisions  ReviewDecision[]
+  occasionsAdded   Occasion[]           @relation("OccasionCreatedBy")
+  daysConfirmed    OccasionDate[]       @relation("OccasionDateConfirmedBy")
+  campaignsMade    Campaign[]           @relation("CampaignCreatedBy")
+  campaignsOkayed  Campaign[]           @relation("CampaignApprovedBy")
+  greetingsChanged BirthdayGreeting[]   @relation("BirthdayGreetingUpdatedBy")
 
   @@map("staff")
 }
@@ -883,6 +896,8 @@ model Booking {
   number           Int           @unique @default(autoincrement())
   customerId       String        @map("customer_id") @db.Uuid
   truckTypeId      String        @map("truck_type_id") @db.Uuid
+  /// The region of the pickup (nearest regional capital), for campaigns by region (D-062).
+  pickupRegion     String?       @map("pickup_region")
   status           BookingStatus @default(requested)
   /// When the truck should be at the pickup; empty = now.
   pickupAt         DateTime?     @map("pickup_at") @db.Timestamptz(3)
@@ -987,6 +1002,9 @@ model Booking {
   @@index([status, pickupAt])
   @@index([status, feeStatementId])
   @@index([feeStatementId])
+  @@index([pickupRegion])
+  /// Busy areas for drivers read recent bookings by time alone (D-061).
+  @@index([createdAt])
   @@index([completedAt])
   @@map("bookings")
 }
@@ -1144,11 +1162,22 @@ model Promo {
   stoppedAt     DateTime?  @map("stopped_at") @db.Timestamptz(3)
   stoppedById   String?    @map("stopped_by_id") @db.Uuid
   stopReason    String?    @map("stop_reason")
+  /// The fare (before the discount) must be at least this many cedis.
+  minFareCedis  Int?       @map("min_fare_cedis")
+  /// Most cedis it may give in total; a use that would pass it is refused.
+  budgetCedis   Int?       @map("budget_cedis")
+  /// Only people who got this campaign may use it (D-062).
+  forCampaignId String?    @map("for_campaign_id") @db.Uuid
+  /// Only people greeted on their birthday in the last 30 days may use it (D-062).
+  forBirthdays  Boolean    @default(false) @map("for_birthdays")
 
-  createdBy Staff             @relation("PromoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  stoppedBy Staff?            @relation("PromoStoppedBy", fields: [stoppedById], references: [id], onDelete: Restrict)
-  uses      PromoRedemption[]
-  bookings  Booking[]
+  createdBy   Staff              @relation("PromoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  forCampaign Campaign?          @relation("PromoForCampaign", fields: [forCampaignId], references: [id], onDelete: SetNull)
+  campaigns   Campaign[]         @relation("CampaignPromo")
+  greetings   BirthdayGreeting[] @relation("BirthdayPromo")
+  stoppedBy   Staff?             @relation("PromoStoppedBy", fields: [stoppedById], references: [id], onDelete: Restrict)
+  uses        PromoRedemption[]
+  bookings    Booking[]
 
   @@map("promos")
 }
@@ -1324,6 +1353,10 @@ enum NotificationKind {
   customer_cancelled
   trip_assigned
   trip_removed
+  /// A campaign (D-062): marketing, to people who turned it on.
+  campaign
+  /// A birthday greeting (D-062), once a year to people who turned it on.
+  birthday
   /// Complaints (D-060): support wrote to the person who complained, or to the person it is
   /// about, or answered with a status note.
   complaint_update
@@ -1374,31 +1407,34 @@ enum MessageChannel {
 /// after it is saved, so nothing is sent for a change that was rolled back. Its id is the
 /// event id push and the live channel share, so an app shows it once (D-039).
 model Notification {
-  id        String            @id @default(uuid(7)) @db.Uuid
-  userId    String            @map("user_id") @db.Uuid
-  app       AppKind
-  kind      NotificationKind
-  topic     NotificationTopic
-  title     String
-  body      String
+  id         String            @id @default(uuid(7)) @db.Uuid
+  userId     String            @map("user_id") @db.Uuid
+  app        AppKind
+  kind       NotificationKind
+  topic      NotificationTopic
+  title      String
+  body       String
   /// Icon name from the design system.
-  icon      String
+  icon       String
   /// The screen it opens: `{ pathname, params? }`.
-  link      Json?
+  link       Json?
   /// The same news is saved once (e.g. one fee reminder per statement per day).
-  dedupeKey String?           @map("dedupe_key")
-  messageId String?           @map("message_id") @db.Uuid
+  dedupeKey  String?           @map("dedupe_key")
+  messageId  String?           @map("message_id") @db.Uuid
+  campaignId String?           @map("campaign_id") @db.Uuid
   /// Not worth sending after this (a load offer that ran out).
-  expiresAt DateTime?         @map("expires_at") @db.Timestamptz(3)
-  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime?         @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   message    StaffMessage?          @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  campaign   Campaign?              @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   deliveries NotificationDelivery[]
 
   @@unique([userId, app, dedupeKey])
   @@index([userId, app, createdAt])
   @@index([messageId])
+  @@index([campaignId])
   @@map("notifications")
 }
 
@@ -1729,4 +1765,200 @@ model ReviewDecision {
 
   @@index([ratingId, at])
   @@map("review_decisions")
+}
+
+// ——— Campaigns, occasions and birthdays (Spec §24, D-062) ———
+
+enum OccasionCategory {
+  national_holiday
+  religious
+  traditional_festival
+  international
+  marketing
+  tonx_event
+}
+
+/// How an occasion's day is worked out each year (src/campaigns/occasion-dates.ts).
+enum DateRuleKind {
+  fixed
+  easter
+  nth_weekday
+  islamic
+  months
+  announced
+}
+
+/// An occasion on the calendar (ACampaigns "Occasions calendar"). Its date rule works out the
+/// day each year; a day staff confirmed or entered (OccasionDate) wins over the rule.
+model Occasion {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  /// The catalogue entry it came from; empty for occasions staff added.
+  key              String?          @unique
+  name             String
+  category         OccasionCategory
+  /// A statutory public holiday. Festivals never are.
+  publicHoliday    Boolean          @default(false) @map("public_holiday")
+  /// Who keeps it ("Ga communities"); empty for everyone.
+  community        String           @default("")
+  /// One of Ghana's 16 regions; empty for the whole country.
+  region           String           @default("")
+  /// Where the date rule comes from.
+  source           String           @default("")
+  notes            String           @default("")
+  ruleKind         DateRuleKind     @map("rule_kind")
+  ruleMonth        Int?             @map("rule_month")
+  ruleDay          Int?             @map("rule_day")
+  ruleOffsetDays   Int?             @map("rule_offset_days")
+  ruleWeekday      Int?             @map("rule_weekday")
+  ruleNth          Int?             @map("rule_nth")
+  ruleIslamicMonth Int?             @map("rule_islamic_month")
+  ruleEndMonth     Int?             @map("rule_end_month")
+  ruleLengthDays   Int              @default(1) @map("rule_length_days")
+  /// The worked-out day is only the usual one: staff confirm it each year.
+  ruleUsual        Boolean          @default(false) @map("rule_usual")
+  archivedAt       DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdById      String?          @map("created_by_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy Staff?         @relation("OccasionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  dates     OccasionDate[]
+  campaigns Campaign[]
+
+  @@index([category])
+  @@map("occasions")
+}
+
+/// The day an occasion falls on in one year, as staff confirmed or entered it. For that year
+/// these replace what the rule works out.
+model OccasionDate {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  occasionId    String    @map("occasion_id") @db.Uuid
+  year          Int
+  startsOn      DateTime  @map("starts_on") @db.Date
+  endsOn        DateTime  @map("ends_on") @db.Date
+  /// A public holiday on a weekend: the day off announced instead.
+  observedOn    DateTime? @map("observed_on") @db.Date
+  note          String    @default("")
+  confirmedById String?   @map("confirmed_by_id") @db.Uuid
+  confirmedAt   DateTime  @default(now()) @map("confirmed_at") @db.Timestamptz(3)
+
+  occasion    Occasion @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  confirmedBy Staff?   @relation("OccasionDateConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+
+  @@unique([occasionId, startsOn])
+  @@index([occasionId, year])
+  @@index([startsOn])
+  @@map("occasion_dates")
+}
+
+enum CampaignStatus {
+  draft
+  awaiting_approval
+  scheduled
+  sending
+  paused
+  done
+  cancelled
+}
+
+enum CampaignAudience {
+  all_customers
+  all_drivers
+  drivers_online
+  selected_customers
+  selected_drivers
+  customers_with_trips
+  customers_lapsed
+}
+
+/// A campaign (ACampaign): a message, a promo code, or both, for an audience, in a time
+/// window. Sending makes one notification per person (Notification.campaignId), so the
+/// notifications and their delivery log are the recipient list and the results.
+model Campaign {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  name            String
+  description     String           @default("")
+  occasionId      String?          @map("occasion_id") @db.Uuid
+  /// The day of the occasion it is for (an occasion comes every year).
+  occasionOn      DateTime?        @map("occasion_on") @db.Date
+  audience        CampaignAudience
+  /// customers_lapsed: no booking in this many days.
+  lapsedDays      Int?             @map("lapsed_days")
+  /// Only these regions (drivers: their journey regions; customers: where pickups were). Empty = everywhere.
+  regions         String[]         @default([])
+  /// Only these services (drivers: their truck; customers: trucks they booked). Empty = all.
+  truckCategories TruckCategory[]  @default([]) @map("truck_categories")
+  channel         MessageChannel
+  title           String
+  body            String
+  promoId         String?          @map("promo_id") @db.Uuid
+  startsAt        DateTime         @map("starts_at") @db.Timestamptz(3)
+  endsAt          DateTime?        @map("ends_at") @db.Timestamptz(3)
+  status          CampaignStatus   @default(draft)
+  /// People who could get it, as last counted by the server.
+  eligibleCount   Int              @default(0) @map("eligible_count")
+  countedAt       DateTime?        @map("counted_at") @db.Timestamptz(3)
+  approvalReasons String[]         @default([]) @map("approval_reasons")
+  submittedById   String?          @map("submitted_by_id") @db.Uuid
+  submittedAt     DateTime?        @map("submitted_at") @db.Timestamptz(3)
+  approvedById    String?          @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?        @map("approved_at") @db.Timestamptz(3)
+  /// The approver's "send back" reason, shown on the draft.
+  sentBackReason  String?          @map("sent_back_reason")
+  /// Where sending got to: the last person (by user id) given it.
+  cursorUserId    String?          @map("cursor_user_id") @db.Uuid
+  launchedAt      DateTime?        @map("launched_at") @db.Timestamptz(3)
+  finishedAt      DateTime?        @map("finished_at") @db.Timestamptz(3)
+  /// Why sending stopped before everyone: window_ended, promo_ended.
+  endReason       String?          @map("end_reason")
+  pausedAt        DateTime?        @map("paused_at") @db.Timestamptz(3)
+  cancelledAt     DateTime?        @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason    String?          @map("cancel_reason")
+  createdById     String           @map("created_by_id") @db.Uuid
+  updatedById     String?          @map("updated_by_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  occasion      Occasion?      @relation(fields: [occasionId], references: [id], onDelete: SetNull)
+  promo         Promo?         @relation("CampaignPromo", fields: [promoId], references: [id], onDelete: Restrict)
+  createdBy     Staff          @relation("CampaignCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy    Staff?         @relation("CampaignApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  picks         CampaignPick[]
+  notifications Notification[]
+  onlyPromos    Promo[]        @relation("PromoForCampaign")
+
+  @@index([status, startsAt])
+  @@index([createdAt])
+  @@map("campaigns")
+}
+
+/// The people chosen by hand for selected_customers / selected_drivers.
+model CampaignPick {
+  campaignId String @map("campaign_id") @db.Uuid
+  userId     String @map("user_id") @db.Uuid
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, userId])
+  @@map("campaign_picks")
+}
+
+/// The birthday greeting for one app (ABirthdays). Sent once a year to people who gave their
+/// date of birth and turned birthday greetings on.
+model BirthdayGreeting {
+  app         AppKind  @id
+  enabled     Boolean  @default(false)
+  title       String
+  body        String
+  /// An optional code only birthday people can use, for 30 days after the greeting.
+  promoId     String?  @map("promo_id") @db.Uuid
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  promo     Promo? @relation("BirthdayPromo", fields: [promoId], references: [id], onDelete: SetNull)
+  updatedBy Staff? @relation("BirthdayGreetingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("birthday_greetings")
 }

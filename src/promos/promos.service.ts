@@ -52,6 +52,14 @@ type Status = 'live' | 'ended' | 'stopped';
 const statusOf = (p: Promo, used: number): Status =>
   p.stoppedAt ? 'stopped' : ymdOf(p.lastDay) < todayYmd() || used >= p.maxUses ? 'ended' : 'live';
 
+/** Live, ended or stopped, counting its uses (campaigns check it before every batch, D-062). */
+export async function promoStatus(db: Db, p: Promo): Promise<Status> {
+  return statusOf(p, await db.promoRedemption.count({ where: { promoId: p.id } }));
+}
+
+/** A birthday code works this long after the greeting (D-062). */
+const BIRTHDAY_CODE_DAYS = 30;
+
 /**
  * Promo codes (APromos, CPromo; D-050). A code works once per customer; cancelling the
  * booking gives it back. Uses are counted from the bookings that used it, and taking
@@ -168,9 +176,14 @@ export class PromosService {
     ]);
     const usage = await this.usage(promos.map((p) => p.id));
     const mine = new Set(used.map((u) => u.promoId));
+    const allowed = new Set<string>();
+    for (const p of promos)
+      if ((p.forCampaignId || p.forBirthdays) && (await this.forThem(this.prisma, p, userId)))
+        allowed.add(p.id);
     return promos
       .filter((p) => !mine.has(p.id) && statusOf(p, usage.get(p.id)?.used ?? 0) === 'live')
       .filter((p) => !p.firstTripOnly || trips === 0)
+      .filter((p) => (!p.forCampaignId && !p.forBirthdays) || allowed.has(p.id))
       .map((p) => ({
         code: p.code,
         discount: p.kind === 'cedis' ? p.amount : 0,
@@ -187,7 +200,7 @@ export class PromosService {
       const type = await this.prisma.truckType.findUnique({ where: { id: body.truckTypeId } });
       if (price && type) fare = { totalP: price.totalP, category: type.category };
     }
-    const p = await this.usable(this.prisma, userId, body.code, fare?.category);
+    const p = await this.usable(this.prisma, userId, body.code, fare?.category, fare?.totalP);
     return {
       code: p.code,
       discount: fare ? toCedis(discountOn(p, fare.totalP)) : p.kind === 'cedis' ? p.amount : 0,
@@ -208,13 +221,28 @@ export class PromosService {
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM promos WHERE code = ${code.trim().toUpperCase()} FOR UPDATE`;
     if (!locked) throw apiError(404, 'PROMO_UNKNOWN');
-    const p = await this.usable(tx, userId, code, booking.category);
+    const p = await this.usable(tx, userId, code, booking.category, booking.subtotalP);
     const discountP = discountOn(p, booking.subtotalP);
+    // A budget is checked under the row lock, so two bookings at once cannot pass it (D-062).
+    if (p.budgetCedis !== null) {
+      const given = await tx.promoRedemption.aggregate({
+        where: { promoId: p.id },
+        _sum: { discountP: true },
+      });
+      if ((given._sum.discountP ?? 0) + discountP > p.budgetCedis * 100)
+        throw apiError(410, 'PROMO_ENDED', { endedOn: new Date().toISOString() });
+    }
     return { promo: p, discountP };
   }
 
   /** Every reason a code cannot be used by this customer, as the app's error codes. */
-  private async usable(db: Db, userId: string, raw: string, category?: TruckCategory) {
+  private async usable(
+    db: Db,
+    userId: string,
+    raw: string,
+    category?: TruckCategory,
+    fareP?: number,
+  ) {
     const code = raw.trim().toUpperCase();
     const p = await db.promo.findUnique({ where: { code } });
     if (!p) throw apiError(404, 'PROMO_UNKNOWN');
@@ -234,7 +262,31 @@ export class PromosService {
       throw apiError(409, 'PROMO_FIRST_TRIP');
     if (category && p.worksOn !== 'all' && p.worksOn !== category)
       throw apiError(422, 'PROMO_NOT_FOR_TRUCK', { worksOn: p.worksOn });
+    if ((p.forCampaignId || p.forBirthdays) && !(await this.forThem(db, p, userId)))
+      throw apiError(409, 'PROMO_NOT_FOR_YOU');
+    if (fareP !== undefined && p.minFareCedis !== null && fareP < p.minFareCedis * 100)
+      throw apiError(422, 'PROMO_MIN_FARE', { minFare: p.minFareCedis });
     return p;
+  }
+
+  /** A code kept for a campaign's people or for birthdays: did this customer get it? (D-062) */
+  private async forThem(db: Db, p: Promo, userId: string) {
+    if (p.forCampaignId)
+      return !!(await db.notification.findFirst({
+        where: { userId, app: 'customer', campaignId: p.forCampaignId },
+        select: { id: true },
+      }));
+    if (p.forBirthdays)
+      return !!(await db.notification.findFirst({
+        where: {
+          userId,
+          app: 'customer',
+          kind: 'birthday',
+          createdAt: { gte: new Date(Date.now() - BIRTHDAY_CODE_DAYS * 86_400_000) },
+        },
+        select: { id: true },
+      }));
+    return true;
   }
 
   private trips(userId: string, db: Db = this.prisma) {
@@ -278,6 +330,13 @@ export class PromosService {
         },
       }),
       givenSoFar: toCedis(u?.givenP ?? 0),
+      minFareCedis: p.minFareCedis,
+      budgetCedis: p.budgetCedis,
+      keptFor: p.forCampaignId
+        ? ('campaign' as const)
+        : p.forBirthdays
+          ? ('birthdays' as const)
+          : null,
     };
   }
 }

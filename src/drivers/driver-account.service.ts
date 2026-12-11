@@ -16,6 +16,7 @@ const settingsOf = (p: DriverProfile): DriverSettings => ({
   tripUpdates: p.tripUpdates,
   general: p.general,
   promotions: p.promotions,
+  birthdayGreetings: p.birthdayGreetings,
   language: p.language as DriverSettings['language'],
 });
 

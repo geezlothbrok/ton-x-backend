@@ -68,6 +68,10 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   trip_removed: 'essential',
   // People always hear support's answers to their complaints (D-060).
   complaint_update: 'essential',
+  // Marketing (D-062): only people who turned "Offers" / "Promotions" on.
+  campaign: 'promotions',
+  // Only people who turned birthday greetings on; "General" off stops them too.
+  birthday: 'general',
 };
 
 /**
@@ -316,6 +320,38 @@ export const complaintUpdate = (c: {
       : null,
 });
 
+// Campaigns and birthdays (D-062): staff write the words; a promo code is added at the end.
+
+const withCode = (body: string, code: string | null) => {
+  const tail = code ? ` Code: ${code}` : '';
+  const room = 500 - tail.length;
+  return `${body.length > room ? `${body.slice(0, room - 1)}…` : body}${tail}`;
+};
+
+/** A campaign message. A tap opens the app. */
+export const campaignDraft = (
+  _app: PhoneApp,
+  c: { title: string; body: string; promoCode: string | null },
+): Draft => ({
+  kind: 'campaign',
+  title: c.title,
+  body: withCode(c.body, c.promoCode),
+  icon: 'mega',
+  link: null,
+});
+
+/** A birthday greeting. The date of birth is never in it. */
+export const birthdayDraft = (
+  _app: PhoneApp,
+  g: { title: string; body: string; promoCode: string | null },
+): Draft => ({
+  kind: 'birthday',
+  title: g.title,
+  body: withCode(g.body, g.promoCode),
+  icon: 'bell',
+  link: null,
+});
+
 // ——— Push sounds and Android channels (D-057) ———
 
 /**
@@ -339,6 +375,8 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   trip_assigned: { sound: 'trip_request.wav', channel: 'new_load' },
   trip_removed: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
   complaint_update: { sound: 'general_notification.wav', channel: 'messages' },
+  campaign: { sound: 'general_notification.wav', channel: 'messages' },
+  birthday: { sound: 'general_notification.wav', channel: 'messages' },
 };
 
 /** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */

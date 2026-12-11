@@ -26,6 +26,8 @@ export interface Notify {
   /** Only a text, no app alert (staff messages with "Text message"). */
   smsOnly?: boolean;
   messageId?: string;
+  /** The campaign it belongs to (D-062): its results are counted from these. */
+  campaignId?: string;
   /** Not worth sending after this (a load offer). */
   expiresAt?: Date;
 }
@@ -70,6 +72,7 @@ export class NotificationsService {
         link: (n.draft.link ?? undefined) as Prisma.InputJsonValue | undefined,
         dedupeKey: n.dedupeKey ?? null,
         messageId: n.messageId ?? null,
+        campaignId: n.campaignId ?? null,
         expiresAt: n.expiresAt ?? null,
       })),
       skipDuplicates: true,

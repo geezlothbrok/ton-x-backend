@@ -67,6 +67,8 @@ describe('customer account (e2e)', () => {
       sound: true,
       vibration: true,
       language: 'en',
+      birthdayGreetings: false,
+      dateOfBirth: null,
     });
     const res = await me.as
       .patch('/customers/me/settings')

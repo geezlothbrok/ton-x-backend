@@ -35,6 +35,12 @@ export const PERMISSIONS = [
   'promos.change',
   'messages.view',
   'messages.send',
+  'campaigns.view',
+  'campaigns.change',
+  'campaigns.occasions',
+  'campaigns.launch',
+  'campaigns.approve',
+  'campaigns.export',
   'rules.view',
   'rules.change',
   'reports.view',
@@ -89,6 +95,8 @@ export const ROLE_TEMPLATES: Record<StaffRoleName, Permission[]> = {
   ]),
   support: withViews([
     ...full('drivers', 'approvals', 'customers', 'support', 'messages', 'rules'),
+    // Campaigns (D-062): owners run them; others see them to answer customers' questions.
+    'campaigns.view',
     'complaints.handle',
     'complaints.evidence',
     'complaints.moderate',
@@ -96,6 +104,7 @@ export const ROLE_TEMPLATES: Record<StaffRoleName, Permission[]> = {
   ]),
   finance: withViews([
     ...full('trucks', 'pricing', 'payments', 'fees', 'promos'),
+    'campaigns.view',
     ...look('live', 'bookings', 'drivers', 'customers'),
     'reports.view',
   ]),

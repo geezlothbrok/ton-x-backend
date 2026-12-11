@@ -441,6 +441,57 @@ describe('bookings (e2e)', () => {
     const promo = (await admin.get(`/admin/promos/${code}`).expect(200)).body;
     expect(promo).toMatchObject({ used: 2, status: 'ended', givenSoFar: 50 });
 
+    // A budget of GH₵ 40 covers one GH₵ 25 discount: two bookings at once, one gets it (D-062).
+    const budget = `B${randomBytes(3).toString('hex').toUpperCase()}`;
+    await admin
+      .post('/admin/promos')
+      .send({
+        code: budget,
+        kind: 'cedis',
+        amount: 25,
+        maxUses: 10,
+        worksOn: 'all',
+        lastDay: tomorrow(),
+        budgetCedis: 40,
+      })
+      .expect(201);
+    const c = await phoneSignIn(ctx, IP, 'customer');
+    const d = await phoneSignIn(ctx, IP, 'customer');
+    const [qc, qd] = await Promise.all([quote(c), quote(d)]);
+    const racing = await Promise.all([
+      book(c, request(qc, { promoCode: budget, quotedTotal: 385 })),
+      book(d, request(qd, { promoCode: budget, quotedTotal: 385 })),
+    ]);
+    expect(racing.map((r) => r.status).sort()).toEqual([201, 410]);
+    expect((await admin.get(`/admin/promos/${budget}`).expect(200)).body).toMatchObject({
+      used: 1,
+      givenSoFar: 25,
+      budgetCedis: 40,
+    });
+
+    // A smallest fare is checked against the booking's fare.
+    const big = `M${randomBytes(3).toString('hex').toUpperCase()}`;
+    await admin
+      .post('/admin/promos')
+      .send({
+        code: big,
+        kind: 'cedis',
+        amount: 20,
+        maxUses: 10,
+        worksOn: 'all',
+        lastDay: tomorrow(),
+        minFareCedis: 1000,
+      })
+      .expect(201);
+    const e = await phoneSignIn(ctx, IP, 'customer');
+    const qe = await quote(e);
+    const small = await e.as
+      .post('/promos/check')
+      .send({ code: big, quoteId: qe.quoteId, truckTypeId: light })
+      .expect(422);
+    expect(small.body).toMatchObject({ code: 'PROMO_MIN_FARE', minFare: 1000 });
+    await book(e, request(qe, { promoCode: big, quotedTotal: 385 })).expect(422);
+
     // Stopping a live code needs a reason, and the app is told it ended.
     const stop = `S${randomBytes(3).toString('hex').toUpperCase()}`;
     await admin

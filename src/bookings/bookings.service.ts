@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { regionOf } from '../campaigns/campaign.rules.js';
 import { Injectable } from '@nestjs/common';
 import { customerActor } from '../accounts/views.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -199,6 +200,7 @@ export class BookingsService {
           data: {
             customerId: userId,
             truckTypeId: type.id,
+            pickupRegion: regionOf(body.pickup.coord.latitude, body.pickup.coord.longitude),
             pickupAt,
             goodsKind: DB_GOODS[body.goods.kind],
             weight: DB_WEIGHT[body.goods.weight],

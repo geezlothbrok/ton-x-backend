@@ -35,6 +35,18 @@ export const saveProfileBody = z
   });
 export type SaveProfileBody = z.infer<typeof saveProfileBody>;
 
+/** Adults only: a date of birth is for birthday greetings, which are marketing (D-062). */
+export const BIRTHDAY_MIN_AGE = 18;
+const isAdultDob = (v: string) => {
+  const d = new Date(`${v}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) return false;
+  const now = new Date();
+  const adult = new Date(
+    Date.UTC(now.getUTCFullYear() - BIRTHDAY_MIN_AGE, now.getUTCMonth(), now.getUTCDate()),
+  );
+  return d <= adult && d.getUTCFullYear() >= now.getUTCFullYear() - 110;
+};
+
 export const customerSettings = z.object({
   tripAlerts: z.boolean(),
   textMessages: z.boolean(),
@@ -43,6 +55,14 @@ export const customerSettings = z.object({
   sound: z.boolean(),
   vibration: z.boolean(),
   language: z.enum(LANGUAGES),
+  /** Birthday greetings (D-062): needs a date of birth; off by default. */
+  birthdayGreetings: z.boolean(),
+  /** YYYY-MM-DD, given only for birthday greetings; null to remove it. */
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine(isAdultDob, 'Enter a real date of birth, 18 or older')
+    .nullable(),
 });
 export const settingsPatch = customerSettings
   .partial()

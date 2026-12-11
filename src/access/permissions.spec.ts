@@ -38,6 +38,9 @@ describe('staff permissions', () => {
     expect(ROLE_TEMPLATES.finance).toContain('pricing.change');
     expect(ROLE_TEMPLATES.dispatcher).not.toContain('pricing.view');
     expect(ROLE_TEMPLATES.support).toContain('approvals.decide');
-    expect(PERMISSIONS).toHaveLength(42);
+    // 42, plus the six campaign permissions (D-062).
+    expect(PERMISSIONS).toHaveLength(48);
+    expect(ROLE_TEMPLATES.finance).toContain('campaigns.view');
+    expect(ROLE_TEMPLATES.finance).not.toContain('campaigns.launch');
   });
 });

@@ -23,6 +23,8 @@ const settingsOf = (p: CustomerProfile): CustomerSettings => ({
   sound: p.sound,
   vibration: p.vibration,
   language: p.language as CustomerSettings['language'],
+  birthdayGreetings: p.birthdayGreetings,
+  dateOfBirth: p.dateOfBirth ? p.dateOfBirth.toISOString().slice(0, 10) : null,
 });
 
 const placeOf = (p: CustomerPlace) => ({
@@ -114,16 +116,37 @@ export class CustomerAccountService {
   async saveSettings(userId: string, patch: Partial<CustomerSettings>, client: ClientInfo) {
     const { profile: before } = await this.load(userId);
     const old = settingsOf(before);
+    // Greetings need a date of birth; removing the date turns them off (D-062).
+    const dob = patch.dateOfBirth === undefined ? old.dateOfBirth : patch.dateOfBirth;
+    if (patch.birthdayGreetings && !dob) throw apiError(422, 'INVALID', { field: 'dateOfBirth' });
+    if (patch.dateOfBirth === null && old.birthdayGreetings)
+      patch = { ...patch, birthdayGreetings: false };
     const changes = (Object.keys(patch) as (keyof CustomerSettings)[])
       .filter((k) => patch[k] !== old[k])
-      .map((k) => ({
-        field: k,
-        label: k,
-        before: typeof old[k] === 'boolean' ? onOff(old[k]) : String(old[k]),
-        after: typeof patch[k] === 'boolean' ? onOff(patch[k]) : String(patch[k]),
-      }));
+      .map((k) =>
+        k === 'dateOfBirth'
+          ? // The date itself never goes in the audit log.
+            {
+              field: k,
+              label: k,
+              before: old.dateOfBirth ? 'Given' : 'Not given',
+              after: patch.dateOfBirth ? 'Given' : 'Not given',
+              personal: true,
+            }
+          : {
+              field: k,
+              label: k,
+              before: typeof old[k] === 'boolean' ? onOff(old[k]) : String(old[k]),
+              after: typeof patch[k] === 'boolean' ? onOff(patch[k]) : String(patch[k]),
+            },
+      );
+    const { dateOfBirth, ...rest } = patch;
+    const data = {
+      ...rest,
+      ...(dateOfBirth !== undefined && { dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null }),
+    };
     const profile = await this.prisma.$transaction(async (tx) => {
-      const next = await tx.customerProfile.update({ where: { userId }, data: patch });
+      const next = await tx.customerProfile.update({ where: { userId }, data });
       // Message and offer choices are consent, so changes are kept in the audit log.
       if (changes.length) {
         await this.audit.write(

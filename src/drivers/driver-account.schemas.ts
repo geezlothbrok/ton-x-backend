@@ -32,6 +32,8 @@ export const driverSettings = z.object({
   tripUpdates: z.boolean(),
   general: z.boolean(),
   promotions: z.boolean(),
+  /** Birthday greetings (D-062), using the date of birth given at registration. Off by default. */
+  birthdayGreetings: z.boolean(),
   language: z.enum(LANGUAGES),
 });
 export const driverSettingsPatch = driverSettings
