@@ -126,15 +126,19 @@ export class DriverLoadsService {
   /**
    * DCancel before reaching the pickup: the load goes back to the search at the same
    * price, and this driver is not asked again for it. After arriving, cancelling has its
-   * own rules (step 4).
+   * own rules (step 4). `next`: the next load taken while finishing a trip (D-092).
    */
   async cancel(
     driverId: string,
     reason: { code: string; text?: string } | undefined,
     client: ClientInfo,
+    which: 'current' | 'next' = 'current',
   ) {
     const bookingId = await this.prisma.$transaction(async (tx) => {
-      const current = await this.dispatch.currentTrip(tx, driverId);
+      const current =
+        which === 'next'
+          ? await this.dispatch.nextLoad(tx, driverId)
+          : await this.dispatch.currentTrip(tx, driverId);
       if (!current) throw apiError(404, 'NOT_FOUND');
       await this.dispatch.lockBooking(tx, current.id);
       const b = await tx.booking.findUniqueOrThrow({ where: { id: current.id } });

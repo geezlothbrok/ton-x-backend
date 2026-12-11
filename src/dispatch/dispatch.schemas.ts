@@ -110,6 +110,8 @@ export const offerView = z.object({
   /** Rating 0: no ratings yet (ratings come with step 4). */
   customer: z.object({ firstName: z.string(), rating: z.number() }),
   truckImage: z.string(),
+  /** D-092: offered while finishing a trip; the load starts after that trip. */
+  afterTrip: z.boolean().optional(),
 });
 
 /**
@@ -163,6 +165,20 @@ export const driverTripView = z.object({
   tripMin: z.number().int(),
   truckImage: z.string(),
   rated: z.boolean().optional(),
+  /** D-092: the next load the driver took while finishing this trip; it starts after it. */
+  next: z
+    .object({
+      id: z.string(),
+      pickup: drivePlace,
+      dropoff: drivePlace,
+      customer: z.object({ firstName: z.string() }),
+      load: z.string(),
+      cash: z.number(),
+      keep: z.number(),
+      /** From where the truck is now, straight line × 1.18; one decimal. */
+      toPickupKm: z.number(),
+    })
+    .optional(),
 });
 
 /** DTripsAhead. */
@@ -252,6 +268,12 @@ export const customerTripView = z.object({
   distanceKm: z.number().int(),
   durationMin: z.number().int(),
   signalLost: z.object({ since: z.string(), nearArea: z.string() }).optional(),
+  /**
+   * D-092: the driver took this load while finishing another trip nearby: `trip` while
+   * still driving to it or waiting to be paid, `offloading` at its drop-off. `etaMin`
+   * includes finishing it. No road line meanwhile (the other trip's places stay private).
+   */
+  finishing: z.enum(['trip', 'offloading']).optional(),
   driverCancelReason: z.string().optional(),
   freeLoadingMin: z.number().int(),
   waitingPerMin: z.number(),

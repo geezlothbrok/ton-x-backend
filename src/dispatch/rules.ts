@@ -32,6 +32,14 @@ export const LATER_SEARCH_MINUTES = 30;
 export const LATER_GAP_HOURS = 3;
 /** A trip booked for later becomes the driver's current trip this long before pickup. */
 export const LATER_CURRENT_MINUTES = 60;
+/**
+ * D-092 next load: a driver on the way to the drop-off is offered loads around where they
+ * are once this close to it (straight line, about 10 minutes), and while offloading or
+ * waiting to be paid. One next load at a time.
+ */
+export const NEXT_LOAD_KM = 5;
+/** D-092: what the customer of a next load is told offloading takes, in minutes. */
+export const OFFLOAD_MINUTES = 20;
 /** Average speed for "minutes to the pickup" until the maps provider gives a road time. */
 export const CITY_KMH = 26;
 

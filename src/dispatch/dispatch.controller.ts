@@ -169,6 +169,25 @@ export class DrivingController {
     return { ok: true };
   }
 
+  @Post('drivers/me/trip/next/cancel')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Give back the next load taken while finishing a trip (D-092); it is offered to others at the same price',
+  })
+  @ApiBody({ schema: apiSchema(driverCancelBody) })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({ status: 409, description: '`WRONG_STATE`' })
+  @Returns(okResult)
+  async cancelNext(
+    @CurrentApp() auth: AppAuthContext,
+    @Body(new ZodPipe(driverCancelBody)) body: DriverCancelBody,
+    @Client() client: ClientInfo,
+  ): Promise<Ok> {
+    await this.loads.cancel(auth.userId, body.reason, client, 'next');
+    return { ok: true };
+  }
+
   @Get('drivers/me/later-loads')
   @ApiOperation({
     summary: 'Loads booked for later that this truck can take, and the ones this driver took',

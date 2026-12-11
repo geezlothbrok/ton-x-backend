@@ -241,10 +241,20 @@ export const tripAccepted = (t: {
   driver: string;
   truck: string;
   pickupAt: Date | null;
+  /** D-092: the driver took the load while finishing a trip nearby, or offloading there. */
+  finishing?: 'trip' | 'offloading';
 }): Draft => ({
   kind: 'trip_accepted',
-  title: t.pickupAt ? `Booking confirmed for ${clockOf(t.pickupAt)}` : `${t.driver} is on the way`,
-  body: t.pickupAt ? `${shortDay(t.pickupAt)}, ${t.truck}` : `Trip ${t.trip}`,
+  title: t.pickupAt
+    ? `Booking confirmed for ${clockOf(t.pickupAt)}`
+    : t.finishing
+      ? `${t.driver} is coming next`
+      : `${t.driver} is on the way`,
+  body: t.pickupAt
+    ? `${shortDay(t.pickupAt)}, ${t.truck}`
+    : t.finishing
+      ? `${t.finishing === 'offloading' ? 'Offloading' : 'Finishing a trip'} nearby first. Trip ${t.trip}`
+      : `Trip ${t.trip}`,
   icon: t.pickupAt ? 'box' : 'truck',
   link: t.pickupAt
     ? { pathname: '/scheduled/[id]', params: { id: t.trip } }

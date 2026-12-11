@@ -30,6 +30,7 @@ import {
   GOODS_NAME,
   WEIGHT_NAME,
   WITH_DRIVER,
+  finishingOf,
   type Nearby,
 } from './dispatch.service.js';
 import {
@@ -37,6 +38,7 @@ import {
   FRESH_SECONDS,
   LATER_CURRENT_MINUTES,
   LATER_SEARCH_MINUTES,
+  OFFLOAD_MINUTES,
   minutesFor,
   roadKm,
 } from './rules.js';
@@ -210,6 +212,7 @@ export class DispatchViews {
     });
     const s = sorted(b.stops);
     const road = await this.offerRoad(o, driverId, s[0]);
+    const onTrip = await this.dispatch.currentTrip(this.prisma, driverId);
     const toPickupKm = road ? road.distanceM / 1000 : o.distanceM / 1000;
     return {
       id: o.id,
@@ -232,6 +235,7 @@ export class DispatchViews {
         rating: await this.ratingOf(b.customerId, 'driver_to_customer'),
       },
       truckImage: b.truckType.art ?? '',
+      ...(onTrip && { afterTrip: true }),
     };
   }
 
@@ -300,6 +304,7 @@ export class DispatchViews {
     const rules = await this.rules();
     const clock = loadingClock(b, await this.seenArrived(b.id), rules);
     const target = status === 'to_pickup' ? s[0] : s[s.length - 1];
+    const next = await this.nextLoadView(driverId, b, known);
     return {
       id: tripNumber(b.number),
       status,
@@ -337,6 +342,35 @@ export class DispatchViews {
       tripMin: Math.round(b.durationS / 60),
       truckImage: b.truckType.art ?? '',
       rated: b.ratings.length > 0,
+      ...(next && { next }),
+    };
+  }
+
+  /**
+   * D-092: the next load the driver took while finishing `current` (the trip on their
+   * phone), or null. With the finished trip still open, that is their current trip.
+   */
+  private async nextLoadView(driverId: string, current: Booking, here: LatLng | null) {
+    const row =
+      current.status === 'completed'
+        ? await this.dispatch.currentTrip(this.prisma, driverId)
+        : await this.dispatch.nextLoad(this.prisma, driverId);
+    if (!row || row.id === current.id) return null;
+    const b = await this.prisma.booking.findUniqueOrThrow({
+      where: { id: row.id },
+      include: { stops: true, customer: { include: { customer: true } } },
+    });
+    const s = sorted(b.stops);
+    const m = moneyOf(b);
+    return {
+      id: tripNumber(b.number),
+      pickup: drivePlace(s[0]),
+      dropoff: drivePlace(s[s.length - 1]),
+      customer: { firstName: firstName(b.customer.customer?.fullName) },
+      load: loadWords(b),
+      cash: m.cash,
+      keep: m.keep,
+      toPickupKm: here ? Math.round(roadKm(here, coordOf(s[0])) * 10) / 10 : 0,
     };
   }
 
@@ -464,9 +498,18 @@ export class DispatchViews {
     const p = profile?.presence;
     const known = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : null;
     const truckAt = known ?? leg.rest;
-    const moving = status === 'to_pickup' || status === 'in_transit';
+    // D-092: the driver took this load while finishing another trip nearby.
+    const finishing =
+      status === 'to_pickup' && b.driverId ? await this.finishing(b, truckAt) : null;
+    const moving = !finishing && (status === 'to_pickup' || status === 'in_transit');
     const lines = moving ? await this.roadLines(b, status, known) : null;
-    const leftKm = lines ? lines.remainingM / 1000 : moving ? roadKm(truckAt, leg.target) : 0;
+    const leftKm = finishing
+      ? finishing.km
+      : lines
+        ? lines.remainingM / 1000
+        : moving
+          ? roadKm(truckAt, leg.target)
+          : 0;
     const clock = loadingClock(b, await this.seenArrived(b.id), rules);
     // Until the trip starts, the waiting fee is still running.
     const waitingP = b.loadedAt ? b.waitingFeeP : (clock?.waitingP ?? 0);
@@ -528,8 +571,15 @@ export class DispatchViews {
       route: moving ? leg.route(truckAt) : [leg.rest],
       remaining: moving ? [truckAt, leg.target] : [leg.rest],
       ...roadFields(lines),
-      etaMin: !moving ? 0 : lines ? minutesLeft(lines) : minutesFor(leftKm),
+      etaMin: finishing
+        ? finishing.minutes
+        : !moving
+          ? 0
+          : lines
+            ? minutesLeft(lines)
+            : minutesFor(leftKm),
       remainingKm: Math.round(leftKm * 10) / 10,
+      ...(finishing && { finishing: finishing.kind }),
       distanceKm: Math.round(b.distanceM / 1000),
       durationMin: Math.round(b.durationS / 60),
       ...(stale &&
@@ -584,6 +634,44 @@ export class DispatchViews {
       createdAt: b.createdAt.toISOString(),
       goods: { kind: GOODS_NAME[b.goodsKind], weight: WEIGHT_NAME[b.weight], helpers: b.helpers },
       ...(b.cancelledAt && { cancelled: { at: b.cancelledAt.toISOString(), fee: 0 } }),
+    };
+  }
+
+  /**
+   * D-092: when the driver of `b` (a next load) is still finishing another trip: what the
+   * customer is told, and minutes and km to the pickup through that trip's drop-off (the
+   * rest of the drive, offloading, being paid). Estimates: no road is asked, so the other
+   * customer's places are never drawn.
+   */
+  private async finishing(b: Booking, truckAt: LatLng) {
+    const first = await this.dispatch.currentTrip(this.prisma, b.driverId ?? '');
+    if (!first || first.id === b.id) return null;
+    const end = await this.prisma.bookingStop.findFirst({
+      where: { bookingId: first.id },
+      orderBy: { seq: 'desc' },
+    });
+    if (!end) return null;
+    const pickup = await this.prisma.bookingStop.findFirstOrThrow({
+      where: { bookingId: b.id },
+      orderBy: { seq: 'asc' },
+    });
+    const driving = first.status === 'in_transit' ? roadKm(truckAt, coordOf(end)) : 0;
+    const sinceArrived = first.arrivedDropoffAt
+      ? (Date.now() - first.arrivedDropoffAt.getTime()) / 60_000
+      : 0;
+    // Offloading left: all of it on the way, what is left of it at the drop-off, a few
+    // minutes to be paid after.
+    const offload =
+      first.status === 'arrived_dropoff'
+        ? Math.max(5, OFFLOAD_MINUTES - sinceArrived)
+        : first.status === 'delivered'
+          ? 5
+          : OFFLOAD_MINUTES;
+    const after = roadKm(coordOf(end), coordOf(pickup));
+    return {
+      kind: finishingOf(first.status),
+      km: driving + after,
+      minutes: Math.round((driving ? minutesFor(driving) : 0) + offload + minutesFor(after)),
     };
   }
 

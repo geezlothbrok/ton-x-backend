@@ -17363,6 +17363,9 @@
                     },
                     "truckImage": {
                       "type": "string"
+                    },
+                    "afterTrip": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -17726,6 +17729,121 @@
                     },
                     "rated": {
                       "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "pickup": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dropoff": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "customer": {
+                          "type": "object",
+                          "properties": {
+                            "firstName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "firstName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "load": {
+                          "type": "string"
+                        },
+                        "cash": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        },
+                        "toPickupKm": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "pickup",
+                        "dropoff",
+                        "customer",
+                        "load",
+                        "cash",
+                        "keep",
+                        "toPickupKm"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -18145,6 +18263,121 @@
                     },
                     "rated": {
                       "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "pickup": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dropoff": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "customer": {
+                          "type": "object",
+                          "properties": {
+                            "firstName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "firstName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "load": {
+                          "type": "string"
+                        },
+                        "cash": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        },
+                        "toPickupKm": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "pickup",
+                        "dropoff",
+                        "customer",
+                        "load",
+                        "cash",
+                        "keep",
+                        "toPickupKm"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -18256,6 +18489,82 @@
           }
         ],
         "summary": "Cancel before reaching the pickup; the load is offered to others at the same price",
+        "tags": [
+          "driving"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/trip/next/cancel": {
+      "post": {
+        "operationId": "Driving_cancelNext",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "pattern": "^[a-z_]{2,40}$"
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "code"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`WRONG_STATE`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Give back the next load taken while finishing a trip (D-092); it is offered to others at the same price",
         "tags": [
           "driving"
         ]
@@ -19021,6 +19330,13 @@
                       ],
                       "additionalProperties": false
                     },
+                    "finishing": {
+                      "type": "string",
+                      "enum": [
+                        "trip",
+                        "offloading"
+                      ]
+                    },
                     "driverCancelReason": {
                       "type": "string"
                     },
@@ -19751,6 +20067,121 @@
                     },
                     "rated": {
                       "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "pickup": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dropoff": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "customer": {
+                          "type": "object",
+                          "properties": {
+                            "firstName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "firstName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "load": {
+                          "type": "string"
+                        },
+                        "cash": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        },
+                        "toPickupKm": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "pickup",
+                        "dropoff",
+                        "customer",
+                        "load",
+                        "cash",
+                        "keep",
+                        "toPickupKm"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -20218,6 +20649,121 @@
                     },
                     "rated": {
                       "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "pickup": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dropoff": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "customer": {
+                          "type": "object",
+                          "properties": {
+                            "firstName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "firstName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "load": {
+                          "type": "string"
+                        },
+                        "cash": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        },
+                        "toPickupKm": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "pickup",
+                        "dropoff",
+                        "customer",
+                        "load",
+                        "cash",
+                        "keep",
+                        "toPickupKm"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -20691,6 +21237,121 @@
                     },
                     "rated": {
                       "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "pickup": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dropoff": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "customer": {
+                          "type": "object",
+                          "properties": {
+                            "firstName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "firstName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "load": {
+                          "type": "string"
+                        },
+                        "cash": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        },
+                        "toPickupKm": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "pickup",
+                        "dropoff",
+                        "customer",
+                        "load",
+                        "cash",
+                        "keep",
+                        "toPickupKm"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -21110,6 +21771,121 @@
                     },
                     "rated": {
                       "type": "boolean"
+                    },
+                    "next": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "pickup": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "dropoff": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            },
+                            "subtitle": {
+                              "type": "string"
+                            },
+                            "coord": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "subtitle",
+                            "coord"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "customer": {
+                          "type": "object",
+                          "properties": {
+                            "firstName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "firstName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "load": {
+                          "type": "string"
+                        },
+                        "cash": {
+                          "type": "number"
+                        },
+                        "keep": {
+                          "type": "number"
+                        },
+                        "toPickupKm": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "pickup",
+                        "dropoff",
+                        "customer",
+                        "load",
+                        "cash",
+                        "keep",
+                        "toPickupKm"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [

@@ -33,6 +33,7 @@ import {
   LATER_CURRENT_MINUTES,
   LATER_GAP_HOURS,
   LATER_SEARCH_MINUTES,
+  NEXT_LOAD_KM,
   RETRY_SECONDS,
   SEARCH_SECONDS,
   pickRadius,
@@ -50,6 +51,44 @@ export const WITH_DRIVER = [
   'arrived_dropoff',
   'delivered',
 ] as const;
+/**
+ * Drivers who get no new loads even while online (they stay online to finish a trip):
+ * blocked (D-030), or late again after staff did not find their payment (D-090).
+ * `id` is the driver's id column.
+ */
+export const stoppedSql = (id: Prisma.Sql) => Prisma.sql`(
+  EXISTS (SELECT 1 FROM account_blocks ab WHERE ab.user_id = ${id}
+    AND ab.scope = 'driver' AND ab.lifted_at IS NULL
+    AND (ab.until IS NULL OR ab.until > now()))
+  OR EXISTS (SELECT 1 FROM driver_fee_statements f WHERE f.driver_id = ${id}
+    AND f.not_found_at IS NOT NULL AND f.reported_at IS NULL AND f.received_at IS NULL
+    AND f.carried_into_id IS NULL AND f.amount_p > 0
+    AND f.due_on < (now() AT TIME ZONE 'UTC')::date))`;
+
+/**
+ * D-092: a trip (`x`) its driver is finishing, which leaves room for one next load:
+ * offloading, waiting to be paid, or on the way and within NEXT_LOAD_KM of the drop-off by
+ * the driver's last accepted position (`p`, their driver_presence row).
+ */
+const FINISHING = Prisma.sql`(x.status IN ('arrived_dropoff', 'delivered')
+  OR (x.status = 'in_transit' AND p.location IS NOT NULL AND ST_DWithin(p.location,
+    (SELECT ST_SetSRID(ST_MakePoint(s.lng, s.lat), 4326)::geography FROM booking_stops s
+      WHERE s.booking_id = x.id ORDER BY s.seq DESC LIMIT 1),
+    ${NEXT_LOAD_KM * 1000})))`;
+
+/** A driver's trips for now (or a later one within the hour), as a booking filter. */
+function nowTrips(driverId: string) {
+  return {
+    driverId,
+    status: { in: [...WITH_DRIVER] },
+    OR: [{ pickupAt: null }, { pickupAt: { lte: later(LATER_CURRENT_MINUTES) } }],
+  } satisfies Prisma.BookingWhereInput;
+}
+
+/** D-092: what a next load's customer is told about the trip the driver is finishing. */
+export const finishingOf = (status: Booking['status']) =>
+  status === 'arrived_dropoff' ? ('offloading' as const) : ('trip' as const);
+
 /** States a search runs in. */
 const SEARCHING = ['requested', 'offered'] as const;
 
@@ -250,10 +289,14 @@ export class DispatchService implements OnModuleInit {
         AND NOT EXISTS (SELECT 1 FROM booking_events e WHERE e.booking_id = ${b.id}::uuid
           AND e.kind = 'driver_cancelled' AND e.actor_id = p.driver_id)
         AND ${notBlockedSql(Prisma.sql`p.driver_id`, b.customerId)}
+        AND NOT ${stoppedSql(Prisma.sql`p.driver_id`)}
+        -- Free: no other load in the window, except one being finished (D-092). A next
+        -- load taken is not being finished, so there is one at a time.
         AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
           AND x.id <> ${b.id}::uuid
           AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
-          AND (x.pickup_at IS NULL OR x.pickup_at < ${busyUntil}))
+          AND (x.pickup_at IS NULL OR x.pickup_at < ${busyUntil})
+          AND NOT ${FINISHING})
       ORDER BY "metres"
       LIMIT ${o.limit ?? 30}`;
     if (rows.length === 0) return [];
@@ -661,7 +704,9 @@ export class DispatchService implements OnModuleInit {
         pinEnc: b.pinEnc ?? this.crypto.encrypt(Buffer.from(pin)),
       },
     });
-    // Tell the customer (D-056); a changed driver tells them again.
+    // Tell the customer (D-056); a changed driver tells them again. A next load (D-092)
+    // says the driver comes after the trip they are finishing.
+    const first = await this.currentTrip(tx, driverId);
     const [driver, vehicle] = await Promise.all([
       tx.driverProfile.findUnique({ where: { userId: driverId }, select: { fullName: true } }),
       tx.vehicle.findUnique({
@@ -677,6 +722,7 @@ export class DispatchService implements OnModuleInit {
         driver: driver?.fullName ?? 'Your driver',
         truck: vehicle?.truckType.name ?? 'your truck',
         pickupAt: b.pickupAt,
+        ...(first && first.id !== b.id && { finishing: finishingOf(first.status) }),
       }),
       dedupeKey: `trip_accepted:${b.id}:${driverId}`,
     });
@@ -699,59 +745,67 @@ export class DispatchService implements OnModuleInit {
     return this.eligibility.vehicleAgainst(typeId, vehicleId, bookings.map(journeyFor), db);
   }
 
-  /** The driver has another load in the time this one needs. */
+  /**
+   * The driver has another load in the time this one needs, other than one trip they are
+   * finishing (D-092, not when stopped from new loads).
+   */
   async busyElsewhere(db: Db, driverId: string, b: Booking) {
-    const start = b.pickupAt ?? new Date();
+    const start = (b.pickupAt ?? new Date()).getTime();
     const gap = LATER_GAP_HOURS * 3_600_000;
-    const other = await db.booking.findFirst({
-      where: {
-        driverId,
-        id: { not: b.id },
-        status: { in: [...WITH_DRIVER] },
-        OR: [
-          { pickupAt: null },
-          {
-            pickupAt: {
-              gt: new Date(start.getTime() - gap),
-              lt: new Date(start.getTime() + Math.max(gap, b.durationS * 1000 + 90 * 60_000)),
-            },
-          },
-        ],
-      },
-      select: { id: true },
-    });
-    return other !== null;
+    const from = new Date(start - gap);
+    const to = new Date(start + Math.max(gap, b.durationS * 1000 + 90 * 60_000));
+    const rows = await db.$queryRaw<{ id: string }[]>`
+      SELECT x.id FROM bookings x
+      LEFT JOIN driver_presence p ON p.driver_id = x.driver_id
+      WHERE x.driver_id = ${driverId}::uuid AND x.id <> ${b.id}::uuid
+        AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
+        AND (x.pickup_at IS NULL OR (x.pickup_at > ${from} AND x.pickup_at < ${to}))
+        AND (NOT ${FINISHING} OR ${stoppedSql(Prisma.sql`x.driver_id`)})
+      LIMIT 1`;
+    return rows.length > 0;
   }
 
   /** The trip a driver is on now: a load for now, or a later one within the hour. */
   currentTrip(db: Db, driverId: string) {
     return db.booking.findFirst({
-      where: {
-        driverId,
-        status: { in: [...WITH_DRIVER] },
-        OR: [{ pickupAt: null }, { pickupAt: { lte: later(LATER_CURRENT_MINUTES) } }],
-      },
+      where: nowTrips(driverId),
       orderBy: { acceptedAt: 'asc' },
     });
   }
 
   /**
+   * D-092: the next load a driver took while finishing their current trip (the one after
+   * it), or null. It becomes the current trip once that trip is completed.
+   */
+  async nextLoad(db: Db, driverId: string) {
+    const [, next] = await db.booking.findMany({
+      where: nowTrips(driverId),
+      orderBy: { acceptedAt: 'asc' },
+      take: 2,
+    });
+    return next ?? null;
+  }
+
+  /**
    * The trip on the driver's phone: the one under way, or one whose cash was confirmed
    * and that the driver has not closed yet (rated or "Not now"), for up to an hour (D-053).
+   * A trip completed after the next load was taken (D-092) shows first, until closed.
    */
   async driverTripRow(db: Db, driverId: string) {
-    return (
-      (await this.currentTrip(db, driverId)) ??
-      db.booking.findFirst({
-        where: {
-          driverId,
-          status: 'completed',
-          driverClosedAt: null,
-          completedAt: { gt: new Date(Date.now() - DONE_SHOWN_MINUTES * 60_000) },
+    const current = await this.currentTrip(db, driverId);
+    const done = await db.booking.findFirst({
+      where: {
+        driverId,
+        status: 'completed',
+        driverClosedAt: null,
+        completedAt: {
+          gt: new Date(Date.now() - DONE_SHOWN_MINUTES * 60_000),
+          ...(current?.acceptedAt && { gte: current.acceptedAt }),
         },
-        orderBy: { completedAt: 'desc' },
-      })
-    );
+      },
+      orderBy: { completedAt: 'desc' },
+    });
+    return done ?? current;
   }
 
   private async driverName(db: Db, driverId: string) {
@@ -836,15 +890,9 @@ export class DispatchService implements OnModuleInit {
           accuracy_m = NULL, heading = NULL, speed_kmh = NULL, updated_at = now()
       WHERE p.online AND p.offer_id IS NULL
         AND (p.received_at IS NULL OR p.received_at < now() - make_interval(mins => 30)
-          -- Blocked while on a trip (D-030): offline once that trip is over.
-          OR EXISTS (SELECT 1 FROM account_blocks ab WHERE ab.user_id = p.driver_id
-            AND ab.scope = 'driver' AND ab.lifted_at IS NULL
-            AND (ab.until IS NULL OR ab.until > now()))
-          -- Late again after staff did not find the payment, while on a trip (D-090).
-          OR EXISTS (SELECT 1 FROM driver_fee_statements f WHERE f.driver_id = p.driver_id
-            AND f.not_found_at IS NOT NULL AND f.reported_at IS NULL AND f.received_at IS NULL
-            AND f.carried_into_id IS NULL AND f.amount_p > 0
-            AND f.due_on < (now() AT TIME ZONE 'UTC')::date))
+          -- Blocked (D-030), or late again after staff did not find the payment (D-090),
+          -- while on a trip: offline once that trip is over.
+          OR ${stoppedSql(Prisma.sql`p.driver_id`)})
         AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
           AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
           AND (x.pickup_at IS NULL OR x.pickup_at < now() + make_interval(mins => ${LATER_CURRENT_MINUTES})))`;

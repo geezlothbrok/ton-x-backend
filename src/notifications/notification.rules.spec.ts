@@ -103,6 +103,15 @@ describe('notification rules', () => {
       body: 'Trip TX-20511',
       link: { pathname: '/trip/[id]', params: { id: 'TX-20511' } },
     });
+    // D-092: a next load taken while the driver finishes a trip nearby.
+    const next = { trip: 'TX-20512', driver: 'Kwame', truck: 'Kia Bongo', pickupAt: null };
+    expect(tripAccepted({ ...next, finishing: 'trip' })).toMatchObject({
+      title: 'Kwame is coming next',
+      body: 'Finishing a trip nearby first. Trip TX-20512',
+    });
+    expect(tripAccepted({ ...next, finishing: 'offloading' }).body).toBe(
+      'Offloading nearby first. Trip TX-20512',
+    );
     expect(tripDelivered({ trip: 'TX-20511', place: 'Tema' }).title).toBe(
       'Your goods arrived in Tema',
     );
