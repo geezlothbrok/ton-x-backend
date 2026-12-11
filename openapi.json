@@ -16944,6 +16944,10 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "toPickupPolyline": {
+                      "description": "The road from the truck to the pickup, as a Google encoded polyline (precision 5). Only with road routes, when Google answered in time (D-079); otherwise draw a straight line.",
+                      "type": "string"
+                    },
                     "tripKm": {
                       "type": "integer",
                       "minimum": -9007199254740991,

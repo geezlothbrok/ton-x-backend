@@ -93,8 +93,16 @@ export const offerView = z.object({
   keep: z.number(),
   pickup: drivePlace,
   dropoff: drivePlace,
+  /** To the pickup by road with Google (D-079), otherwise the estimate; one decimal. */
   toPickupKm: z.number(),
+  /** Driving minutes to the pickup, without traffic (D-079), at least 1. */
   toPickupMin: z.number().int(),
+  toPickupPolyline: z
+    .string()
+    .optional()
+    .describe(
+      'The road from the truck to the pickup, as a Google encoded polyline (precision 5). Only with road routes, when Google answered in time (D-079); otherwise draw a straight line.',
+    ),
   tripKm: z.number().int(),
   tripMin: z.number().int(),
   load: z.string(),
