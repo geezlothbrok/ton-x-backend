@@ -51,6 +51,20 @@ describe('audit summaries (D-035)', () => {
         ],
       }),
     ).toBe('Sent a new driver licence for checking');
+    const driver = { ...base, resourceType: 'driver', resourceName: 'Kwame Mensah' };
+    expect(
+      summaryOf({
+        ...driver,
+        action: 'driver.blocked',
+        changes: [
+          { field: 'status', label: 'Status', before: 'Active', after: 'Blocked for 7 days' },
+        ],
+      }),
+    ).toBe('Blocked Kwame Mensah for 7 days');
+    expect(summaryOf({ ...driver, action: 'driver.blocked' })).toBe('Blocked Kwame Mensah');
+    expect(summaryOf({ ...driver, action: 'driver.unblocked' })).toBe(
+      'Lifted the block on Kwame Mensah',
+    );
     const price = { ...base, action: 'pricing.changed', resourceType: 'pricing' };
     expect(
       summaryOf({

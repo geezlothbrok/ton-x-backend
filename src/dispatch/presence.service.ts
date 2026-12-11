@@ -122,6 +122,15 @@ export class PresenceService {
   /** DOnline "Go offline". Not during a trip; an open offer counts as skipped. */
   async goOffline(driverId: string) {
     if (await this.dispatch.currentTrip(this.prisma, driverId)) throw apiError(409, 'ON_TRIP');
+    await this.takeOffline(driverId);
+    return this.status(driverId);
+  }
+
+  /**
+   * Offline now, with any open offer counted as skipped: "Go offline", and staff blocking a
+   * driver who is not on a trip (ADriver). The caller checks for a trip under way.
+   */
+  async takeOffline(driverId: string) {
     await this.dispatch.skipOpenOffer(driverId);
     // The position is not kept once the driver is offline (one statement: the database
     // checks that the position columns change together).
@@ -130,7 +139,6 @@ export class PresenceService {
         location = NULL, accuracy_m = NULL, heading = NULL, speed_kmh = NULL, offer_id = NULL,
         updated_at = now()
       WHERE driver_id = ${driverId}::uuid`;
-    return this.status(driverId);
   }
 
   /**

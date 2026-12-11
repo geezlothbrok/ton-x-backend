@@ -100,6 +100,12 @@ const WORDS: Record<string, Words> = {
       : `Checked a renewed paper of ${nameOf(e)}`;
   },
   'driver.approved': (e) => `Approved ${nameOf(e)}`,
+  // "Blocked Kwame Mensah for 7 days" / "until reviewed" (ABlock)
+  'driver.blocked': (e) => {
+    const how = after(e, 'Status')?.replace(/^Blocked /, '');
+    return `Blocked ${nameOf(e)}${how ? ` ${how}` : ''}`;
+  },
+  'driver.unblocked': (e) => `Lifted the block on ${nameOf(e)}`,
   // Prices: "Changed Rhino price per km from GH₵ 16 to GH₵ 17" (APricing's line)
   'pricing.changed': (e) => {
     const word = (c: AuditChange) =>

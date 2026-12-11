@@ -21,6 +21,6 @@ import { PaymentsService } from './payments.service.js';
   imports: [AccessModule, AuthModule],
   controllers: [DriverMoneyController, AdminPaymentsController, AdminFeesController],
   providers: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService],
-  exports: [FeesLedger],
+  exports: [FeesLedger, DriverMoneyService, PaymentsService],
 })
 export class MoneyModule {}

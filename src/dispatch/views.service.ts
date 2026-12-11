@@ -607,7 +607,19 @@ export class DispatchViews {
       include: {
         driver: {
           include: {
-            user: { select: { phone: true } },
+            user: {
+              select: {
+                phone: true,
+                blocks: {
+                  where: {
+                    scope: 'driver',
+                    liftedAt: null,
+                    OR: [{ until: null }, { until: { gt: now } }],
+                  },
+                  select: { id: true },
+                },
+              },
+            },
             vehicle: { include: { truckType: true } },
           },
         },
@@ -630,6 +642,8 @@ export class DispatchViews {
       if (!v || p.lat == null || p.lng == null) continue;
       const at = { latitude: p.lat, longitude: p.lng };
       const trip = trips.find((t) => t.driverId === p.driverId);
+      // A blocked driver leaves the map at once (D-030); one finishing a trip stays until it ends.
+      if (p.driver.user.blocks.length && !trip) continue;
       const place = await this.places.reverse(at);
       const stale = !p.receivedAt || p.receivedAt < new Date(now.getTime() - FRESH_SECONDS * 1000);
       const jump =

@@ -802,7 +802,7 @@ function adminStatus(b: Booking) {
   }
 }
 
-function adminStatusWhere(f: AdminBookingsQuery['status']): Prisma.BookingWhereInput {
+export function adminStatusWhere(f: AdminBookingsQuery['status']): Prisma.BookingWhereInput {
   switch (f) {
     case 'all':
       return {};

@@ -3,6 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 import { AccountsModule } from './accounts/accounts.module.js';
 import { AdminAuthModule } from './admin-auth/admin-auth.module.js';
 import { AdminCustomersModule } from './admin-customers/admin-customers.module.js';
+import { AdminDriversModule } from './admin-drivers/admin-drivers.module.js';
+import { AdminOverviewModule } from './admin-overview/overview.module.js';
 import { AuditReadModule } from './audit/audit-read.module.js';
 import { AuditModule } from './audit/audit.service.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -85,6 +87,8 @@ import { SupportModule } from './support/support.module.js';
     ComplaintsModule,
     CampaignsModule,
     SupportModule,
+    AdminDriversModule,
+    AdminOverviewModule,
   ],
 })
 export class AppModule {}

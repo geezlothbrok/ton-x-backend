@@ -21,6 +21,6 @@ import { DispatchViews } from './views.service.js';
   imports: [AccessModule, AuthModule],
   controllers: [DrivingController, CustomerTripsController, AdminLiveController],
   providers: [DispatchQueue, DispatchService, PresenceService, DispatchViews, DriverLoadsService],
-  exports: [DispatchService, DispatchViews],
+  exports: [DispatchService, DispatchViews, PresenceService],
 })
 export class DispatchModule {}
