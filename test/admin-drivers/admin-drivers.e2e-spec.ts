@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createTestApp } from '../setup/app.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { inDays, registeredDriver, uniquePlate } from '../setup/drivers.js';
+import { DispatchService } from '../../src/dispatch/dispatch.service.js';
 
 const ABOSSEY = { latitude: 5.5568, longitude: -0.2253 };
 const COMMUNITY_1 = { latitude: 5.6698, longitude: -0.0166 };
@@ -477,6 +478,23 @@ describe('admin drivers (e2e)', () => {
       where: { driverId: onTrip.userId },
     });
     expect(p.online).toBe(true);
+    // The sweep leaves them online while the trip runs, and takes them offline after it.
+    const dispatch = ctx.app.get(DispatchService);
+    await dispatch.sweep();
+    const during = await ctx.prisma.driverPresence.findUniqueOrThrow({
+      where: { driverId: onTrip.userId },
+    });
+    expect(during.online).toBe(true);
+    // The trip ends (the customer cancels it here, which ends it as well as a delivery).
+    await ctx.prisma.booking.update({
+      where: { id: b.id },
+      data: { status: 'cancelled_by_customer', cancelledAt: new Date() },
+    });
+    await dispatch.sweep();
+    const after = await ctx.prisma.driverPresence.findUniqueOrThrow({
+      where: { driverId: onTrip.userId },
+    });
+    expect(after.online).toBe(false);
     const record = await ctx.prisma.auditEvent.findFirstOrThrow({
       where: { action: 'driver.blocked', driverId: onTrip.userId },
     });

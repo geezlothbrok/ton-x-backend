@@ -715,7 +715,10 @@ export class DispatchService implements OnModuleInit {
     await this.catchUp(customerId);
   }
 
-  /** Every 30 seconds: catch up, and take drivers offline whose phone stopped sending. */
+  /**
+   * Every 30 seconds: catch up, and take drivers offline whose phone stopped sending or
+   * who were blocked during a trip that has now ended.
+   */
   async sweep() {
     await this.catchUp();
     await this.prisma.$executeRaw`
@@ -723,7 +726,11 @@ export class DispatchService implements OnModuleInit {
       SET online = false, online_since = NULL, lat = NULL, lng = NULL, location = NULL,
           accuracy_m = NULL, heading = NULL, speed_kmh = NULL, updated_at = now()
       WHERE p.online AND p.offer_id IS NULL
-        AND (p.received_at IS NULL OR p.received_at < now() - make_interval(mins => 30))
+        AND (p.received_at IS NULL OR p.received_at < now() - make_interval(mins => 30)
+          -- Blocked while on a trip (D-030): offline once that trip is over.
+          OR EXISTS (SELECT 1 FROM account_blocks ab WHERE ab.user_id = p.driver_id
+            AND ab.scope = 'driver' AND ab.lifted_at IS NULL
+            AND (ab.until IS NULL OR ab.until > now())))
         AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
           AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
           AND (x.pickup_at IS NULL OR x.pickup_at < now() + make_interval(mins => ${LATER_CURRENT_MINUTES})))`;
