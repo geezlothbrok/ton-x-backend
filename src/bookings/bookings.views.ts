@@ -56,6 +56,8 @@ export const tripSummary = z.object({
     .enum(['to_pickup', 'at_pickup', 'in_transit', 'at_dropoff', 'delivered'])
     .optional(),
   driverFirstName: z.string().optional(),
+  /** Minutes until the truck reaches the pickup (to_pickup) or the drop-off (in_transit). */
+  etaMin: z.number().int().optional(),
 });
 
 const adminStatus = z.enum([
