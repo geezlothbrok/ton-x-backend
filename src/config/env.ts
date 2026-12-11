@@ -57,10 +57,68 @@ export const envSchema = z
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
 
     /**
-     * How sign-in codes are sent. `log` writes them to the server log and never sends a
-     * text: development and tests only. Real providers are added in Phase 5.
+     * How texts are sent (sign-in codes, the caller's booking text). `log` writes them to the
+     * server log and never sends: development and tests only. `twilio` sends through Twilio
+     * Programmable Messaging with the settings below.
      */
-    SMS_PROVIDER: z.enum(['log']).default('log'),
+    SMS_PROVIDER: z.enum(['log', 'twilio']).default('log'),
+    /** Twilio account (Account Info on the console home page): starts with AC. */
+    TWILIO_ACCOUNT_SID: z
+      .string()
+      .trim()
+      .regex(/^AC[0-9a-f]{32}$/, 'is the Account SID (AC followed by 32 hex characters)')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    /**
+     * A Twilio API key (Account, API keys & tokens), used instead of the main Auth Token so it
+     * can be revoked on its own. The SID starts with SK; the secret is shown once.
+     */
+    TWILIO_API_KEY_SID: z
+      .string()
+      .trim()
+      .regex(/^SK[0-9a-f]{32}$/, 'is the API key SID (SK followed by 32 hex characters)')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    TWILIO_API_KEY_SECRET: optionalText(200),
+    /**
+     * Who texts come from: a Twilio number in E.164 (+1…), or a sender name of up to 11
+     * letters and digits (e.g. TONX) where the country and account allow it. Set this or
+     * TWILIO_MESSAGING_SERVICE_SID.
+     */
+    TWILIO_FROM: z
+      .string()
+      .trim()
+      .regex(
+        /^(\+[1-9]\d{6,14}|(?=.*[A-Za-z])[A-Za-z0-9 ]{1,11})$/,
+        'is a number in E.164 (+1…) or a sender name of up to 11 letters and digits',
+      )
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    /** A Twilio Messaging Service (starts with MG): picks the sender per country. */
+    TWILIO_MESSAGING_SERVICE_SID: z
+      .string()
+      .trim()
+      .regex(/^MG[0-9a-f]{32}$/, 'is the Messaging Service SID (MG followed by 32 hex characters)')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    /** Twilio's API address. Only tests change it. */
+    TWILIO_API_BASE: z.url().default('https://api.twilio.com'),
+    /**
+     * Outside production, real texts go only to these numbers (E.164, comma-separated); texts
+     * to any other number are written to the log instead. Keeps development and demo accounts
+     * (made-up numbers that may belong to real people) from texting strangers.
+     */
+    SMS_ALLOWED_TO: z
+      .string()
+      .trim()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.string().regex(/^\+[1-9]\d{6,14}$/, 'are numbers in E.164 (+233…)'))),
 
     /**
      * Road distances and place search. `estimate` is the development stand-in (straight
@@ -191,6 +249,21 @@ export const envSchema = z
         path: ['PUSH_PROVIDER'],
         message: '"native" needs Apple (APNS_*) or Firebase (FCM_SERVICE_ACCOUNT_FILE) settings',
       });
+    if (env.SMS_PROVIDER === 'twilio') {
+      if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_API_KEY_SID || !env.TWILIO_API_KEY_SECRET)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SMS_PROVIDER'],
+          message:
+            '"twilio" needs TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID and TWILIO_API_KEY_SECRET',
+        });
+      if (!env.TWILIO_FROM && !env.TWILIO_MESSAGING_SERVICE_SID)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SMS_PROVIDER'],
+          message: '"twilio" needs TWILIO_FROM or TWILIO_MESSAGING_SERVICE_SID',
+        });
+    }
     if (env.NODE_ENV !== 'production') return;
     if (env.SMS_PROVIDER === 'log') {
       ctx.addIssue({

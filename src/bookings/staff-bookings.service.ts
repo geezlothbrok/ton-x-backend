@@ -334,9 +334,11 @@ export class StaffBookingsService {
     pickupAt: Date | null,
   ) {
     const when = pickupAt ? ` Pickup ${whenWords(pickupAt)}.` : '';
+    // "GHS", not "GH₵": one character outside the SMS alphabet makes every part of the text
+    // 70 characters instead of 160, so it would cost twice as much (D-059).
     const text =
       `TON X: trip ${id} is booked, ${body.pickup.area} to ${body.dropoff.area}, ${truck}, ` +
-      `GH₵ ${toCedis(totalP)} cash to the driver.${when} Follow it in the TON X app with this number.`;
+      `GHS ${toCedis(totalP)} cash to the driver.${when} Follow it in the TON X app with this number.`;
     try {
       await this.sms.send(body.customerPhone, text);
     } catch (e) {

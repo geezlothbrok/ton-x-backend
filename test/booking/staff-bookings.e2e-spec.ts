@@ -241,6 +241,9 @@ describe('staff bookings (e2e)', () => {
     expect(ctx.sms.lastMessageTo(phone)).toMatch(
       new RegExp(`^TON X: trip ${made.id} is booked, Abossey Okai to Community 1`),
     );
+    // Plain SMS letters only (GHS, not GH₵), so each part holds 160 characters (D-059).
+    expect(ctx.sms.lastMessageTo(phone)).toMatch(/GHS \d/);
+    expect(ctx.sms.lastMessageTo(phone)).not.toMatch(/₵/);
     expect(await offerOf(d)).not.toBeNull();
 
     // Pressing Book again gives the same trip; the key cannot be used for another booking.
