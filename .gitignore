@@ -22,8 +22,9 @@ coverage/
 !.vscode/extensions.json
 .idea/
 
-# claude local settings
+# claude local settings and agent worktrees
 .claude/settings.local.json
+.claude/worktrees/
 
 # generated Prisma client (rebuilt by `prisma generate`)
 src/generated/

@@ -8,6 +8,8 @@ import { TEST_ENV } from './test/setup/test-env.js';
  * after all the other files, one at a time, so nothing else sees their changes.
  */
 const ALONE = ['test/alone/**/*.e2e-spec.ts'];
+/** Agent worktrees live under .claude/worktrees: their copies of the tests are not ours. */
+const WORKTREES = ['.claude/**'];
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
@@ -31,7 +33,7 @@ export default defineConfig({
         test: {
           name: 'e2e',
           include: ['**/*.e2e-spec.ts'],
-          exclude: [...configDefaults.exclude, ...ALONE],
+          exclude: [...configDefaults.exclude, ...WORKTREES, ...ALONE],
         },
       },
       {
