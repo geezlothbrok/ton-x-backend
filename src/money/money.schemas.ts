@@ -71,6 +71,10 @@ export const feesDueView = z.object({
     .object({ transactionId: z.string(), amount: cedis, at: z.string() })
     .optional()
     .describe('A payment the driver reported, waiting for staff to confirm'),
+  notFound: z
+    .object({ transactionId: z.string(), reason: z.string(), at: z.string() })
+    .optional()
+    .describe('Staff could not find the last reported payment (D-090); gone once sent again'),
 });
 
 export const reportFeesBody = z.object({
@@ -159,7 +163,12 @@ export const feeView = z.object({
   status: z.enum(FEE_STATUSES),
   remindedAt: z.string().optional(),
   received: z.object({ at: z.string(), by: z.string() }).optional(),
+  notFound: z
+    .object({ momoId: z.string(), reason: z.string(), at: z.string() })
+    .optional()
+    .describe('A reported payment staff could not find (D-090)'),
 });
+export const notReceivedBody = z.object({ reason: z.string().max(300) });
 
 export const feeListView = z.object({
   rows: z.array(feeView),

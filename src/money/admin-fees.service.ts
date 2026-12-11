@@ -8,7 +8,7 @@ import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma, Staff } from '../generated/prisma/client.js';
-import { feeReceived, feeReminder } from '../notifications/notification.rules.js';
+import { feeNotFound, feeReceived, feeReminder } from '../notifications/notification.rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { toCedis } from '../pricing/money.js';
 import { FeesLedger } from './fees-ledger.service.js';
@@ -43,6 +43,8 @@ const STATUS_WORDS: Record<FeeStatus, string> = {
 // To check first, then what is still owed (newest due first), received last.
 const RANK: Record<FeeStatus, number> = { to_check: 0, owing: 1, late: 1, received: 2 };
 
+const CLEAR_NOT_FOUND = { notFoundAt: null, notFoundMomoId: null, notFoundReason: null };
+
 /** Received statements stay on the page this long. */
 const RECEIVED_SHOWN_DAYS = 90;
 
@@ -66,6 +68,14 @@ function feeOf(r: Row, now: Date): Fee {
     ...(r.receivedAt && {
       received: { at: r.receivedAt.toISOString(), by: r.receivedBy?.fullName ?? 'Removed staff' },
     }),
+    ...(r.notFoundAt &&
+      !r.receivedAt && {
+        notFound: {
+          momoId: r.notFoundMomoId!,
+          reason: r.notFoundReason!,
+          at: r.notFoundAt.toISOString(),
+        },
+      }),
   };
 }
 
@@ -170,7 +180,7 @@ export class AdminFeesService {
       const was = feeStatusOf(r, now);
       await tx.driverFeeStatement.update({
         where: { id: r.id },
-        data: { receivedAt: now, receivedById: staff.id },
+        data: { receivedAt: now, receivedById: staff.id, ...CLEAR_NOT_FOUND },
       });
       if (r.reportedMomoId)
         await tx.driverFeeStatement.updateMany({
@@ -210,6 +220,90 @@ export class AdminFeesService {
         },
         tx,
       );
+      return feeOf(
+        await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: r.id }, include }),
+        now,
+      );
+    });
+  }
+
+  /**
+   * "Not received" (D-090): staff could not find the MoMo payment the driver reported. The
+   * whole report (every week it covered) goes back to owing or late, with the reason; the
+   * driver is told, and cannot send that transaction ID again. A driver it makes late
+   * cannot go online the next time they try.
+   */
+  async notReceived(
+    staff: Staff,
+    ref: string,
+    reasonRaw: string,
+    client: ClientInfo,
+    now = new Date(),
+  ) {
+    const reason = reasonRaw.trim();
+    if (!reason) throw apiError(422, 'REASON_NEEDED');
+    return this.prisma.$transaction(async (tx) => {
+      const found = await this.find(tx, ref);
+      await tx.$queryRaw`
+        SELECT 1 FROM driver_fee_statements WHERE driver_id = ${found.driverId}::uuid FOR UPDATE`;
+      const r = await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: found.id }, include });
+      if (r.receivedAt)
+        throw apiError(409, 'ALREADY_RECEIVED', { by: r.receivedBy?.fullName ?? 'Removed staff' });
+      if (r.carriedIntoId) throw apiError(404, 'NOT_FOUND');
+      if (!r.reportedAt || !r.reportedMomoId) throw apiError(409, 'NOT_REPORTED');
+      const momoId = r.reportedMomoId;
+      const covered = await tx.driverFeeStatement.findMany({
+        where: { driverId: r.driverId, reportedMomoId: momoId, receivedAt: null },
+        select: { id: true, number: true },
+      });
+      await tx.driverFeeStatement.updateMany({
+        where: { id: { in: covered.map((c) => c.id) } },
+        data: {
+          reportedAt: null,
+          reportedMomoId: null,
+          reportedAmountP: null,
+          notFoundAt: now,
+          notFoundMomoId: momoId,
+          notFoundReason: reason,
+        },
+      });
+      const locked = (await this.ledger.late(tx, r.driverId, now)).length > 0;
+      await this.notifications.notify(tx, {
+        userId: r.driverId,
+        app: 'driver',
+        draft: feeNotFound({ momoId, reason }),
+        dedupeKey: `fee_not_found:${r.id}:${momoId}`,
+      });
+      const refs = covered
+        .sort((a, b) => a.number - b.number)
+        .map((c) => feeReference(c.number))
+        .join(', ');
+      await this.audit.write(
+        {
+          actor: staffActor(staff),
+          action: 'fee.not_received',
+          category: 'payment',
+          resource: { type: 'fee', id: r.id, name: feeReference(r.number) },
+          outcome: 'success',
+          reason: `Could not find MoMo payment ${momoId} from ${nameOf(r)} for ${refs}: ${reason}`,
+          changes: [
+            {
+              field: 'status',
+              label: 'Status',
+              before: STATUS_WORDS.to_check,
+              after: locked ? STATUS_WORDS.late : STATUS_WORDS.owing,
+            },
+            ...(locked
+              ? [{ field: 'online', label: 'Can go online', before: 'Yes', after: 'No, fee late' }]
+              : []),
+          ],
+          source: 'admin_dashboard',
+          client,
+          related: { driverId: r.driverId },
+        },
+        tx,
+      );
+      this.notifications.kick();
       return feeOf(
         await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: r.id }, include }),
         now,

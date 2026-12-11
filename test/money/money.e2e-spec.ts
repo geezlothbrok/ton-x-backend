@@ -256,6 +256,84 @@ describe('money (e2e)', () => {
     expect(e.hoursOnline).toBe(4.3);
   });
 
+  it('takes back a reported payment staff could not find (D-090)', async () => {
+    const d = await driver();
+    await trip(d, { daysAgo: 14 });
+    await trip(d);
+    const owed = (await fees(d)).amount;
+    const id = momoId();
+    await d.as
+      .post('/drivers/me/fees/payments')
+      .send({ transactionId: id, amount: owed })
+      .expect(200);
+    await online(d).expect(200);
+    await d.as.post('/drivers/me/offline').expect(200);
+    // The older (late) week first.
+    const rows = (await adminFees(d.name)).rows
+      .filter((r) => r.status === 'to_check')
+      .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+    expect(rows.length).toBe(2);
+
+    await finance
+      .post(`/admin/fees/${rows[0].id}/not-received`)
+      .send({ reason: ' ' })
+      .expect(422, { code: 'REASON_NEEDED' });
+    const back = (
+      await finance
+        .post(`/admin/fees/${rows[0].id}/not-received`)
+        .send({ reason: 'No payment with this ID in the TON X account.' })
+        .expect(200)
+    ).body as { status: string; notFound?: { momoId: string } };
+    expect(back.status).toBe('late');
+    expect(back.notFound).toMatchObject({ momoId: id });
+    // Every week the report covered goes back.
+    expect((await adminFees(d.name)).rows.map((r) => r.status).sort()).toEqual(['late', 'owing']);
+    await finance
+      .post(`/admin/fees/${rows[0].id}/not-received`)
+      .send({ reason: 'Again' })
+      .expect(409, { code: 'NOT_REPORTED' });
+
+    // The driver sees why, is locked out again, and is told.
+    const f = await fees(d);
+    expect(f).toMatchObject({ amount: owed, overdue: true });
+    expect(f.reported).toBeUndefined();
+    expect((f as FeesDue & { notFound?: object }).notFound).toMatchObject({
+      transactionId: id,
+      reason: 'No payment with this ID in the TON X account.',
+    });
+    await online(d).expect(402);
+    const told = await ctx.prisma.notification.findFirstOrThrow({
+      where: { userId: d.userId, kind: 'fee_not_found' },
+    });
+    expect(told.title).toBe('We could not find your fee payment');
+    expect(told.body).toContain(id);
+    expect(
+      await ctx.prisma.auditEvent.count({
+        where: { action: 'fee.not_received', driverId: d.userId },
+      }),
+    ).toBe(1);
+
+    // That ID cannot be sent again; a new one can, and clears the message.
+    expect(
+      (
+        await d.as
+          .post('/drivers/me/fees/payments')
+          .send({ transactionId: id, amount: owed })
+          .expect(409)
+      ).body.code,
+    ).toBe('TRANSACTION_ID_NOT_FOUND');
+    const next = momoId();
+    await d.as
+      .post('/drivers/me/fees/payments')
+      .send({ transactionId: next, amount: owed })
+      .expect(200);
+    const after = (await fees(d)) as FeesDue & { notFound?: object };
+    expect(after.reported).toMatchObject({ transactionId: next });
+    expect(after.notFound).toBeUndefined();
+    await online(d).expect(200);
+    await d.as.post('/drivers/me/offline').expect(200);
+  });
+
   it('locks a driver with late fees out of going online until they report paying', async () => {
     const d = await driver();
     await trip(d, { daysAgo: 14 });

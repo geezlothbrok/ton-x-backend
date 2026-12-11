@@ -176,6 +176,11 @@ export class DriverMoneyService {
           select: { number: true },
         }),
       ]);
+      // The last payment staff could not find, until the driver sends one again.
+      const notFound = await tx.driverFeeStatement.findFirst({
+        where: { driverId, notFoundAt: { not: null }, receivedAt: null },
+        orderBy: { notFoundAt: 'desc' },
+      });
       const owing = open.filter((s) => s.amountP > 0);
       const first = owing[0];
       const days = new Map<string, { trips: number; amountP: number }>();
@@ -217,6 +222,15 @@ export class DriverMoneyService {
             at: sent.reportedAt!.toISOString(),
           },
         }),
+        ...(!sent && notFound
+          ? {
+              notFound: {
+                transactionId: notFound.notFoundMomoId!,
+                reason: notFound.notFoundReason!,
+                at: notFound.notFoundAt!.toISOString(),
+              },
+            }
+          : {}),
       };
     });
   }
@@ -237,6 +251,11 @@ export class DriverMoneyService {
         select: { driverId: true, receivedAt: true },
       });
       const owed = open.reduce((sum, s) => sum + s.amountP, 0);
+      // Staff could not find this payment (D-090): a new one needs a new transaction ID.
+      const refused = await tx.driverFeeStatement.count({
+        where: { driverId, notFoundMomoId: transactionId, receivedAt: null },
+      });
+      if (refused) throw apiError(409, 'TRANSACTION_ID_NOT_FOUND');
       if (used.some((u) => u.driverId !== driverId || u.receivedAt))
         throw apiError(409, 'TRANSACTION_ID_USED');
       // Sent again after a lost answer: already waiting for staff.

@@ -23238,6 +23238,27 @@
                         "at"
                       ],
                       "additionalProperties": false
+                    },
+                    "notFound": {
+                      "description": "Staff could not find the last reported payment (D-090); gone once sent again",
+                      "type": "object",
+                      "properties": {
+                        "transactionId": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "transactionId",
+                        "reason",
+                        "at"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -23327,7 +23348,7 @@
             "description": "`NOT_SIGNED_IN`"
           },
           "409": {
-            "description": "`NOTHING_OWED`, `AMOUNT_CHANGED` with `amount`, `TRANSACTION_ID_USED`"
+            "description": "`NOTHING_OWED`, `AMOUNT_CHANGED` with `amount`, `TRANSACTION_ID_USED`, `TRANSACTION_ID_NOT_FOUND` (staff could not find it, D-090)"
           },
           "422": {
             "description": "`TRANSACTION_ID_INVALID`"
@@ -23850,6 +23871,27 @@
                               "by"
                             ],
                             "additionalProperties": false
+                          },
+                          "notFound": {
+                            "description": "A reported payment staff could not find (D-090)",
+                            "type": "object",
+                            "properties": {
+                              "momoId": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "momoId",
+                              "reason",
+                              "at"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -24093,6 +24135,27 @@
                         "by"
                       ],
                       "additionalProperties": false
+                    },
+                    "notFound": {
+                      "description": "A reported payment staff could not find (D-090)",
+                      "type": "object",
+                      "properties": {
+                        "momoId": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "momoId",
+                        "reason",
+                        "at"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -24127,6 +24190,194 @@
           }
         ],
         "summary": "Mark a week of fees received (a late driver can go online again)",
+        "tags": [
+          "admin fees"
+        ]
+      }
+    },
+    "/api/v1/admin/fees/{id}/not-received": {
+      "post": {
+        "description": "The report is taken back for every week it covered (owing or late again), the driver is told the reason, and that transaction ID cannot be sent again (D-090).",
+        "operationId": "AdminFees_notReceived",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "\"TXD-0311\""
+                    },
+                    "driverId": {
+                      "type": "string"
+                    },
+                    "driver": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Ghana cedis, at most 2 decimals"
+                    },
+                    "paidBy": {
+                      "description": "MoMo when the driver reported it; cash when staff received it without one",
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "momo"
+                              ]
+                            },
+                            "momoId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "momoId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "cash"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "dueOn": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "to_check",
+                        "owing",
+                        "late",
+                        "received"
+                      ]
+                    },
+                    "remindedAt": {
+                      "type": "string"
+                    },
+                    "received": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "string"
+                        },
+                        "by": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "notFound": {
+                      "description": "A reported payment staff could not find (D-090)",
+                      "type": "object",
+                      "properties": {
+                        "momoId": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "momoId",
+                        "reason",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "driverId",
+                    "driver",
+                    "amount",
+                    "dueOn",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs fees.change)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`ALREADY_RECEIVED` with `by`, `NOT_REPORTED`"
+          },
+          "422": {
+            "description": "`REASON_NEEDED`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "\"Not received\": the MoMo payment the driver reported could not be found",
         "tags": [
           "admin fees"
         ]
@@ -24235,6 +24486,27 @@
                       "required": [
                         "at",
                         "by"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "notFound": {
+                      "description": "A reported payment staff could not find (D-090)",
+                      "type": "object",
+                      "properties": {
+                        "momoId": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "momoId",
+                        "reason",
+                        "at"
                       ],
                       "additionalProperties": false
                     }

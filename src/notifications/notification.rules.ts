@@ -96,6 +96,8 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   // Papers decide whether the driver can go online (D-087): account messages, always sent.
   paper_ending: 'essential',
   paper_checked: 'essential',
+  // Fees decide whether the driver can go online (D-090), like fee reminders.
+  fee_not_found: 'essential',
 };
 
 /**
@@ -221,6 +223,18 @@ export const feeReceived = (f: { amount: number; reference: string }): Draft => 
   icon: 'check',
   link: { pathname: '/earnings' },
 });
+
+/** Staff could not find the fee payment the driver reported (D-090). Wording for approval. */
+export const feeNotFound = (f: { momoId: string; reason: string }): Draft => {
+  const reason = f.reason.length > 100 ? `${f.reason.slice(0, 99)}…` : f.reason;
+  return {
+    kind: 'fee_not_found',
+    title: 'We could not find your fee payment',
+    body: `MoMo ${f.momoId}: ${reason} Check it and send it again in Earnings.`,
+    icon: 'cash',
+    link: { pathname: '/earnings' },
+  };
+};
 
 export const tripAccepted = (t: {
   trip: string;
@@ -637,6 +651,7 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   cash_refund: { sound: 'general_notification.wav', channel: 'messages' },
   paper_ending: { sound: 'general_notification.wav', channel: 'account' },
   paper_checked: { sound: 'general_notification.wav', channel: 'account' },
+  fee_not_found: { sound: 'general_notification.wav', channel: 'account' },
   trip_unpaid: { sound: 'general_notification.wav', channel: 'trip_updates' },
 };
 

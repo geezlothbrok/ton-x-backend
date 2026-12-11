@@ -25,6 +25,7 @@ import {
   feesQuery,
   feeView,
   markPaidBody,
+  notReceivedBody,
   PAYMENT_FILTERS,
   paymentListView,
   paymentsFilter,
@@ -88,7 +89,8 @@ export class DriverMoneyController {
   @ApiBody({ schema: apiSchema(reportFeesBody) })
   @ApiResponse({
     status: 409,
-    description: '`NOTHING_OWED`, `AMOUNT_CHANGED` with `amount`, `TRANSACTION_ID_USED`',
+    description:
+      '`NOTHING_OWED`, `AMOUNT_CHANGED` with `amount`, `TRANSACTION_ID_USED`, `TRANSACTION_ID_NOT_FOUND` (staff could not find it, D-090)',
   })
   @ApiResponse({ status: 422, description: '`TRANSACTION_ID_INVALID`' })
   @Returns(okResult)
@@ -199,6 +201,28 @@ export class AdminFeesController {
     @Client() client: ClientInfo,
   ): Promise<z.infer<typeof feeView>> {
     return this.fees.received(auth.staff, id, client);
+  }
+
+  @Post(':id/not-received')
+  @HttpCode(200)
+  @RequirePermission('fees.change')
+  @ApiOperation({
+    summary: '"Not received": the MoMo payment the driver reported could not be found',
+    description:
+      'The report is taken back for every week it covered (owing or late again), the driver is told the reason, and that transaction ID cannot be sent again (D-090).',
+  })
+  @ApiBody({ schema: apiSchema(notReceivedBody) })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({ status: 409, description: '`ALREADY_RECEIVED` with `by`, `NOT_REPORTED`' })
+  @ApiResponse({ status: 422, description: '`REASON_NEEDED`' })
+  @Returns(feeView)
+  notReceived(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Body(new ZodPipe(notReceivedBody)) body: z.infer<typeof notReceivedBody>,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof feeView>> {
+    return this.fees.notReceived(auth.staff, id, body.reason, client);
   }
 
   @Post(':id/remind')

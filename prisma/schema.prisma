@@ -1388,6 +1388,11 @@ model DriverFeeStatement {
   reportedAt      DateTime? @map("reported_at") @db.Timestamptz(3)
   reportedMomoId  String?   @map("reported_momo_id")
   reportedAmountP Int?      @map("reported_amount_p")
+  /// Staff could not find the reported payment (D-090): the report was taken back. The last
+  /// one is kept to tell the driver, and that transaction ID cannot be sent again.
+  notFoundAt      DateTime? @map("not_found_at") @db.Timestamptz(3)
+  notFoundMomoId  String?   @map("not_found_momo_id")
+  notFoundReason  String?   @map("not_found_reason")
   /// Staff marked it received (AFees); the driver can go online again.
   receivedAt      DateTime? @map("received_at") @db.Timestamptz(3)
   receivedById    String?   @map("received_by_id") @db.Uuid
@@ -1417,6 +1422,8 @@ enum NotificationKind {
   trip_delivered
   fee_reminder
   fee_received
+  /// Staff could not find the fee payment the driver reported (D-090).
+  fee_not_found
   staff_message
   /// A load offered to the driver (D-057): push only, never in the list, gone when the offer ends.
   new_load
