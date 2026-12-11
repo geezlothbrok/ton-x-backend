@@ -8,7 +8,10 @@ export const APNS_HOSTS = {
 } as const;
 
 /** Each app's bundle id: the APNs topic. */
-export const APNS_TOPICS = { customer: 'com.tonx.customer', driver: 'com.tonx.driver' } as const;
+export const APNS_TOPICS = {
+  customer: 'com.qickstack.tonx.customer',
+  driver: 'com.qickstack.tonx.driver',
+} as const;
 
 /** Apple wants a new token between 20 and 60 minutes old. */
 const TOKEN_MAX_AGE_MS = 40 * 60_000;

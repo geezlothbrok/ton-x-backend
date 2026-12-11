@@ -60,7 +60,7 @@ describe('Apple push (APNs)', () => {
     const [{ headers, body }] = got;
     expect(headers).toMatchObject({
       ':path': '/3/device/abc',
-      'apns-topic': 'com.tonx.driver',
+      'apns-topic': 'com.qickstack.tonx.driver',
       'apns-push-type': 'alert',
       'apns-priority': '10',
       'apns-collapse-id': 'offer:o1',
@@ -100,7 +100,7 @@ describe('Apple push (APNs)', () => {
       message({ sound: null, timeSensitive: false, expiresAt: null, collapseId: undefined }),
     );
     const [{ headers, body }] = got;
-    expect(headers['apns-topic']).toBe('com.tonx.customer');
+    expect(headers['apns-topic']).toBe('com.qickstack.tonx.customer');
     expect(headers['apns-expiration']).toBe('0');
     expect(headers['apns-collapse-id']).toBeUndefined();
     expect(JSON.parse(body).aps).toEqual({
