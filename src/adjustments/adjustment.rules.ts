@@ -13,7 +13,8 @@ export const SECOND_ADMIN_OVER_P = 50_000;
 
 /**
  * "Most discount on one trip" (D-033, owner's answer): a Settings value from GH₵ 10 to 500,
- * starting at 500. Settings are not on the server yet, so it is the starting value.
+ * starting at 500. This is the starting and highest value; the server uses the saved one
+ * (SettingsService, D-037).
  */
 export const MAX_DISCOUNT_P = 50_000;
 

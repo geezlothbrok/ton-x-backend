@@ -78,6 +78,8 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   campaign: 'promotions',
   // Only people who turned birthday greetings on; "General" off stops them too.
   birthday: 'general',
+  // A road rule drivers must confirm (D-037): safety news, always sent (D-034).
+  road_rule: 'essential',
 };
 
 /**
@@ -135,7 +137,15 @@ export const clockOf = (d: Date) =>
 export const money = (cedis: number) => `GH₵ ${Number.isInteger(cedis) ? cedis : cedis.toFixed(2)}`;
 
 /** Icons a notification can show (names from the design system). */
-export const NOTIFICATION_ICONS = ['bell', 'box', 'cash', 'check', 'mega', 'truck'] as const;
+export const NOTIFICATION_ICONS = [
+  'bell',
+  'box',
+  'cash',
+  'check',
+  'mega',
+  'road',
+  'truck',
+] as const;
 export type NotificationIcon = (typeof NOTIFICATION_ICONS)[number];
 export const iconOf = (icon: string): NotificationIcon =>
   (NOTIFICATION_ICONS as readonly string[]).includes(icon) ? (icon as NotificationIcon) : 'bell';
@@ -351,6 +361,18 @@ export const discountGiven = (d: { amount: number; label: string }): Draft => ({
   link: { pathname: '/' },
 });
 
+/**
+ * Staff published a road rule drivers must confirm (D-037); a tap opens the road rules.
+ * Wording for approval.
+ */
+export const roadRulePublished = (r: { title: string; changed: boolean }): Draft => ({
+  kind: 'road_rule',
+  title: r.changed ? 'A road rule changed' : 'New road rule to read',
+  body: `${r.title}. Read and confirm it before your next trip.`,
+  icon: 'road',
+  link: { pathname: '/rules' },
+});
+
 // Campaigns and birthdays (D-062): staff write the words; a promo code is added at the end.
 
 const withCode = (body: string, code: string | null) => {
@@ -410,6 +432,7 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   discount_given: { sound: 'general_notification.wav', channel: 'messages' },
   campaign: { sound: 'general_notification.wav', channel: 'messages' },
   birthday: { sound: 'general_notification.wav', channel: 'messages' },
+  road_rule: { sound: 'general_notification.wav', channel: 'account' },
 };
 
 /** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */

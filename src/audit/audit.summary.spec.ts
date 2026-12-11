@@ -120,6 +120,55 @@ describe('audit summaries (D-035)', () => {
     ).toBe("Declined Kojo Appiah's lower driver fee of GH₵ 600 on TX-20501");
   });
 
+  it('describes road rules, report downloads and settings (D-037)', () => {
+    const rule = {
+      ...base,
+      resourceType: 'road-rule',
+      resourceId: 'speed',
+      resourceName: 'Speed limits',
+    };
+    expect(summaryOf({ ...rule, action: 'road_rule.added' })).toBe(
+      'Added road rule "Speed limits"',
+    );
+    expect(
+      summaryOf({
+        ...rule,
+        action: 'road_rule.published',
+        changes: [{ field: 'confirm', label: 'Drivers confirm again', after: 'Yes' }],
+      }),
+    ).toBe('Published road rule "Speed limits"; drivers must confirm it again');
+    expect(summaryOf({ ...rule, action: 'road_rule.published' })).toBe(
+      'Published road rule "Speed limits"',
+    );
+    expect(
+      summaryOf({
+        ...base,
+        action: 'report.downloaded',
+        resourceType: 'report',
+        resourceId: 'week',
+        resourceName: 'the last 7 days',
+      }),
+    ).toBe('Downloaded the report for the last 7 days');
+    expect(
+      summaryOf({
+        ...base,
+        action: 'settings.changed',
+        resourceType: 'settings',
+        resourceId: 'settings',
+        resourceName: 'Settings',
+        changes: [
+          {
+            field: 'maxDiscount',
+            label: 'Most discount on one trip',
+            before: 'GH₵ 500',
+            after: 'GH₵ 300',
+          },
+          { field: 'regions.northern', label: 'Northern region', before: 'On', after: 'Off' },
+        ],
+      }),
+    ).toBe('Changed settings: Most discount on one trip, Northern region');
+  });
+
   it('never puts a phone number or email in the line every viewer sees', () => {
     const phone = summaryOf({
       ...base,

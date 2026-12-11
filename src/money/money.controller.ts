@@ -59,7 +59,7 @@ export class DriverMoneyController {
   @ApiOperation({
     summary: 'TON X fees owed now, when they are due, and where to pay',
     description:
-      'Weeks run Monday to Sunday (Ghana time); fees are due the Monday after and late from the Tuesday (D-055).',
+      'Weeks run Monday to Sunday (Ghana time); fees are due on the Settings weekday after the week (Monday unless changed) and late from the day after (D-055, D-037).',
   })
   @Returns(feesDueView)
   fees(@CurrentApp() auth: AppAuthContext): Promise<z.infer<typeof feesDueView>> {

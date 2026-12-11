@@ -25,6 +25,14 @@ describe('weeks (Ghana time = UTC)', () => {
     expect(ymd(mondayOf(d('2026-12-13T23:59:59Z')))).toBe('2026-12-07');
     expect(ymd(dueOnFor(mondayOf(d('2026-12-10T15:00:00Z'))))).toBe('2026-12-14');
   });
+
+  it('is due on the first Settings weekday after the week ends', () => {
+    const week = mondayOf(d('2026-12-10T15:00:00Z')); // Monday 7 December; ends Sunday 13
+    expect(ymd(dueOnFor(week, 1))).toBe('2026-12-14'); // Monday
+    expect(ymd(dueOnFor(week, 2))).toBe('2026-12-15'); // Tuesday
+    expect(ymd(dueOnFor(week, 5))).toBe('2026-12-18'); // Friday
+    expect(ymd(dueOnFor(week, 0))).toBe('2026-12-20'); // Sunday: a week after it ends
+  });
 });
 
 describe('money per trip', () => {

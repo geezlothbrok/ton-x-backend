@@ -4,8 +4,8 @@ import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { DiscountsService } from '../discounts/discounts.service.js';
-import { MAX_DISCOUNT_P } from '../adjustments/adjustment.rules.js';
 import { toCedis } from '../pricing/money.js';
 import type { AccountBlock, BlockLength, Prisma, Staff } from '../generated/prisma/client.js';
 
@@ -51,6 +51,7 @@ export class AdminCustomersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly discounts: DiscountsService,
+    private readonly settings: SettingsService,
   ) {}
 
   async list(filter: CustomerFilter, q: string, limit: number) {
@@ -155,9 +156,8 @@ export class AdminCustomersService {
       spent: 0,
       discounts: await this.discounts.forCustomer(c.userId),
       rating: { score: 0, count: 0 },
-      // "Most discount on one trip" (D-033): the Settings starting value until Settings are on
-      // the server.
-      maxDiscount: toCedis(MAX_DISCOUNT_P),
+      // "Most discount on one trip" (D-033), from Settings.
+      maxDiscount: toCedis((await this.settings.current()).maxDiscountP),
       ...(block && {
         block: {
           length: LENGTH_NAME[block.length],

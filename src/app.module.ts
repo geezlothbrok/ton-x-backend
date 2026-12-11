@@ -40,6 +40,9 @@ import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { SupportModule } from './support/support.module.js';
 import { DiscountsModule } from './discounts/discounts.service.js';
 import { AdjustmentsModule } from './adjustments/adjustments.module.js';
+import { SettingsModule } from './settings/settings.module.js';
+import { RoadRulesModule } from './road-rules/road-rules.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 
 /**
  * Root module. Each business domain (auth, users, vehicles, bookings, dispatch, trips, …)
@@ -95,6 +98,11 @@ import { AdjustmentsModule } from './adjustments/adjustments.module.js';
     AdminOverviewModule,
     // Money changes on trips (ARefund, D-029, D-032).
     AdjustmentsModule,
+    // Road rules, reports and settings (D-037). Settings is global: dispatch, staff
+    // discounts and driver fees read the owner's settings.
+    RoadRulesModule,
+    ReportsModule,
+    SettingsModule,
   ],
 })
 export class AppModule {}

@@ -62,6 +62,13 @@ export default async function setup(): Promise<void> {
     // The truncate above empties pricing_rules too (it points at staff), so the starting
     // prices from the pricing migration are put back, and changed truck prices reset.
     await db.query(PRICING_DEFAULTS_SQL);
+    // Settings and road rules have no link to staff, so the truncate keeps them: put the
+    // starting settings back and remove the rules tests added (named "Test …").
+    await db.query(`
+      UPDATE app_settings SET regions_off = '{}', first_search_km = 10, accept_seconds = 20,
+        widest_search_km = 25, fees_due_day = 1, max_discount_p = 50000, support_phone = NULL,
+        updated_at = now(), updated_by_id = NULL, updated_by_name = NULL WHERE id = 1;
+      DELETE FROM road_rules WHERE title LIKE 'Test %';`);
   } finally {
     await db.end();
   }

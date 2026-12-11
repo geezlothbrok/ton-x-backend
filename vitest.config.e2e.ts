@@ -1,16 +1,41 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { TEST_ENV } from './test/setup/test-env.js';
+
+/**
+ * Files that change values every other file depends on (Settings: the discount limit, the
+ * search distances, the fee day) or count everything in the database (Reports). They run
+ * after all the other files, one at a time, so nothing else sees their changes.
+ */
+const ALONE = ['test/alone/**/*.e2e-spec.ts'];
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
     root: './',
-    include: ['**/*.e2e-spec.ts'],
     // Creates tonx_test if needed and applies all migrations before any test runs.
     globalSetup: ['./test/setup/test-database.ts'],
     // Set before any module is imported: ConfigModule.forRoot() validates the environment
     // at import time, so values assigned inside beforeAll() would arrive too late.
     env: { ...TEST_ENV },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'e2e',
+          include: ['**/*.e2e-spec.ts'],
+          exclude: [...configDefaults.exclude, ...ALONE],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'e2e-alone',
+          include: ALONE,
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
+        },
+      },
+    ],
   },
 });

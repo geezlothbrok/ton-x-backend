@@ -5,6 +5,7 @@ import { numberOf, tripNumber } from '../bookings/trip-number.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { DiscountsService } from '../discounts/discounts.service.js';
 import type {
   AdjustmentKind,
@@ -76,6 +77,7 @@ export class AdjustmentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly discounts: DiscountsService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** The most each kind can be now (pesewas), for the trip page and the checks. */
@@ -93,7 +95,8 @@ export class AdjustmentsService {
       : null;
     const ownWaitingDiscount =
       own?.kind === 'discount' && own.status === 'waiting_approval' ? own.amountP : 0;
-    return limitsP(b, held, customerP - ownWaitingDiscount);
+    const { maxDiscountP } = await this.settings.current();
+    return limitsP(b, held, customerP - ownWaitingDiscount, maxDiscountP);
   }
 
   async adjust(staff: Staff, tripId: string, body: AdjustBody, client: ClientInfo) {

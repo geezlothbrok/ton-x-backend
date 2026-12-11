@@ -4,7 +4,6 @@ import {
   discountOnP,
   discountsLabel,
   LABEL_MAX,
-  MAX_DISCOUNT_P,
   cedisWords,
 } from '../adjustments/adjustment.rules.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -15,6 +14,7 @@ import type { Prisma, Staff } from '../generated/prisma/client.js';
 import { discountGiven } from '../notifications/notification.rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { toCedis } from '../pricing/money.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
@@ -34,6 +34,7 @@ export class DiscountsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** The customer's open discounts, oldest first. */
@@ -153,12 +154,14 @@ export class DiscountsService {
     if (label.length > LABEL_MAX) throw apiError(422, 'LABEL_TOO_LONG', { max: LABEL_MAX });
     if (!Number.isInteger(amount) || amount < 1) throw apiError(422, 'AMOUNT_INVALID');
     const amountP = amount * 100;
+    // "Most discount on one trip" from Settings (D-033, D-037).
+    const { maxDiscountP } = await this.settings.current();
     await this.prisma.$transaction(async (tx) => {
       const c = await this.lockCustomer(tx, customerId);
       if (!c) throw apiError(404, 'NOT_FOUND');
       const held = await this.heldP(tx, customerId);
-      if (held + amountP > MAX_DISCOUNT_P)
-        throw apiError(422, 'TOO_MUCH', { most: toCedis(Math.max(0, MAX_DISCOUNT_P - held)) });
+      if (held + amountP > maxDiscountP)
+        throw apiError(422, 'TOO_MUCH', { most: toCedis(Math.max(0, maxDiscountP - held)) });
       const before = await this.openP(tx, customerId);
       const saved = await this.create(tx, { customerId, amountP, label, givenById: staff.id });
       await this.audit.write(

@@ -244,6 +244,12 @@ const WORDS: Record<string, Words> = {
   'support.reopened': (e) => `Reopened support request ${nameOf(e)}`,
   'support.level_changed': (e) =>
     `Marked support request ${nameOf(e)} ${(after(e, 'Level') ?? 'normal').toLowerCase()}`,
+  // Road rules, reports and settings (D-037; the resource name is the rule's title)
+  'road_rule.added': (e) => `Added road rule "${nameOf(e)}"`,
+  'road_rule.published': (e) =>
+    `Published road rule "${nameOf(e)}"${after(e, 'Drivers confirm again') ? '; drivers must confirm it again' : ''}`,
+  'report.downloaded': (e) => `Downloaded the report for ${e.resourceName ?? e.resourceId}`,
+  'settings.changed': (e) => `Changed settings${labels(e) ? `: ${labels(e)}` : ''}`,
   // Reading the audit log (written by AuditReadService; the reason holds the search words)
   'audit.searched': (e) => `Searched the audit log: ${e.reason ?? ''}`.trim(),
   'audit.sensitive_viewed': (e) => `Viewed personal details in audit record ${e.resourceId}`,

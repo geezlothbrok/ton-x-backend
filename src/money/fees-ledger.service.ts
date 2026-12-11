@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import type { DriverFeeStatement, Prisma } from '../generated/prisma/client.js';
 import { dueOnFor, isLate, isOpen, mondayOf, statementAmountP } from './ledger.rules.js';
 
@@ -21,7 +22,10 @@ type Tx = Prisma.TransactionClient;
  */
 @Injectable()
 export class FeesLedger {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+  ) {}
 
   /** Brings one driver's statements up to date (in its own transaction). */
   async sync(driverId: string, now = new Date()): Promise<void> {
@@ -160,8 +164,10 @@ export class FeesLedger {
     if (open) return open;
     if (same.length && week.getTime() < monday.getTime())
       return this.openFor(tx, driverId, monday, monday);
+    // The due weekday is the one in Settings when the week's statement is made (D-037).
+    const { feesDueDay } = await this.settings.current();
     return tx.driverFeeStatement.create({
-      data: { driverId, periodStart: week, dueOn: dueOnFor(week) },
+      data: { driverId, periodStart: week, dueOn: dueOnFor(week, feesDueDay) },
     });
   }
 

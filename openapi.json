@@ -21004,7 +21004,7 @@
     },
     "/api/v1/drivers/me/fees": {
       "get": {
-        "description": "Weeks run Monday to Sunday (Ghana time); fees are due the Monday after and late from the Tuesday (D-055).",
+        "description": "Weeks run Monday to Sunday (Ghana time); fees are due on the Settings weekday after the week (Monday unless changed) and late from the day after (D-055, D-037).",
         "operationId": "DriverMoney_fees",
         "parameters": [],
         "responses": {
@@ -21022,7 +21022,7 @@
                     "dueOn": {
                       "type": "string",
                       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                      "description": "The Monday the oldest unpaid fees are due"
+                      "description": "The day the oldest unpaid fees are due"
                     },
                     "overdue": {
                       "type": "boolean",
@@ -22173,6 +22173,7 @@
                           "cash",
                           "check",
                           "mega",
+                          "road",
                           "truck"
                         ],
                         "description": "Design system icon name"
@@ -22363,6 +22364,7 @@
                           "cash",
                           "check",
                           "mega",
+                          "road",
                           "truck"
                         ],
                         "description": "Design system icon name"
@@ -39565,6 +39567,1209 @@
         "summary": "Decline a money change waiting for a second admin; nothing changes",
         "tags": [
           "admin bookings"
+        ]
+      }
+    },
+    "/api/v1/admin/road-rules": {
+      "get": {
+        "operationId": "AdminRoadRules_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "appliesTo": {
+                        "type": "string"
+                      },
+                      "inForceFrom": {
+                        "nullable": true,
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "readBy": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "drivers": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "new",
+                          "live"
+                        ]
+                      },
+                      "draft": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "appliesTo",
+                      "inForceFrom",
+                      "readBy",
+                      "drivers",
+                      "status",
+                      "draft"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs rules.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Every road rule, newest first, with how many drivers confirmed it",
+        "tags": [
+          "admin road rules"
+        ]
+      },
+      "post": {
+        "description": "Every field is required: the plain summary and what drivers should do (600 characters each), applies to and title (80), penalty (120), the day it is in force from (YYYY-MM-DD) and the official source, an https page on a gov.gh site (DVLA, Ghana Highway Authority). With `mustConfirm` every driver confirms this version again and each approved driver gets a `road_rule` notification. Audited with the values before and after.",
+        "operationId": "AdminRoadRules_add",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "whatToDo": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "appliesTo": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "inForceFrom": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "penalty": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "sourceUrl": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "mustConfirm": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "title",
+                  "summary",
+                  "whatToDo",
+                  "appliesTo",
+                  "inForceFrom",
+                  "penalty",
+                  "sourceUrl",
+                  "mustConfirm"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "appliesTo": {
+                      "type": "string"
+                    },
+                    "inForceFrom": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "readBy": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "drivers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "new",
+                        "live"
+                      ]
+                    },
+                    "draft": {
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "whatToDo": {
+                      "type": "string"
+                    },
+                    "penalty": {
+                      "type": "string"
+                    },
+                    "sourceUrl": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "mustConfirm": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "appliesTo",
+                    "inForceFrom",
+                    "readBy",
+                    "drivers",
+                    "status",
+                    "draft",
+                    "summary",
+                    "whatToDo",
+                    "penalty",
+                    "sourceUrl",
+                    "mustConfirm",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs rules.change)"
+          },
+          "422": {
+            "description": "`INVALID` with `field`, `NOT_OFFICIAL`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Add and publish a road rule",
+        "tags": [
+          "admin road rules"
+        ]
+      }
+    },
+    "/api/v1/admin/road-rules/{id}": {
+      "get": {
+        "operationId": "AdminRoadRules_one",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "appliesTo": {
+                      "type": "string"
+                    },
+                    "inForceFrom": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "readBy": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "drivers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "new",
+                        "live"
+                      ]
+                    },
+                    "draft": {
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "whatToDo": {
+                      "type": "string"
+                    },
+                    "penalty": {
+                      "type": "string"
+                    },
+                    "sourceUrl": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "mustConfirm": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "appliesTo",
+                    "inForceFrom",
+                    "readBy",
+                    "drivers",
+                    "status",
+                    "draft",
+                    "summary",
+                    "whatToDo",
+                    "penalty",
+                    "sourceUrl",
+                    "mustConfirm",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs rules.view)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "One road rule",
+        "tags": [
+          "admin road rules"
+        ]
+      },
+      "put": {
+        "description": "Every field is required: the plain summary and what drivers should do (600 characters each), applies to and title (80), penalty (120), the day it is in force from (YYYY-MM-DD) and the official source, an https page on a gov.gh site (DVLA, Ghana Highway Authority). With `mustConfirm` every driver confirms this version again and each approved driver gets a `road_rule` notification. Audited with the values before and after.",
+        "operationId": "AdminRoadRules_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "whatToDo": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "appliesTo": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "inForceFrom": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "penalty": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "sourceUrl": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "mustConfirm": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "title",
+                  "summary",
+                  "whatToDo",
+                  "appliesTo",
+                  "inForceFrom",
+                  "penalty",
+                  "sourceUrl",
+                  "mustConfirm"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "appliesTo": {
+                      "type": "string"
+                    },
+                    "inForceFrom": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "readBy": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "drivers": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "new",
+                        "live"
+                      ]
+                    },
+                    "draft": {
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "whatToDo": {
+                      "type": "string"
+                    },
+                    "penalty": {
+                      "type": "string"
+                    },
+                    "sourceUrl": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "mustConfirm": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "appliesTo",
+                    "inForceFrom",
+                    "readBy",
+                    "drivers",
+                    "status",
+                    "draft",
+                    "summary",
+                    "whatToDo",
+                    "penalty",
+                    "sourceUrl",
+                    "mustConfirm",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs rules.change)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "422": {
+            "description": "`INVALID` with `field`, `NOT_OFFICIAL`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Publish a new version of a road rule (stand-in wording becomes official)",
+        "tags": [
+          "admin road rules"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/road-rules": {
+      "get": {
+        "operationId": "DriverRoadRules_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "icon": {
+                        "type": "string",
+                        "enum": [
+                          "alert",
+                          "truck",
+                          "box",
+                          "road",
+                          "card",
+                          "doc",
+                          "clock"
+                        ]
+                      },
+                      "isNew": {
+                        "type": "boolean"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "appliesTo": {
+                        "type": "string"
+                      },
+                      "inForceFrom": {
+                        "nullable": true,
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "penalty": {
+                        "type": "string"
+                      },
+                      "whatToDo": {
+                        "type": "string"
+                      },
+                      "sourceUrl": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "draft": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "icon",
+                      "isNew",
+                      "summary",
+                      "appliesTo",
+                      "inForceFrom",
+                      "penalty",
+                      "whatToDo",
+                      "sourceUrl",
+                      "draft"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every road rule, newest first; `isNew` until the driver confirms this version",
+        "tags": [
+          "driver road rules"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/road-rules/{id}/read": {
+      "post": {
+        "operationId": "DriverRoadRules_read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"I have read this\": records the version the driver read",
+        "tags": [
+          "driver road rules"
+        ]
+      }
+    },
+    "/api/v1/admin/reports": {
+      "get": {
+        "description": "Today, the last 7 days or the last 30 days (both including today).",
+        "operationId": "AdminReports_report",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string",
+                      "enum": [
+                        "today",
+                        "week",
+                        "month"
+                      ]
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "byCategory": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "light",
+                              "cargo",
+                              "towing",
+                              "container"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "bookings": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "label",
+                          "bookings"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "cancelReasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "routes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "route": {
+                            "type": "string"
+                          },
+                          "trips": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "averageFare": {
+                            "type": "number"
+                          },
+                          "averageWaitMin": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "route",
+                          "trips",
+                          "averageFare",
+                          "averageWaitMin"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "period",
+                    "from",
+                    "to",
+                    "byCategory",
+                    "cancelReasons",
+                    "routes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs reports.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Bookings by truck group, why customers cancelled, busiest routes",
+        "tags": [
+          "admin reports"
+        ]
+      }
+    },
+    "/api/v1/admin/reports.csv": {
+      "get": {
+        "operationId": "AdminReports_csv",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV text",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs reports.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "The report as CSV (formula-safe cells); every download is in the audit log",
+        "tags": [
+          "admin reports"
+        ]
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "operationId": "AdminSettings_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "regions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "on": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "on"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "firstSearchKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "acceptSeconds": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "widestSearchKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "feesDueDay": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "maxDiscount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "supportPhone": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "regions",
+                    "firstSearchKm",
+                    "acceptSeconds",
+                    "widestSearchKm",
+                    "feesDueDay",
+                    "maxDiscount",
+                    "supportPhone",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs settings.view)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Regions, finding a driver, driver fees, discounts, support phone",
+        "tags": [
+          "admin settings"
+        ]
+      },
+      "put": {
+        "description": "Send every value and `basedOn` (the `updatedAt` the page started from). Ranges: first search 1–20 km, seconds to accept 10–60, widest search 5–100 km and more than the first, most discount GH₵ 10–500 (whole numbers), fees due 0 (Sunday) to 6, support phone +233 and 9 digits or null, every region listed and at least one on. Dispatch, staff discounts and new weekly fee statements use the new values within a few seconds. Every change is in the audit log with the values before and after.",
+        "operationId": "AdminSettings_save",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "regions": {
+                    "maxItems": 40,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 60
+                        },
+                        "on": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "on"
+                      ]
+                    }
+                  },
+                  "firstSearchKm": {
+                    "type": "number"
+                  },
+                  "acceptSeconds": {
+                    "type": "number"
+                  },
+                  "widestSearchKm": {
+                    "type": "number"
+                  },
+                  "feesDueDay": {
+                    "type": "number"
+                  },
+                  "maxDiscount": {
+                    "type": "number"
+                  },
+                  "supportPhone": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "basedOn": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "regions",
+                  "firstSearchKm",
+                  "acceptSeconds",
+                  "widestSearchKm",
+                  "feesDueDay",
+                  "maxDiscount",
+                  "supportPhone",
+                  "basedOn"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "regions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "on": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "on"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "firstSearchKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "acceptSeconds": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "widestSearchKm": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "feesDueDay": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "maxDiscount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "supportPhone": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "updatedBy": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "regions",
+                    "firstSearchKm",
+                    "acceptSeconds",
+                    "widestSearchKm",
+                    "feesDueDay",
+                    "maxDiscount",
+                    "supportPhone",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs settings.change)"
+          },
+          "409": {
+            "description": "`CHANGED_SINCE` with `by`"
+          },
+          "422": {
+            "description": "`INVALID` with `field`, `NO_REGION`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Save the settings",
+        "tags": [
+          "admin settings"
         ]
       }
     }

@@ -1,12 +1,4 @@
-import {
-  checkPoint,
-  headingOf,
-  kmhOf,
-  nextMonday,
-  pickRadius,
-  searchOver,
-  searchProgress,
-} from './rules.js';
+import { checkPoint, headingOf, kmhOf, pickRadius, searchOver, searchProgress } from './rules.js';
 
 const now = new Date('2026-12-10T12:00:00Z');
 const at = (secondsAgo: number) => new Date(now.getTime() - secondsAgo * 1000).toISOString();
@@ -87,8 +79,8 @@ describe('searches (D-049)', () => {
     expect(searchProgress(5, start, ends, now)).toBe(0.95);
   });
 
-  it('finds the next Monday', () => {
-    expect(nextMonday(new Date('2026-12-10T12:00:00Z'))).toBe('2026-12-14'); // Thursday
-    expect(nextMonday(new Date('2026-12-14T08:00:00Z'))).toBe('2026-12-21'); // Monday
+  it('uses the radii from Settings when given', () => {
+    expect(pickRadius([[], ['b']], [5, 40])).toEqual({ radiusKm: 40, list: ['b'] });
+    expect(pickRadius([['a'], []], [5, 40])).toEqual({ radiusKm: 5, list: ['a'] });
   });
 });

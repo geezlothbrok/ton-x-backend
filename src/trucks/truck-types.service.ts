@@ -41,7 +41,7 @@ const LABELS: Record<keyof Omit<TruckTypeBody, 'id'>, string> = {
 const nameKey = (name: string) => name.trim().toLowerCase();
 
 /** The four groups as the customer app shows them (CHome tiles, CTrucks* chips). */
-const CATEGORIES = [
+export const CATEGORIES = [
   {
     id: 'light',
     name: 'Light trucks',

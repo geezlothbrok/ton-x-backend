@@ -23,6 +23,7 @@ import {
 } from '../notifications/notification.rules.js';
 import { tripPeople } from '../notifications/trip-people.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { DONE_SHOWN_MINUTES } from '../trips/loading.js';
 import { DispatchQueue } from './dispatch.queue.js';
 import {
@@ -31,8 +32,6 @@ import {
   LATER_CURRENT_MINUTES,
   LATER_GAP_HOURS,
   LATER_SEARCH_MINUTES,
-  OFFER_SECONDS,
-  RADII_KM,
   RETRY_SECONDS,
   SEARCH_SECONDS,
   pickRadius,
@@ -106,6 +105,7 @@ export class DispatchService implements OnModuleInit {
     private readonly crypto: CryptoService,
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
   ) {}
 
   onModuleInit() {
@@ -173,13 +173,16 @@ export class DispatchService implements OnModuleInit {
     }
 
     const pickup = b.stops[0];
-    const nearby = await this.nearby(tx, b, pickup, {
-      maxKm: RADII_KM[RADII_KM.length - 1],
-      forOffer: true,
-    });
-    const { list } = pickRadius(RADII_KM.map((km) => nearby.filter((n) => n.metres <= km * 1000)));
+    // Settings "First search distance", "Widest search" and "Seconds to accept a load".
+    const s = await this.settings.current();
+    const radii = [s.firstSearchKm, s.widestSearchKm];
+    const nearby = await this.nearby(tx, b, pickup, { maxKm: s.widestSearchKm, forOffer: true });
+    const { list } = pickRadius(
+      radii.map((km) => nearby.filter((n) => n.metres <= km * 1000)),
+      radii,
+    );
     for (const c of list) {
-      const offer = await this.offerTo(tx, b, c, now);
+      const offer = await this.offerTo(tx, b, c, now, s.acceptSeconds);
       if (offer) return new Date(offer.expiresAt.getTime() + ANSWER_GRACE_SECONDS * 1000);
     }
     // Nobody free yet: note that we looked, so the catch-up does not look again at once.
@@ -243,7 +246,13 @@ export class DispatchService implements OnModuleInit {
   }
 
   /** Ask one driver; null if they just became busy (another offer got there first). */
-  private async offerTo(tx: Tx, b: Booking, c: Nearby, now: Date): Promise<BookingOffer | null> {
+  private async offerTo(
+    tx: Tx,
+    b: Booking,
+    c: Nearby,
+    now: Date,
+    offerSeconds: number,
+  ): Promise<BookingOffer | null> {
     const id = randomUUID();
     const { count } = await tx.driverPresence.updateMany({
       where: { driverId: c.driverId, online: true, offerId: null },
@@ -259,7 +268,7 @@ export class DispatchService implements OnModuleInit {
         round: b.searchStartedAt,
         distanceM: Math.round(c.metres * 1.18),
         sentAt: now,
-        expiresAt: new Date(now.getTime() + OFFER_SECONDS * 1000),
+        expiresAt: new Date(now.getTime() + offerSeconds * 1000),
       },
     });
     await tx.booking.update({ where: { id: b.id }, data: { status: 'offered' } });

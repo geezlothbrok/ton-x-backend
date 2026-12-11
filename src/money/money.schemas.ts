@@ -26,7 +26,7 @@ export const earningsView = z.object({
 
 export const feesDueView = z.object({
   amount: cedis.describe('What is owed now, after any credit (0 when nothing is due)'),
-  dueOn: ymd.describe('The Monday the oldest unpaid fees are due'),
+  dueOn: ymd.describe('The day the oldest unpaid fees are due'),
   overdue: z.boolean().describe('Past the due date: going online is refused until paid'),
   reference: z
     .string()

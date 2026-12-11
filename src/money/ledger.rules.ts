@@ -18,8 +18,12 @@ export function mondayOf(d: Date): Date {
   return new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY_MS);
 }
 
-/** Fees for the week starting `monday` are due the Monday after. */
-export const dueOnFor = (monday: Date) => new Date(monday.getTime() + 7 * DAY_MS);
+/**
+ * Fees for the week starting `monday` are due on the first `dueDay` (0 Sunday … 6 Saturday,
+ * Settings "Driver fees due") after the week ends: the Monday after by default (D-055).
+ */
+export const dueOnFor = (monday: Date, dueDay = 1) =>
+  new Date(monday.getTime() + (7 + ((dueDay + 6) % 7)) * DAY_MS);
 
 export const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY_MS);
 
@@ -82,7 +86,7 @@ export interface StatementState {
 export const isOpen = (s: Omit<StatementState, 'dueOn'>) =>
   !s.reportedAt && !s.receivedAt && !s.carriedIntoId;
 
-/** Late from the day after the due Monday, unless received or reported paid. */
+/** Late from the day after the due day, unless received or reported paid. */
 export const isLate = (s: StatementState & { amountP: number }, now: Date) =>
   isOpen(s) && s.amountP > 0 && ymd(s.dueOn) < ymd(now);
 

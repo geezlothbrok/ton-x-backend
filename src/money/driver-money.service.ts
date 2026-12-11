@@ -7,6 +7,7 @@ import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { toCedis, toPesewas } from '../pricing/money.js';
 import { FeesLedger, OPEN } from './fees-ledger.service.js';
 import {
@@ -31,6 +32,7 @@ export class DriverMoneyService {
     private readonly ledger: FeesLedger,
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
   ) {}
 
   /** DEarnings: the last 7 days (Ghana time = UTC), counted on completed trips. */
@@ -128,7 +130,9 @@ export class DriverMoneyService {
             open.reduce((sum, s) => sum + s.amountP, 0),
           ),
         ),
-        dueOn: ymd(first?.dueOn ?? dueOnFor(mondayOf(now))),
+        dueOn: ymd(
+          first?.dueOn ?? dueOnFor(mondayOf(now), (await this.settings.current()).feesDueDay),
+        ),
         overdue: open.some((s) => isLate(s, now)),
         reference:
           first || open[0]

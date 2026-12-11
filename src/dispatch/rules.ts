@@ -6,11 +6,17 @@ import { GHANA, straightKm, type LatLng } from '../maps/geo.js';
  * blindly"). Pure functions, so they are unit-tested on their own.
  */
 
-/** Each driver has this long to answer an offer (DRequest's 20-second countdown). */
+/**
+ * Each driver has this long to answer an offer (DRequest's 20-second countdown). The
+ * starting value of Settings "Seconds to accept a load"; dispatch uses the saved one.
+ */
 export const OFFER_SECONDS = 20;
 /** A little time for the network: an accept sent in the last second still counts. */
 export const ANSWER_GRACE_SECONDS = 3;
-/** Look this far around the pickup first, then this far (km). */
+/**
+ * Look this far around the pickup first, then this far (km). The starting values of
+ * Settings "First search distance" and "Widest search"; dispatch uses the saved ones.
+ */
 export const RADII_KM = [10, 25] as const;
 /** Drivers asked before "No driver found" (one search). */
 export const MAX_DRIVERS = 5;
@@ -109,11 +115,14 @@ export function kmhOf(speed?: number | null): number | null {
 // ——— Searches ———
 
 /** Which radius to look in: the first that has someone, else the widest. */
-export function pickRadius<T>(byRadius: T[][]): { radiusKm: number; list: T[] } {
+export function pickRadius<T>(
+  byRadius: T[][],
+  radii: readonly number[] = RADII_KM,
+): { radiusKm: number; list: T[] } {
   for (let i = 0; i < byRadius.length; i++) {
-    if (byRadius[i].length > 0) return { radiusKm: RADII_KM[i], list: byRadius[i] };
+    if (byRadius[i].length > 0) return { radiusKm: radii[i], list: byRadius[i] };
   }
-  return { radiusKm: RADII_KM[RADII_KM.length - 1], list: [] };
+  return { radiusKm: radii[radii.length - 1], list: [] };
 }
 
 /** Is the search over? Asked enough drivers, or out of time. */
@@ -137,11 +146,3 @@ export const minutesFor = (km: number) => Math.max(1, Math.round((km / CITY_KMH)
 
 /** Road km from a straight line (the estimate's 1.18, until the maps provider is used). */
 export const roadKm = (a: LatLng, b: LatLng) => straightKm(a, b) * 1.18;
-
-/** The next Monday (fees are due every Monday, Ghana time = UTC), as YYYY-MM-DD. */
-export function nextMonday(now: Date): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const add = (8 - d.getUTCDay()) % 7 || 7;
-  d.setUTCDate(d.getUTCDate() + add);
-  return d.toISOString().slice(0, 10);
-}

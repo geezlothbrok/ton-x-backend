@@ -65,6 +65,7 @@ model User {
   reviewReports ReviewReport[]
   supportChats  SupportRequest[]
   discounts     CustomerDiscount[]
+  roadRuleReads RoadRuleRead[]
 
   @@map("users")
 }
@@ -1389,6 +1390,8 @@ enum NotificationKind {
   support_reply
   /// Staff gave the customer money off their next trip (D-033).
   discount_given
+  /// A road rule drivers must confirm was published or changed (D-037).
+  road_rule
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
@@ -2142,4 +2145,81 @@ model BookingAdjustment {
   @@index([status])
   @@index([feeStatementId])
   @@map("booking_adjustments")
+}
+
+// ————————————————————————————————————————————————————————————————————————————
+// Road rules and settings (D-037)
+//
+// No foreign key to staff on purpose: "last published by" and "last changed by" keep the
+// name the person had at the time, and the audit log holds who did what.
+// ————————————————————————————————————————————————————————————————————————————
+
+/// A road rule drivers read in the app (ARules, ARuleEdit; DRules, DRule). Stand-in wording
+/// (`draft`) shows until staff publish the official DVLA or Ghana Highway Authority text.
+model RoadRule {
+  /// A short name for the seven starting rules ("speed"); a UUID for rules staff add.
+  id             String         @id
+  title          String
+  summary        String
+  whatToDo       String         @map("what_to_do")
+  appliesTo      String         @map("applies_to")
+  /// Empty while the date is not confirmed (stand-in wording).
+  inForceFrom    DateTime?      @map("in_force_from") @db.Date
+  penalty        String
+  /// An https page on a gov.gh site; empty for stand-in wording.
+  sourceUrl      String?        @map("source_url")
+  /// The design-system icon the driver app shows in the list.
+  icon           String         @default("road")
+  draft          Boolean        @default(false)
+  mustConfirm    Boolean        @map("must_confirm")
+  /// Goes up by one every time the rule is published.
+  version        Int            @default(1)
+  /// Drivers confirm this version or a later one (raised by a publish that needs confirming).
+  confirmVersion Int            @default(1) @map("confirm_version")
+  /// When drivers were last asked to confirm it; empty when they never were.
+  confirmFrom    DateTime?      @map("confirm_from") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById    String?        @map("updated_by_id") @db.Uuid
+  updatedByName  String?        @map("updated_by_name")
+  reads          RoadRuleRead[]
+
+  @@map("road_rules")
+}
+
+/// A driver tapped "I have read this" on a rule; `version` is the version they read.
+model RoadRuleRead {
+  ruleId  String   @map("rule_id")
+  userId  String   @map("user_id") @db.Uuid
+  version Int
+  readAt  DateTime @default(now()) @map("read_at") @db.Timestamptz(3)
+
+  rule RoadRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, userId])
+  @@index([userId])
+  @@map("road_rule_reads")
+}
+
+/// The owner's settings (ASettings): one row. Read through SettingsService, which keeps a
+/// copy for a few seconds.
+model AppSettings {
+  id             Int      @id @default(1)
+  /// Regions turned off (ids from settings.rules.ts); every other region is on.
+  regionsOff     String[] @default([]) @map("regions_off")
+  firstSearchKm  Int      @map("first_search_km")
+  acceptSeconds  Int      @map("accept_seconds")
+  widestSearchKm Int      @map("widest_search_km")
+  /// 0 Sunday … 6 Saturday.
+  feesDueDay     Int      @map("fees_due_day")
+  /// Most off one trip for one customer, all staff discounts together (D-033), pesewas.
+  maxDiscountP   Int      @map("max_discount_p")
+  /// E.164; empty means the apps use their built-in number.
+  supportPhone   String?  @map("support_phone")
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  updatedByName  String?  @map("updated_by_name")
+
+  @@map("app_settings")
 }

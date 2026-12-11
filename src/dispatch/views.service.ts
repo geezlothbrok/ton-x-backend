@@ -16,6 +16,8 @@ import type {
 import type { LatLng } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
 import { toCedis } from '../pricing/money.js';
+import { dueOnFor, mondayOf, ymd } from '../money/ledger.rules.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { loadingClock } from '../trips/loading.js';
 import {
@@ -30,7 +32,6 @@ import {
   LATER_CURRENT_MINUTES,
   LATER_SEARCH_MINUTES,
   minutesFor,
-  nextMonday,
   roadKm,
 } from './rules.js';
 
@@ -112,6 +113,7 @@ export class DispatchViews {
     private readonly dispatch: DispatchService,
     private readonly places: PlacesProvider,
     private readonly storage: StorageService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** Average stars a person was given, one decimal; 0 when nobody rated them yet. */
@@ -276,7 +278,7 @@ export class DispatchViews {
         ? { instruction: `Drive to ${target.title}`, road: target.subtitle }
         : { instruction: `At ${target.title}`, road: target.subtitle },
       ...(clock && { freeLoadingEndsAt: clock.freeEndsAt.toISOString() }),
-      feeDueOn: nextMonday(new Date()),
+      feeDueOn: ymd(dueOnFor(mondayOf(new Date()), (await this.settings.current()).feesDueDay)),
       tripKm: Math.round(b.distanceM / 1000),
       tripMin: Math.round(b.durationS / 60),
       truckImage: b.truckType.art ?? '',
