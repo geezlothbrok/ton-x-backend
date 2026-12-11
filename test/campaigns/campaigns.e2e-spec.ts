@@ -183,7 +183,7 @@ describe('campaigns (e2e)', () => {
     expect(given.every((n) => n.kind === 'campaign' && n.topic === 'promotions')).toBe(true);
 
     const results = (await viewer.get(`/admin/campaigns/${c.id}/results`).expect(200)).body;
-    expect(results).toMatchObject({ given: 2, eligible: 2, opened: null });
+    expect(results).toMatchObject({ given: 2, eligible: 2, opened: 0 });
     expect(
       results.push.sent + results.push.queued + results.push.skipped + results.push.failed,
     ).toBe(2);
@@ -191,10 +191,121 @@ describe('campaigns (e2e)', () => {
     const list = (await a.as.get('/customers/me/notifications').expect(200)).body;
     expect(JSON.stringify(list)).toContain('Happy holidays');
 
+    // Opens (D-075): a tap on the app alert, reported by the app; the first one is kept.
+    const mine = given.find((n) => n.userId === a.userId)!;
+    await a.as.post(`/customers/me/notifications/${mine.id}/opened`).expect(200, { ok: true });
+    const first = await ctx.prisma.notification.findUniqueOrThrow({ where: { id: mine.id } });
+    expect(first.openedAt).toBeInstanceOf(Date);
+    await a.as.post(`/customers/me/notifications/${mine.id}/opened`).expect(200);
+    expect(
+      (await ctx.prisma.notification.findUniqueOrThrow({ where: { id: mine.id } })).openedAt,
+    ).toEqual(first.openedAt);
+    // Someone else's notification, or a made-up id, is "not found" and counts nothing.
+    await b.as.post(`/customers/me/notifications/${mine.id}/opened`).expect(404);
+    await b.as.post('/customers/me/notifications/not-an-id/opened').expect(404);
+    const after = (await viewer.get(`/admin/campaigns/${c.id}/results`).expect(200)).body;
+    expect(after.opened).toBe(1);
+    expect((await viewer.get(`/admin/campaigns/${c.id}`).expect(200)).body.progress).toMatchObject({
+      given: 2,
+      opened: 1,
+    });
+
     const csv = await writer.get(`/admin/campaigns/${c.id}/results.csv`).expect(200);
     expect(csv.text).toContain('"People given it","2"');
+    expect(csv.text).toContain('"Opened (tapped the app alert)","1"');
     expect(csv.text).not.toMatch(/\+233/);
     await viewer.get(`/admin/campaigns/${c.id}/results.csv`).expect(403);
+  });
+
+  it('sends to chosen drivers who turned Promotions on, and counts their opens', async () => {
+    const driver = async (fullName: string, opts: { promotions: boolean; approved: boolean }) => {
+      const d = await phoneSignIn(ctx, nextIp(), 'driver');
+      await ctx.prisma.driverProfile.update({
+        where: { userId: d.userId },
+        data: {
+          fullName,
+          promotions: opts.promotions,
+          ...(opts.approved && {
+            approval: 'approved',
+            submittedAt: new Date(),
+            approvedAt: new Date(),
+          }),
+        },
+      });
+      return d;
+    };
+    const kwame = await driver('Kwame Mensah', { promotions: true, approved: true });
+    const yaw = await driver('Yaw Asante', { promotions: true, approved: true });
+    const off = await driver('Kojo Owusu', { promotions: false, approved: true });
+    const waiting = await driver('Esi Badu', { promotions: true, approved: false });
+    // A customer cannot be chosen for a driver campaign.
+    const someCustomer = await customer({ offers: true });
+    const body = draft([kwame, yaw, off, waiting], { audience: 'selected_drivers' });
+
+    // Approved drivers only; of them, those with Promotions on.
+    expect((await viewer.post('/admin/campaigns/count').send(body).expect(200)).body).toEqual({
+      intended: 3,
+      eligible: 2,
+    });
+    await writer
+      .post('/admin/campaigns')
+      .send(draft([kwame, someCustomer], { audience: 'selected_drivers' }))
+      .expect(422);
+    await writer
+      .post('/admin/campaigns')
+      .send({ ...body, picks: [] })
+      .expect(422);
+    // Promo codes are for customers.
+    expect(
+      (
+        await writer
+          .post('/admin/campaigns')
+          .send({ ...body, promoCode: 'ANY' })
+          .expect(422)
+      ).body.code,
+    ).toBe('PROMO_FOR_CUSTOMERS');
+
+    const c = (await writer.post('/admin/campaigns').send(body).expect(201)).body as {
+      id: string;
+      audienceLabel: string;
+      picks: { name: string }[];
+    };
+    expect(c.audienceLabel).toBe('Chosen drivers');
+    expect(c.picks.map((p) => p.name).sort()).toEqual([
+      'Esi Badu',
+      'Kojo Owusu',
+      'Kwame Mensah',
+      'Yaw Asante',
+    ]);
+    // Few chosen drivers: no second person needed.
+    expect((await writer.post(`/admin/campaigns/${c.id}/submit`).expect(200)).body).toMatchObject({
+      status: 'scheduled',
+      eligibleCount: 2,
+    });
+    await sendAll(c.id);
+    const given = await ctx.prisma.notification.findMany({ where: { campaignId: c.id } });
+    expect(given.map((n) => n.userId).sort()).toEqual([kwame.userId, yaw.userId].sort());
+    expect(given.every((n) => n.app === 'driver' && n.kind === 'campaign')).toBe(true);
+
+    const mine = given.find((n) => n.userId === kwame.userId)!;
+    // The customer app cannot open a driver notification.
+    await someCustomer.as.post(`/customers/me/notifications/${mine.id}/opened`).expect(404);
+    await kwame.as.post(`/drivers/me/notifications/${mine.id}/opened`).expect(200, { ok: true });
+    expect((await viewer.get(`/admin/campaigns/${c.id}/results`).expect(200)).body).toMatchObject({
+      given: 2,
+      opened: 1,
+    });
+
+    // A text-only campaign has no app alert, so no open figure.
+    const texts = (
+      await writer
+        .post('/admin/campaigns')
+        .send({ ...body, channel: 'sms' })
+        .expect(201)
+    ).body;
+    expect(
+      (await viewer.get(`/admin/campaigns/${texts.id}/results`).expect(200)).body.opened,
+    ).toBeNull();
   });
 
   it('waits for a second person on campaigns to everyone, and records every step', async () => {

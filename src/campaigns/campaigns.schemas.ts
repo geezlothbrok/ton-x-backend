@@ -179,7 +179,12 @@ export const campaignView = z.object({
     approvedAt: z.iso.datetime().nullable(),
     sentBackReason: z.string().nullable(),
   }),
-  progress: z.object({ given: z.number().int(), finishedAt: z.iso.datetime().nullable() }),
+  progress: z.object({
+    given: z.number().int(),
+    /** People who tapped its app alert (D-075). */
+    opened: z.number().int(),
+    finishedAt: z.iso.datetime().nullable(),
+  }),
   endReason: z.string().nullable(),
   cancelReason: z.string().nullable(),
   createdBy: z.string(),
@@ -206,8 +211,11 @@ export const resultsView = z.object({
   given: z.number().int(),
   push: deliveryCounts,
   sms: deliveryCounts,
-  /** Opened or tapped: not measured yet (the apps do not report it); never guessed. */
-  opened: z.null(),
+  /**
+   * People who tapped its app alert on their phone, as the apps report it (D-075); never
+   * guessed. Null for a text-only campaign: a text's opening cannot be measured.
+   */
+  opened: z.number().int().nullable(),
   promo: z
     .object({
       code: z.string(),

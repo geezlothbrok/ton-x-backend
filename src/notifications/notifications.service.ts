@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { apiError } from '../common/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { NotificationsQueue } from './notifications.queue.js';
@@ -31,6 +32,8 @@ export interface Notify {
   /** Not worth sending after this (a load offer). */
   expiresAt?: Date;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The list keeps 90 days and shows the newest 50. */
 const KEEP_DAYS = 90;
@@ -122,6 +125,22 @@ export class NotificationsService {
       orderBy: { createdAt: 'desc' },
       take: SHOWN,
     });
+  }
+
+  /**
+   * The person tapped this notification's app alert (D-075; the apps report it for
+   * campaigns). Only the first tap is kept, so a repeat changes nothing. Another person's
+   * notification, or one from the other app, is "not found".
+   */
+  async opened(userId: string, app: PhoneApp, id: string) {
+    if (!UUID.test(id)) throw apiError(404, 'NOT_FOUND');
+    const { count } = await this.prisma.notification.updateMany({
+      where: { id, userId, app, openedAt: null },
+      data: { openedAt: new Date() },
+    });
+    if (!count && !(await this.prisma.notification.count({ where: { id, userId, app } })))
+      throw apiError(404, 'NOT_FOUND');
+    return { ok: true as const };
   }
 
   /**
