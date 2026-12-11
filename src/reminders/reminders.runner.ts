@@ -9,23 +9,24 @@ import { ConfigService } from '@nestjs/config';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
-import { AdminFeesService } from './admin-fees.service.js';
-import { AUTO_REMIND_HOUR } from './ledger.rules.js';
+import { AdminFeesService } from '../money/admin-fees.service.js';
+import { AUTO_REMIND_HOUR } from '../money/ledger.rules.js';
+import { RenewalsService } from '../renewals/renewals.service.js';
 
-/** How often the reminder sweep looks for fees whose day it is. */
+/** How often the reminder sweep looks for fees and papers whose day it is. */
 const SWEEP_MS = 15 * 60_000;
 
 /**
- * Automatic fee reminders (D-086): a BullMQ sweep every 15 minutes (one run at a time
+ * Automatic reminders to drivers: a BullMQ sweep every 15 minutes (one run at a time
  * across copies) that, from 9:00 Ghana time, reminds drivers whose fees are due tomorrow,
- * due today, or 1, 3, 7 (then every 7) days late. Off with FEE_REMINDERS=off and on API-only
- * copies.
+ * today or are late (D-086), and whose licence, roadworthy or insurance ends soon or has
+ * ended (D-087). Off with REMINDERS=off and on API-only copies.
  */
 @Injectable()
-export class FeeReminderRunner
+export class RemindersRunner
   implements OnModuleInit, BeforeApplicationShutdown, OnApplicationShutdown
 {
-  private readonly logger = new Logger('FeeReminders');
+  private readonly logger = new Logger('Reminders');
   private queue?: Queue;
   private worker?: Worker;
   private connections: Redis[] = [];
@@ -33,10 +34,11 @@ export class FeeReminderRunner
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly fees: AdminFeesService,
+    private readonly papers: RenewalsService,
   ) {}
 
   async onModuleInit() {
-    if (this.config.get('FEE_REMINDERS', { infer: true }) !== 'on') return;
+    if (this.config.get('REMINDERS', { infer: true }) !== 'on') return;
     const url = this.config.get('REDIS_URL', { infer: true });
     const connect = () => {
       const r = new Redis(url, { maxRetriesPerRequest: null });
@@ -44,20 +46,20 @@ export class FeeReminderRunner
       this.connections.push(r);
       return r;
     };
-    this.queue = new Queue('fee-reminders', {
+    this.queue = new Queue('reminders', {
       connection: connect(),
       defaultJobOptions: { removeOnComplete: true, removeOnFail: 50 },
     });
     if (this.config.get('APP_ROLE', { infer: true }) !== 'api') {
       this.worker = new Worker(
-        'fee-reminders',
+        'reminders',
         async () => {
           await this.sweep();
         },
         { connection: connect(), concurrency: 1 },
       );
       this.worker.on('failed', (_job, err) =>
-        this.logger.warn(`Fee reminder sweep failed: ${err.message}`),
+        this.logger.warn(`Reminder sweep failed: ${err.message}`),
       );
     }
     await this.queue.upsertJobScheduler('sweep', { every: SWEEP_MS }, { name: 'sweep' });
@@ -65,10 +67,11 @@ export class FeeReminderRunner
 
   /** Ghana time is UTC all year. */
   async sweep(now = new Date()) {
-    if (now.getUTCHours() < AUTO_REMIND_HOUR) return { reminded: 0 };
-    const res = await this.fees.autoRemind(now);
-    if (res.reminded) this.logger.log(`Reminded ${res.reminded} driver fee(s)`);
-    return res;
+    if (now.getUTCHours() < AUTO_REMIND_HOUR) return { fees: 0, papers: 0 };
+    const fees = (await this.fees.autoRemind(now)).reminded;
+    const papers = (await this.papers.autoRemind(now)).reminded;
+    if (fees || papers) this.logger.log(`Reminded ${fees} fee(s) and ${papers} paper(s)`);
+    return { fees, papers };
   }
 
   async beforeApplicationShutdown() {

@@ -267,11 +267,10 @@ export const envSchema = z
      */
     APP_ROLE: z.enum(['all', 'api', 'worker']).default('all'),
     /**
-     * Automatic fee reminders to drivers (D-086): the day before fees are due, on the day,
-     * and on days 1, 3 and 7 late (then weekly), from 9:00 Ghana time. `off` in the e2e
-     * tests, which call the sweep themselves.
+     * Automatic reminders to drivers, from 9:00 Ghana time: fees due and late (D-086), and
+     * papers ending (D-087). `off` in the e2e tests, which call the sweeps themselves.
      */
-    FEE_REMINDERS: z.enum(['on', 'off']).default('on'),
+    REMINDERS: z.enum(['on', 'off']).default('on'),
     /**
      * On shutdown, how long readiness reports "draining" before the copy stops taking
      * requests, so the load balancer moves traffic away first. 0 in development.

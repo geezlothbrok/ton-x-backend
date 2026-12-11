@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { AdminFeesService } from '../../src/money/admin-fees.service.js';
-import { FeeReminderRunner } from '../../src/money/fee-reminder.runner.js';
+import { RemindersRunner } from '../../src/reminders/reminders.runner.js';
 import { createTestApp } from '../setup/app.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { uniquePlate } from '../setup/drivers.js';
@@ -306,10 +306,10 @@ describe('money (e2e)', () => {
     const at = (days: number, hour = 10) =>
       new Date(st.dueOn.getTime() + days * DAY + hour * 3_600_000);
     const auto = ctx.app.get(AdminFeesService);
-    const runner = ctx.app.get(FeeReminderRunner);
+    const runner = ctx.app.get(RemindersRunner);
 
     // Before 9:00 nothing goes; the day before at 10:00 it does, once.
-    expect(await runner.sweep(at(-1, 8))).toEqual({ reminded: 0 });
+    expect(await runner.sweep(at(-1, 8))).toEqual({ fees: 0, papers: 0 });
     expect(await auto.autoRemind(at(-1), [d.userId])).toEqual({ reminded: 1 });
     expect(await auto.autoRemind(at(-1, 15), [d.userId])).toEqual({ reminded: 0 });
     // Not two days late; one day late it says "late".

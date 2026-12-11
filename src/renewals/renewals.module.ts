@@ -9,5 +9,6 @@ import { RenewalsService } from './renewals.service.js';
   imports: [AuthModule, AccessModule],
   controllers: [DriverRenewalsController, RenewalsController],
   providers: [RenewalsService],
+  exports: [RenewalsService],
 })
 export class RenewalsModule {}

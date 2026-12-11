@@ -291,7 +291,7 @@ export class AdminFeesService {
   }
 
   /**
-   * Automatic reminders (D-086), run by FeeReminderRunner from 9:00 Ghana time: every fee
+   * Automatic reminders (D-086), run by RemindersRunner from 9:00 Ghana time: every fee
    * still owed whose day it is (autoReminderFor) and that nobody reminded today. One
    * transaction per fee holding its row, so two copies never send twice (and the
    * notification's key is the same as staff "Remind" on that day).

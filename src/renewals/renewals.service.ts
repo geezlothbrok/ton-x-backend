@@ -11,6 +11,7 @@ import { Prisma, type DriverApproval, type Staff } from '../generated/prisma/cli
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { REDIS } from '../redis/redis.module.js';
 import {
+  daysUntil,
   fromPaperKind,
   isoDay,
   PAPER_INFO,
@@ -19,9 +20,11 @@ import {
   toPaperKind,
 } from '../registration/papers.js';
 import { SmsSender } from '../sms/sms.module.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { paperChecked, paperEnding } from '../notifications/notification.rules.js';
 import type { CheckedPhoto } from '../storage/photo.js';
 import { StorageService } from '../storage/storage.service.js';
-import type { RenewedPaper } from './renewals.views.js';
+import { RENEWED_PAPERS, type RenewedPaper } from './renewals.views.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -31,6 +34,11 @@ const UPLOADS_PER_HOUR = 60;
 const VIEW_RECORD_SECONDS = 600;
 
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
+/** Days before a paper ends (and 0, the day; -1, the day after) that it is reminded. */
+export const PAPER_REMIND_DAYS = [30, 12, 7, 3, 1, 0, -1];
+
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+
 const longDate = (d: Date) =>
   d.toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -63,7 +71,51 @@ export class RenewalsService {
     private readonly limits: RateLimitService,
     private readonly sms: SmsSender,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly notifications: NotificationsService,
   ) {}
+
+  // ——— Reminders (D-087) ———
+
+  /**
+   * From 9:00 Ghana time (RemindersRunner): every approved driver whose licence,
+   * roadworthy or insurance ends in 30, 12, 7, 3 or 1 days, today, or ended yesterday, and
+   * who has not sent a new one that waits to be checked. The key per paper, end date and
+   * day keeps it to one each, however often the sweep runs. `onlyDrivers`: the end-to-end
+   * tests, which share a database across files.
+   */
+  async autoRemind(now = new Date(), onlyDrivers?: string[]): Promise<{ reminded: number }> {
+    const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
+    const papers = await this.prisma.driverPaper.findMany({
+      where: {
+        paper: { in: RENEWED_PAPERS.map((p) => toPaperKind(p)) },
+        endsOn: { gte: addDays(today, -1), lte: addDays(today, Math.max(...PAPER_REMIND_DAYS)) },
+        driver: { approval: 'approved', user: { deletedAt: null } },
+        ...(onlyDrivers && { driverId: { in: onlyDrivers } }),
+      },
+      select: { driverId: true, paper: true, endsOn: true },
+    });
+    const waiting = await this.prisma.paperRenewal.findMany({
+      where: { status: 'waiting', driverId: { in: [...new Set(papers.map((p) => p.driverId))] } },
+      select: { driverId: true, paper: true },
+    });
+    const sent = new Set(waiting.map((w) => `${w.driverId}:${w.paper}`));
+    const items = papers.flatMap((p) => {
+      const daysLeft = daysUntil(p.endsOn!, now);
+      if (!PAPER_REMIND_DAYS.includes(daysLeft) || sent.has(`${p.driverId}:${p.paper}`)) return [];
+      const title = PAPER_INFO[fromPaperKind(p.paper) as RenewedPaper].title;
+      return [
+        {
+          userId: p.driverId,
+          app: 'driver' as const,
+          draft: paperEnding({ paper: title, endsOn: p.endsOn!, daysLeft }),
+          dedupeKey: `paper_ending:${p.paper}:${isoDay(p.endsOn)}:${daysLeft}`,
+        },
+      ];
+    });
+    if (!items.length) return { reminded: 0 };
+    const ids = await this.prisma.$transaction((tx) => this.notifications.notifyMany(tx, items));
+    return { reminded: ids.length };
+  }
 
   // ——— Driver ———
 
@@ -331,6 +383,16 @@ export class RenewalsService {
         });
       }
 
+      // The driver hears the answer in the app too (D-087).
+      await this.notifications.notify(tx, {
+        userId: r.driverId,
+        app: 'driver',
+        draft:
+          body.verdict === 'ok'
+            ? paperChecked({ paper: title, ok: true, endsOn: ends })
+            : paperChecked({ paper: title, ok: false, message }),
+        dedupeKey: `paper_checked:${r.id}`,
+      });
       await this.audit.write(
         {
           actor: staffActor(staff),

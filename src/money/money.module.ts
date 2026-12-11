@@ -3,7 +3,6 @@ import { AccessModule } from '../access/access.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { AdminFeesService } from './admin-fees.service.js';
 import { DriverMoneyService } from './driver-money.service.js';
-import { FeeReminderRunner } from './fee-reminder.runner.js';
 import { FeesLedger } from './fees-ledger.service.js';
 import {
   AdminFeesController,
@@ -21,7 +20,7 @@ import { PaymentsService } from './payments.service.js';
 @Module({
   imports: [AccessModule, AuthModule],
   controllers: [DriverMoneyController, AdminPaymentsController, AdminFeesController],
-  providers: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService, FeeReminderRunner],
-  exports: [FeesLedger, DriverMoneyService, PaymentsService],
+  providers: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService],
+  exports: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService],
 })
 export class MoneyModule {}

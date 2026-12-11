@@ -21,6 +21,8 @@ import {
   tripStarted,
   wants,
   wantsTexts,
+  paperChecked,
+  paperEnding,
 } from './notification.rules.js';
 
 const customer = { tripAlerts: true, textMessages: false, offers: false, general: true };
@@ -193,5 +195,35 @@ describe('notification rules', () => {
     expect(pushStyleOf('trip_started', { sound: false, vibration: false }).channelId).toBe(
       'silent',
     );
+  });
+});
+
+describe('paper notifications (D-087)', () => {
+  const endsOn = new Date('2026-12-21T00:00:00.000Z');
+  it('counts the days down, then says it has ended', () => {
+    expect(paperEnding({ paper: 'Insurance', endsOn, daysLeft: 12 })).toMatchObject({
+      kind: 'paper_ending',
+      title: 'Your insurance ends in 12 days',
+      body: 'It ends on Mon 21 Dec. Send a photo of the new one in My documents to keep driving.',
+      icon: 'doc',
+      link: { pathname: '/account/documents' },
+    });
+    expect(paperEnding({ paper: 'Driver licence', endsOn, daysLeft: 1 }).title).toBe(
+      'Your driver licence ends tomorrow',
+    );
+    expect(paperEnding({ paper: 'Roadworthy', endsOn, daysLeft: -1 })).toMatchObject({
+      title: 'Your roadworthy has ended',
+      body: 'You cannot go online until TON X checks the new one. Send a photo of it in My documents.',
+    });
+  });
+  it('tells the driver what staff decided on a new photo', () => {
+    expect(paperChecked({ paper: 'Insurance', ok: true, endsOn })).toMatchObject({
+      title: 'Your new insurance looks right',
+      body: 'It ends on Mon 21 Dec 2026.',
+      icon: 'check',
+    });
+    expect(
+      paperChecked({ paper: 'Insurance', ok: false, message: 'x'.repeat(200) }).body,
+    ).toHaveLength(140);
   });
 });

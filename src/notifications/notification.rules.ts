@@ -93,6 +93,9 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   cash_refund: 'essential',
   // The customer owes money on a trip (D-070): like a cancellation, they must know.
   trip_unpaid: 'essential',
+  // Papers decide whether the driver can go online (D-087): account messages, always sent.
+  paper_ending: 'essential',
+  paper_checked: 'essential',
 };
 
 /**
@@ -175,6 +178,7 @@ export const NOTIFICATION_ICONS = [
   'box',
   'cash',
   'check',
+  'doc',
   'mega',
   'road',
   'truck',
@@ -525,6 +529,44 @@ export const roadRulePublished = (r: { title: string; changed: boolean }): Draft
   link: { pathname: '/rules' },
 });
 
+/**
+ * A licence, roadworthy or insurance ends soon or has ended (D-087); a tap opens My
+ * documents. `daysLeft`: 30, 12, 7, 3, 1, 0 (ends today) or -1 (ended yesterday).
+ * Wording for approval.
+ */
+export const paperEnding = (p: { paper: string; endsOn: Date; daysLeft: number }): Draft => ({
+  kind: 'paper_ending',
+  title:
+    p.daysLeft < 0
+      ? `Your ${p.paper.toLowerCase()} has ended`
+      : p.daysLeft === 0
+        ? `Your ${p.paper.toLowerCase()} ends today`
+        : `Your ${p.paper.toLowerCase()} ends ${p.daysLeft === 1 ? 'tomorrow' : `in ${p.daysLeft} days`}`,
+  body:
+    p.daysLeft < 0
+      ? 'You cannot go online until TON X checks the new one. Send a photo of it in My documents.'
+      : `It ends on ${shortDay(p.endsOn)}. Send a photo of the new one in My documents to keep driving.`,
+  icon: 'doc',
+  link: { pathname: '/account/documents' },
+});
+
+/** Staff checked a renewed paper (D-047, D-087). Wording for approval. */
+export const paperChecked = (
+  p: { paper: string } & ({ ok: true; endsOn: Date } | { ok: false; message: string }),
+): Draft => ({
+  kind: 'paper_checked',
+  title: p.ok
+    ? `Your new ${p.paper.toLowerCase()} looks right`
+    : `Send a new photo of your ${p.paper.toLowerCase()}`,
+  body: p.ok
+    ? `It ends on ${shortDay(p.endsOn)} ${p.endsOn.getUTCFullYear()}.`
+    : p.message.length > 140
+      ? `${p.message.slice(0, 139)}…`
+      : p.message,
+  icon: p.ok ? 'check' : 'doc',
+  link: { pathname: '/account/documents' },
+});
+
 // Campaigns and birthdays (D-062): staff write the words; a promo code is added at the end.
 
 const withCode = (body: string, code: string | null) => {
@@ -593,6 +635,8 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   fee_lowered: { sound: 'general_notification.wav', channel: 'account' },
   // Customer app channels (the customer app has no "account" channel).
   cash_refund: { sound: 'general_notification.wav', channel: 'messages' },
+  paper_ending: { sound: 'general_notification.wav', channel: 'account' },
+  paper_checked: { sound: 'general_notification.wav', channel: 'account' },
   trip_unpaid: { sound: 'general_notification.wav', channel: 'trip_updates' },
 };
 

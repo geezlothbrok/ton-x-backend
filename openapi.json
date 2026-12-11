@@ -24307,6 +24307,7 @@
                           "box",
                           "cash",
                           "check",
+                          "doc",
                           "mega",
                           "road",
                           "truck"
@@ -24622,6 +24623,7 @@
                           "box",
                           "cash",
                           "check",
+                          "doc",
                           "mega",
                           "road",
                           "truck"

@@ -1,3 +1,4 @@
+import { RenewalsService } from '../../src/renewals/renewals.service.js';
 import { createTestApp } from '../setup/app.js';
 import { caller, createStaff, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { fakeJpeg, inDays, registeredDriver } from '../setup/drivers.js';
@@ -61,6 +62,15 @@ describe('renewed papers (e2e)', () => {
 
   const docs = async (driver: SignedInUser) =>
     (await driver.as.get('/drivers/me/documents').expect(200)).body as Doc[];
+
+  const news = async (userId: string, kind: 'paper_checked' | 'paper_ending') =>
+    (
+      await ctx.prisma.notification.findMany({
+        where: { userId, kind },
+        orderBy: { createdAt: 'asc' },
+        select: { title: true, link: true },
+      })
+    ).filter((n) => kind === 'paper_checked' || n.title.includes('insurance'));
 
   const waitingId = async (driverId: string) =>
     (
@@ -206,6 +216,10 @@ describe('renewed papers (e2e)', () => {
       status: 'valid',
     });
     expect(ctx.sms.lastMessageTo(driver.phone)).toMatch(/^TON X: Your new insurance looks right/);
+    // And in the app (D-087).
+    expect(await news(driver.userId, 'paper_checked')).toEqual([
+      { title: 'Your new insurance looks right', link: { pathname: '/account/documents' } },
+    ]);
 
     await admin
       .put(`/admin/approvals/renewals/${id}`)
@@ -251,9 +265,47 @@ describe('renewed papers (e2e)', () => {
       where: { driverId: driver.userId, action: 'driver.renewal_checked' },
     });
     expect(audit.reason).toBe(message);
+    expect(await news(driver.userId, 'paper_checked')).toEqual([
+      { title: 'Send a new photo of your insurance', link: { pathname: '/account/documents' } },
+    ]);
+    expect(
+      (
+        await ctx.prisma.notification.findFirstOrThrow({
+          where: { userId: driver.userId, kind: 'paper_checked' },
+        })
+      ).body,
+    ).toBe(message);
 
     await renew(driver, 'insurance', inDays(365)).expect(200);
     const again = (await docs(driver)).find((d) => d.id === 'insurance')!;
     expect(again.renewal).toMatchObject({ state: 'checking' });
+  });
+
+  it('reminds drivers before a paper ends, on the day and after, once each (D-087)', async () => {
+    const papers = ctx.app.get(RenewalsService);
+    const week = await approvedDriver(7);
+    const five = await approvedDriver(5);
+    const sent = await approvedDriver(3);
+    await renew(sent, 'insurance', inDays(365)).expect(200);
+    const only = [week.userId, five.userId, sent.userId];
+
+    await papers.autoRemind(new Date(), only);
+    await papers.autoRemind(new Date(), only);
+    expect(await news(week.userId, 'paper_ending')).toEqual([
+      { title: 'Your insurance ends in 7 days', link: { pathname: '/account/documents' } },
+    ]);
+    // Five days is not a reminder day; a new photo waiting to be checked stops them.
+    expect(await news(five.userId, 'paper_ending')).toEqual([]);
+    expect(await news(sent.userId, 'paper_ending')).toEqual([]);
+
+    // The day it ends, and the day after.
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000);
+    await papers.autoRemind(at(7), [week.userId]);
+    await papers.autoRemind(at(8), [week.userId]);
+    expect((await news(week.userId, 'paper_ending')).map((n) => n.title)).toEqual([
+      'Your insurance ends in 7 days',
+      'Your insurance ends today',
+      'Your insurance has ended',
+    ]);
   });
 });

@@ -44,6 +44,7 @@ import { SettingsModule } from './settings/settings.module.js';
 import { RoadRulesModule } from './road-rules/road-rules.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { ReceiptsModule } from './receipts/receipts.module.js';
+import { RemindersModule } from './reminders/reminders.module.js';
 import { TrackingModule } from './tracking/tracking.module.js';
 
 /**
@@ -108,6 +109,7 @@ import { TrackingModule } from './tracking/tracking.module.js';
     // The receiver's public tracking link (D-053 follow-up).
     TrackingModule,
     ReceiptsModule,
+    RemindersModule,
   ],
 })
 export class AppModule {}

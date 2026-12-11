@@ -1442,6 +1442,10 @@ enum NotificationKind {
   /// Staff closed the customer's delivered trip as not paid (D-070): what is owed and how
   /// to sort it out.
   trip_unpaid
+  /// A driver's licence, roadworthy or insurance ends soon, today, or has ended (D-087).
+  paper_ending
+  /// Staff checked a renewed paper: it looks right, or a new photo is needed (D-087).
+  paper_checked
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
