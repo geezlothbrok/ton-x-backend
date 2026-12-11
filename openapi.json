@@ -13332,6 +13332,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "type": "string"
+                    },
                     "driver": {
                       "type": "object",
                       "properties": {
@@ -14050,6 +14053,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "type": "string"
+                    },
                     "driver": {
                       "type": "object",
                       "properties": {
@@ -14599,6 +14605,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "type": "string"
+                    },
                     "driver": {
                       "type": "object",
                       "properties": {
@@ -15049,6 +15058,9 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "routePolyline": {
+                      "type": "string"
                     },
                     "driver": {
                       "type": "object",
@@ -15530,6 +15542,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "type": "string"
+                    },
                     "driver": {
                       "type": "object",
                       "properties": {
@@ -16009,6 +16024,9 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "routePolyline": {
+                      "type": "string"
                     },
                     "driver": {
                       "type": "object",
@@ -17269,6 +17287,14 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "description": "The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
+                    "remainingPolyline": {
+                      "description": "What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
                     "etaMin": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -17679,6 +17705,14 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "routePolyline": {
+                      "description": "The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
+                    "remainingPolyline": {
+                      "description": "What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
                     },
                     "etaMin": {
                       "type": "integer",
@@ -18543,6 +18577,14 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "description": "The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
+                    "remainingPolyline": {
+                      "description": "What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
                     "etaMin": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -19254,6 +19296,14 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "description": "The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
+                    "remainingPolyline": {
+                      "description": "What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
                     "etaMin": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -19712,6 +19762,14 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "routePolyline": {
+                      "description": "The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
+                    "remainingPolyline": {
+                      "description": "What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
                     },
                     "etaMin": {
                       "type": "integer",
@@ -20178,6 +20236,14 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "description": "The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
+                    "remainingPolyline": {
+                      "description": "What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
                     "etaMin": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -20588,6 +20654,14 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "routePolyline": {
+                      "description": "The whole leg by road (to the pickup from where the truck was when it was first asked, or from the pickup through the stops to the drop-off), as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
+                    },
+                    "remainingPolyline": {
+                      "description": "What is left of the leg, from the spot on the road nearest the truck to the destination, as a Google encoded polyline (precision 5). Only with road routes.",
+                      "type": "string"
                     },
                     "etaMin": {
                       "type": "integer",
@@ -40907,6 +40981,9 @@
                         "additionalProperties": false
                       }
                     },
+                    "routePolyline": {
+                      "type": "string"
+                    },
                     "driver": {
                       "type": "object",
                       "properties": {
@@ -41365,6 +41442,9 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "routePolyline": {
+                      "type": "string"
                     },
                     "driver": {
                       "type": "object",

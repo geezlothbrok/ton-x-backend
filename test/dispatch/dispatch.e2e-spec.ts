@@ -305,6 +305,37 @@ describe('dispatch (e2e)', () => {
     expect(
       await ctx.prisma.driverLocationPoint.count({ where: { booking: { number: numberOf(id) } } }),
     ).toBe(1);
+    expect((await customer.as.get(`/trips/${id}`).expect(200)).body.truck.heading).toBe(90);
+
+    // A phone that knows no heading (0 with no speed, as the Android emulator sends): the
+    // server works it out from the move, about 110 m south (D-076).
+    const unknown = (c: { latitude: number; longitude: number }) => ({
+      ...point(c),
+      heading: 0,
+      speed: 0,
+    });
+    await a.as
+      .post('/drivers/me/location')
+      .send({ points: [unknown(north(0.8))] })
+      .expect(200);
+    let seen = (await customer.as.get(`/trips/${id}`).expect(200)).body;
+    expect(seen.truck.heading).toBe(180);
+    // With the estimate there is no road line: the app draws straight segments.
+    expect(seen).not.toHaveProperty('routePolyline');
+    expect(seen).not.toHaveProperty('remainingPolyline');
+    // A few metres more: too little to say where it points, the last heading stays.
+    await a.as
+      .post('/drivers/me/location')
+      .send({ points: [{ ...unknown(north(0.7995)), heading: null }] })
+      .expect(200);
+    seen = (await customer.as.get(`/trips/${id}`).expect(200)).body;
+    expect(seen.truck.heading).toBe(180);
+    // The trip keeps what the phone sent.
+    const kept = await ctx.prisma.driverLocationPoint.findMany({
+      where: { booking: { number: numberOf(id) } },
+      orderBy: { recordedAt: 'asc' },
+    });
+    expect(kept.map((k) => k.heading)).toEqual([90, 0, null]);
 
     // The driver cancels: the load goes to the next driver at the same price, never back to them.
     await a.as

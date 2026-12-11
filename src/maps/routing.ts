@@ -19,6 +19,26 @@ export interface Route {
  */
 export abstract class RoutingProvider {
   abstract route(points: LatLng[]): Promise<Route>;
+
+  /** Whether `shape` can give road lines (Google); the estimate cannot (D-076). */
+  readonly roadShapes: boolean = false;
+
+  /**
+   * The road line through the points, with its distance and driving time, for the trip
+   * maps (D-076). Null when this provider has no road lines or the provider did not answer;
+   * the apps then draw straight segments.
+   */
+  shape(points: LatLng[]): Promise<RoadShape | null> {
+    void points;
+    return Promise.resolve(null);
+  }
+}
+
+/** A road line: Google's encoded polyline (precision 5), its length and driving time. */
+export interface RoadShape {
+  polyline: string;
+  distanceM: number;
+  durationS: number;
 }
 
 /**

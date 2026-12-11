@@ -6,6 +6,7 @@ import { REDIS } from '../redis/redis.module.js';
 import { GoogleMapsClient, GooglePlacesProvider, GoogleRoutingProvider } from './google.js';
 import { EstimateRoutingProvider, RoutingProvider } from './routing.js';
 import { PlacesProvider, SeedPlacesProvider } from './places.js';
+import { RoadLines } from './road-lines.js';
 
 /** One client for both providers, so a pause after a Google failure covers both. */
 const GOOGLE_CLIENT = Symbol('GOOGLE_MAPS_CLIENT');
@@ -51,7 +52,13 @@ const GOOGLE_CLIENT = Symbol('GOOGLE_MAPS_CLIENT');
         throw new Error(`Unknown MAPS_PROVIDER ${String(provider)}`);
       },
     },
+    {
+      // Road lines for the trip maps (D-076), cached in Redis.
+      provide: RoadLines,
+      inject: [RoutingProvider, REDIS],
+      useFactory: (routing: RoutingProvider, redis: Redis) => new RoadLines(routing, redis),
+    },
   ],
-  exports: [RoutingProvider, PlacesProvider],
+  exports: [RoutingProvider, PlacesProvider, RoadLines],
 })
 export class MapsModule {}

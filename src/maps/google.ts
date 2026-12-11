@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { latLng, type LatLng } from './geo.js';
 import { PlacesProvider, type PlaceView } from './places.js';
-import { EstimateRoutingProvider, RoutingProvider, type Route } from './routing.js';
+import { EstimateRoutingProvider, RoutingProvider, type RoadShape, type Route } from './routing.js';
 
 /**
  * Google Maps Platform behind RoutingProvider and PlacesProvider (MAPS_PROVIDER=google).
@@ -9,6 +9,8 @@ import { EstimateRoutingProvider, RoutingProvider, type Route } from './routing.
  * - Routes API (computeRoutes), driving, without live traffic: fares use the road distance
  *   only, so the cheaper "Essentials" request is enough. On any failure the quote still
  *   goes through on the estimate (straight line × 1.18, `estimate: true`), with a warning.
+ *   Trip maps ask for the road line too (D-076), still an Essentials request; on failure
+ *   there is no line and the apps draw straight segments.
  * - Places API (New): autocomplete limited to Ghana, then each suggestion's coordinates.
  *   On failure the search is empty and the pin lookup knows nothing (callers already show
  *   "Pinned spot"), with a warning.
@@ -28,6 +30,12 @@ const PLACES_URL = 'https://places.googleapis.com/v1';
 
 /** Only what Route uses: road distance and driving time. */
 export const ROUTES_FIELDS = 'routes.distanceMeters,routes.duration';
+/**
+ * A trip map's road line (D-076), with its distance and time. `routes.polyline` is not a
+ * Pro or Enterprise field (only traffic on the line is, and it is not asked for), so this
+ * stays a Compute Routes Essentials request, like ROUTES_FIELDS.
+ */
+export const SHAPE_FIELDS = 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline';
 /** The suggestion's id and its two lines of text. */
 export const AUTOCOMPLETE_FIELDS =
   'suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat';
@@ -126,39 +134,63 @@ export class GoogleRoutingProvider extends RoutingProvider {
     super();
   }
 
+  override readonly roadShapes = true;
+
   async route(points: LatLng[]): Promise<Route> {
     try {
-      const res = await this.client.request<{
-        routes?: { distanceMeters?: number; duration?: string }[];
-      }>(ROUTES_URL, {
-        fieldMask: ROUTES_FIELDS,
-        timeoutMs: ROUTE_TIMEOUT_MS,
-        body: {
-          origin: waypoint(points[0]),
-          destination: waypoint(points[points.length - 1]),
-          intermediates: points.slice(1, -1).map(waypoint),
-          travelMode: 'DRIVE',
-          routingPreference: 'TRAFFIC_UNAWARE',
-          units: 'METRIC',
-        },
-      });
-      const r = res.routes?.[0];
-      // An empty answer means no road route (e.g. across water). Zero metres is a real
-      // route only when every point is the same spot.
-      if (!r) throw new GoogleMapsError('no route found');
-      const durationS = Number(/^(\d+(?:\.\d+)?)s$/.exec(r.duration ?? '0s')?.[1] ?? NaN);
-      if (!Number.isFinite(durationS)) throw new GoogleMapsError('unreadable duration');
-      return {
-        distanceM: r.distanceMeters ?? 0,
-        durationS: Math.round(durationS),
-        estimate: false,
-      };
+      const r = await this.compute(points, ROUTES_FIELDS);
+      return { distanceM: r.distanceM, durationS: r.durationS, estimate: false };
     } catch (e) {
       this.logger.warn(
         `Google route failed (${why(e)}); using the estimate for ${points.length} points`,
       );
       return this.fallback.route(points);
     }
+  }
+
+  /** The road line for a trip map (D-076); null when Google does not answer. */
+  override async shape(points: LatLng[]): Promise<RoadShape | null> {
+    try {
+      const r = await this.compute(points, SHAPE_FIELDS);
+      if (!r.polyline) throw new GoogleMapsError('no road line in the answer');
+      return { polyline: r.polyline, distanceM: r.distanceM, durationS: r.durationS };
+    } catch (e) {
+      this.logger.warn(`Google road line failed (${why(e)}); straight lines for now`);
+      return null;
+    }
+  }
+
+  /** One computeRoutes request: driving, no live traffic (Essentials). */
+  private async compute(points: LatLng[], fieldMask: string) {
+    const res = await this.client.request<{
+      routes?: {
+        distanceMeters?: number;
+        duration?: string;
+        polyline?: { encodedPolyline?: string };
+      }[];
+    }>(ROUTES_URL, {
+      fieldMask,
+      timeoutMs: ROUTE_TIMEOUT_MS,
+      body: {
+        origin: waypoint(points[0]),
+        destination: waypoint(points[points.length - 1]),
+        intermediates: points.slice(1, -1).map(waypoint),
+        travelMode: 'DRIVE',
+        routingPreference: 'TRAFFIC_UNAWARE',
+        units: 'METRIC',
+      },
+    });
+    const r = res.routes?.[0];
+    // An empty answer means no road route (e.g. across water). Zero metres is a real
+    // route only when every point is the same spot.
+    if (!r) throw new GoogleMapsError('no route found');
+    const durationS = Number(/^(\d+(?:\.\d+)?)s$/.exec(r.duration ?? '0s')?.[1] ?? NaN);
+    if (!Number.isFinite(durationS)) throw new GoogleMapsError('unreadable duration');
+    return {
+      distanceM: r.distanceMeters ?? 0,
+      durationS: Math.round(durationS),
+      polyline: r.polyline?.encodedPolyline,
+    };
   }
 }
 

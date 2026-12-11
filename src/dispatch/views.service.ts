@@ -15,6 +15,7 @@ import type {
 } from '../generated/prisma/client.js';
 import type { LatLng } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
+import { RoadLines, minutesLeft, type LegLines } from '../maps/road-lines.js';
 import { toCedis } from '../pricing/money.js';
 import { acceptedShares } from '../money/driver-figures.js';
 import { dueOnFor, mondayOf, ymd } from '../money/ledger.rules.js';
@@ -106,7 +107,8 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 /**
  * What the apps and the dashboard see of dispatch (D-051): the driver's offer and trip,
  * the customer's trip on the way to the pickup, loads booked ahead, nearby trucks and
- * the live map. Routes are straight lines until the maps provider gives road shapes.
+ * the live map. Routes are straight segments; with Google the trip views add the road line
+ * (`routePolyline`, `remainingPolyline`, D-076).
  */
 @Injectable()
 export class DispatchViews {
@@ -116,7 +118,16 @@ export class DispatchViews {
     private readonly places: PlacesProvider,
     private readonly storage: StorageService,
     private readonly settings: SettingsService,
+    private readonly roads: RoadLines,
   ) {}
+
+  /**
+   * The road lines of the leg a trip screen shows (D-076), or null (estimate provider, no
+   * driver, or the provider did not answer).
+   */
+  private roadLines(b: FullBooking, stage: 'to_pickup' | 'in_transit', truck: LatLng | null) {
+    return this.roads.forTrip(b, stage, truck);
+  }
 
   /**
    * Average stars a person was given, one decimal; 0 when nobody rated them yet. Reviews a
@@ -241,11 +252,14 @@ export class DispatchViews {
             : 'at_dropoff',
       pickup,
       dropoff,
+      s.slice(1, -1).map(coordOf),
     );
     const p = b.driver?.presence;
-    const here = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : leg.rest;
+    const known = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : null;
+    const here = known ?? leg.rest;
     const moving = status === 'to_pickup' || status === 'in_transit';
-    const leftKm = moving ? roadKm(here, leg.target) : 0;
+    const lines = moving ? await this.roadLines(b, status, known) : null;
+    const leftKm = lines ? lines.remainingM / 1000 : moving ? roadKm(here, leg.target) : 0;
     const name = b.customer.customer?.fullName ?? 'Customer';
     const customer = person(name, b.customer.phone ?? '');
     const m = moneyOf(b);
@@ -277,7 +291,8 @@ export class DispatchViews {
       position: { coord: moving ? here : leg.rest, heading: p?.heading ?? 0 },
       route: moving ? leg.route(here) : [leg.rest],
       remaining: moving ? [here, leg.target] : [leg.rest],
-      etaMin: moving ? minutesFor(leftKm) : 0,
+      ...roadFields(lines),
+      etaMin: !moving ? 0 : lines ? minutesLeft(lines) : minutesFor(leftKm),
       remainingKm: Math.round(leftKm * 10) / 10,
       nav: moving
         ? { instruction: `Drive to ${target.title}`, road: target.subtitle }
@@ -407,12 +422,13 @@ export class DispatchViews {
     const s = sorted(b.stops);
     const pickup = s[0];
     const dropoff = s[s.length - 1];
-    const leg = legOf(status, coordOf(pickup), coordOf(dropoff));
+    const leg = legOf(status, coordOf(pickup), coordOf(dropoff), s.slice(1, -1).map(coordOf));
     const p = b.driver?.presence;
-    const truckAt =
-      p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : leg.rest;
+    const known = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : null;
+    const truckAt = known ?? leg.rest;
     const moving = status === 'to_pickup' || status === 'in_transit';
-    const leftKm = moving ? roadKm(truckAt, leg.target) : 0;
+    const lines = moving ? await this.roadLines(b, status, known) : null;
+    const leftKm = lines ? lines.remainingM / 1000 : moving ? roadKm(truckAt, leg.target) : 0;
     const clock = loadingClock(b, await this.seenArrived(b.id), rules);
     // Until the trip starts, the waiting fee is still running.
     const waitingP = b.loadedAt ? b.waitingFeeP : (clock?.waitingP ?? 0);
@@ -469,7 +485,8 @@ export class DispatchViews {
       driverStartArea: nearArea,
       route: moving ? leg.route(truckAt) : [leg.rest],
       remaining: moving ? [truckAt, leg.target] : [leg.rest],
-      etaMin: moving ? minutesFor(leftKm) : 0,
+      ...roadFields(lines),
+      etaMin: !moving ? 0 : lines ? minutesLeft(lines) : minutesFor(leftKm),
       remainingKm: Math.round(leftKm * 10) / 10,
       distanceKm: Math.round(b.distanceM / 1000),
       durationMin: Math.round(b.durationS / 60),
@@ -712,13 +729,27 @@ function legOf(
   stage: string,
   pickup: LatLng,
   dropoff: LatLng,
+  /** Stops between the pickup and the drop-off, in order. */
+  stops: LatLng[] = [],
 ) {
   if (stage === 'to_pickup')
     return { target: pickup, rest: pickup, route: (here: LatLng) => [here, pickup] };
   if (stage === 'at_pickup') return { target: pickup, rest: pickup, route: () => [pickup] };
   if (stage === 'in_transit')
-    return { target: dropoff, rest: pickup, route: () => [pickup, dropoff] };
+    return { target: dropoff, rest: pickup, route: () => [pickup, ...stops, dropoff] };
   return { target: dropoff, rest: dropoff, route: () => [dropoff] };
+}
+
+/**
+ * The road line fields of a trip view (D-076): the whole leg and what is left of it, as
+ * encoded polylines. Left out without a road line (the apps draw `route` / `remaining`).
+ */
+function roadFields(lines: LegLines | null) {
+  if (!lines) return {};
+  return {
+    routePolyline: lines.routePolyline,
+    ...(lines.remainingPolyline && { remainingPolyline: lines.remainingPolyline }),
+  };
 }
 
 /** The driver app's stage of the trip (D-006 → DriverTripStatus). */

@@ -22,3 +22,21 @@ export function straightKm(a: LatLng, b: LatLng): number {
     Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLng / 2) ** 2;
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
+
+/** Straight-line distance in metres. */
+export const metresBetween = (a: LatLng, b: LatLng) => straightKm(a, b) * 1000;
+
+/**
+ * Compass bearing from `a` to `b` in whole degrees (0 = north, 90 = east), as phones give
+ * a heading.
+ */
+export function bearingDeg(a: LatLng, b: LatLng): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const lat1 = rad(a.latitude);
+  const lat2 = rad(b.latitude);
+  const dLng = rad(b.longitude - a.longitude);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  const deg = (Math.atan2(y, x) * 180) / Math.PI;
+  return Math.round((deg + 360) % 360) % 360;
+}

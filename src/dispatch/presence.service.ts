@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { apiError } from '../common/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
+import type { LatLng } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
 import { FeesLedger } from '../money/fees-ledger.service.js';
 import { netKeepP, ymd } from '../money/ledger.rules.js';
@@ -12,9 +13,12 @@ import { DispatchService } from './dispatch.service.js';
 import {
   FRESH_SECONDS,
   JUMPS_TO_MOVE,
+  MAX_AGE_SECONDS,
   checkPoint,
+  headingFor,
   headingOf,
   kmhOf,
+  phoneHeading,
   type Accepted,
   type Point,
   type Refusal,
@@ -24,6 +28,8 @@ import {
 const DATED_PAPERS = ['licence', 'roadworthy', 'insurance'] as const;
 /** Location reports per driver per minute (the app sends about one a minute, more on a trip). */
 const REPORTS_PER_MINUTE = 40;
+/** Where the truck's heading was last worked out (D-076), per driver. */
+const headingFromKey = (driverId: string) => `location:heading-from:${driverId}`;
 
 /**
  * Drivers going online and offline, and every position they send (D-051).
@@ -100,13 +106,15 @@ export class PresenceService {
     const at = new Date(point.at);
     if (at.getTime() < now.getTime() - FRESH_SECONDS * 1000)
       throw apiError(422, 'POSITION_NEEDED', { why: 'old' });
+    // Without the phone's heading, keep the one the server worked out while online (D-076).
+    const heading = phoneHeading(point) ?? (d.presence?.online ? d.presence.heading : null);
 
     await this.prisma.$executeRaw`
       INSERT INTO driver_presence (driver_id, online, online_since, lat, lng, location,
         accuracy_m, heading, speed_kmh, located_at, received_at, refused_points, updated_at)
       VALUES (${driverId}::uuid, true, now(), ${point.latitude}, ${point.longitude},
         ST_SetSRID(ST_MakePoint(${point.longitude}, ${point.latitude}), 4326)::geography,
-        ${Math.round(point.accuracy)}, ${headingOf(point.heading)}, ${kmhOf(point.speed)},
+        ${Math.round(point.accuracy)}, ${heading}, ${kmhOf(point.speed)},
         ${at}, now(), 0, now())
       ON CONFLICT (driver_id) DO UPDATE SET
         online = true,
@@ -132,6 +140,7 @@ export class PresenceService {
    */
   async takeOffline(driverId: string) {
     await this.dispatch.skipOpenOffer(driverId);
+    await this.redis.del(headingFromKey(driverId)).catch(() => undefined);
     // The position is not kept once the driver is offline (one statement: the database
     // checks that the position columns change together).
     await this.prisma.$executeRaw`
@@ -158,6 +167,14 @@ export class PresenceService {
     const now = new Date();
     let last: Accepted | null = acceptedOf(p);
     const good: Point[] = [];
+    // The heading for phones that send none (D-076): measured from where it was last worked
+    // out (kept in Redis), else from the last accepted point.
+    let heading = p.heading;
+    let headingFrom: LatLng | null =
+      (await this.redis
+        .get(headingFromKey(driverId))
+        .then(parsePlace)
+        .catch(() => null)) ?? last;
     let refused = 0;
     let lastWhy: Refusal | null = null;
     const streakKey = `location:jumps:${driverId}`;
@@ -188,6 +205,9 @@ export class PresenceService {
       }
       good.push(point);
       last = { latitude: point.latitude, longitude: point.longitude, at: new Date(point.at) };
+      const turned = headingFor(point, headingFrom, heading);
+      heading = turned.heading;
+      headingFrom = turned.from;
     }
 
     const newest = good[good.length - 1];
@@ -196,10 +216,19 @@ export class PresenceService {
         UPDATE driver_presence SET
           lat = ${newest.latitude}, lng = ${newest.longitude},
           location = ST_SetSRID(ST_MakePoint(${newest.longitude}, ${newest.latitude}), 4326)::geography,
-          accuracy_m = ${Math.round(newest.accuracy)}, heading = ${headingOf(newest.heading)},
+          accuracy_m = ${Math.round(newest.accuracy)}, heading = ${heading},
           speed_kmh = ${kmhOf(newest.speed)}, located_at = ${new Date(newest.at)},
           received_at = now(), updated_at = now()
         WHERE driver_id = ${driverId}::uuid AND online`;
+      if (headingFrom)
+        await this.redis
+          .set(
+            headingFromKey(driverId),
+            `${headingFrom.latitude},${headingFrom.longitude}`,
+            'EX',
+            MAX_AGE_SECONDS,
+          )
+          .catch(() => undefined);
     }
     if (refused || lastWhy)
       await this.prisma.driverPresence.update({
@@ -210,7 +239,8 @@ export class PresenceService {
           lastRefusedWhy: lastWhy,
         },
       });
-    // During a trip every accepted point is kept with it (the customer's map, disputes).
+    // During a trip every accepted point is kept with it (the customer's map, disputes), as
+    // the phone sent it: its own heading, not the one the server worked out.
     if (trip && good.length)
       await this.prisma.driverLocationPoint.createMany({
         data: good.map((g) => ({
@@ -296,6 +326,14 @@ export class PresenceService {
       ...(Number(r.n) >= 5 && { strong: true }),
     }));
   }
+}
+
+/** "5.6037,-0.187" → a place; null for anything else. */
+function parsePlace(v: string | null): LatLng | null {
+  const [lat, lng] = (v ?? '').split(',').map(Number);
+  return v && Number.isFinite(lat) && Number.isFinite(lng)
+    ? { latitude: lat, longitude: lng }
+    : null;
 }
 
 function acceptedOf(p: {

@@ -8,6 +8,7 @@ import {
   GoogleRoutingProvider,
   NEARBY_FIELDS,
   ROUTES_FIELDS,
+  SHAPE_FIELDS,
   type MapsCache,
 } from './google.js';
 import { EstimateRoutingProvider } from './routing.js';
@@ -236,6 +237,55 @@ function placesReply(url: string): { status: number; body: unknown } {
     };
   return { status: 404, body: {} };
 }
+
+describe('Google road lines (D-076)', () => {
+  it('asks for the encoded line with distance and time, still without traffic', async () => {
+    const calls = mockFetch(() => ({
+      status: 200,
+      body: {
+        routes: [
+          { distanceMeters: 9_120, duration: '960s', polyline: { encodedPolyline: 'abc_def' } },
+        ],
+      },
+    }));
+    const routing = new GoogleRoutingProvider(new GoogleMapsClient(KEY));
+    expect(routing.roadShapes).toBe(true);
+    expect(await routing.shape([KANESHIE, ACCRA, TEMA])).toEqual({
+      polyline: 'abc_def',
+      distanceM: 9_120,
+      durationS: 960,
+    });
+    const [c] = calls;
+    expect(c.headers['X-Goog-FieldMask']).toBe(SHAPE_FIELDS);
+    // No traffic on the line, no Pro fields: a Compute Routes Essentials request.
+    expect(SHAPE_FIELDS).toBe(
+      'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
+    );
+    expect(c.body).toMatchObject({
+      intermediates: [{ location: { latLng: ACCRA } }],
+      routingPreference: 'TRAFFIC_UNAWARE',
+    });
+    expect(c.body).not.toHaveProperty('extraComputations');
+    expectKeyInHeaderOnly(calls);
+  });
+
+  it('gives no line, with a warning, when Google fails or sends none', async () => {
+    mockFetch(() => ({ status: 403, body: { error: { status: 'PERMISSION_DENIED' } } }));
+    const routing = new GoogleRoutingProvider(new GoogleMapsClient(KEY));
+    expect(await routing.shape([ACCRA, TEMA])).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('HTTP 403'));
+
+    mockFetch(() => ({ status: 200, body: { routes: [{ distanceMeters: 5 }] } }));
+    expect(await routing.shape([ACCRA, TEMA])).toBeNull();
+    expectKeyNotLogged();
+  });
+
+  it('the estimate has no road lines', async () => {
+    const estimate = new EstimateRoutingProvider();
+    expect(estimate.roadShapes).toBe(false);
+    expect(await estimate.shape([ACCRA, TEMA])).toBeNull();
+  });
+});
 
 describe('Google place search', () => {
   it('asks for suggestions in Ghana near the caller, then each place with a tight field mask', async () => {
