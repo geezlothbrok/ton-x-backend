@@ -196,7 +196,7 @@ describe('money (e2e)', () => {
     expect(e.days).toHaveLength(7);
     expect(e.days[6]).toEqual({ date: today(), keep: 765 });
     expect(e).toMatchObject({ trips: 2, cashCollected: 900, fees: 135, keep: 765 });
-    expect(e.hoursOnline).toBeNull();
+    expect(e.hoursOnline).toBe(0);
     expect(e.score).toEqual({ rating: null, completedPct: 100 });
 
     // Looking twice adds nothing twice.
@@ -206,6 +206,54 @@ describe('money (e2e)', () => {
     });
     expect(statements).toHaveLength(1);
     expect(statements[0]).toMatchObject({ trips: 2, amountP: 13_500, cashP: 90_000 });
+  });
+
+  it('counts hours online from every way of going online and offline (D-089)', async () => {
+    const d = await driver();
+    const spans = () =>
+      ctx.prisma.driverOnlineSpan.findMany({
+        where: { driverId: d.userId },
+        orderBy: { startedAt: 'asc' },
+      });
+    await online(d).expect(200);
+    // Going online again while online keeps the one open stretch.
+    await online(d).expect(200);
+    expect(await spans()).toEqual([expect.objectContaining({ endedAt: null })]);
+    await d.as.post('/drivers/me/offline').expect(200);
+    const [first] = await spans();
+    expect(first.endedAt).not.toBeNull();
+
+    // A phone that went quiet 40 minutes ago is online only until its last position.
+    await online(d).expect(200);
+    await ctx.prisma.$executeRaw`
+      UPDATE driver_online_spans SET started_at = now() - interval '2 hours'
+      WHERE driver_id = ${d.userId}::uuid AND ended_at IS NULL`;
+    await ctx.prisma.$executeRaw`
+      UPDATE driver_presence SET received_at = now() - interval '40 minutes'
+      WHERE driver_id = ${d.userId}::uuid`;
+    // The same change the sweep for quiet phones makes.
+    await ctx.prisma.$executeRaw`
+      UPDATE driver_presence SET online = false, online_since = NULL, lat = NULL, lng = NULL,
+        location = NULL, accuracy_m = NULL, heading = NULL, speed_kmh = NULL
+      WHERE driver_id = ${d.userId}::uuid`;
+    const quiet = (await spans())[0];
+    expect((quiet.endedAt!.getTime() - quiet.startedAt.getTime()) / 60_000).toBeCloseTo(80, 0);
+
+    // Three hours yesterday, plus nine days ago (outside the 7 days): 3 + 1.3 + a few seconds.
+    const h = 3_600_000;
+    const now = Date.now();
+    await ctx.prisma.driverOnlineSpan.createMany({
+      data: [
+        { driverId: d.userId, startedAt: new Date(now - 27 * h), endedAt: new Date(now - 24 * h) },
+        {
+          driverId: d.userId,
+          startedAt: new Date(now - 9 * 24 * h),
+          endedAt: new Date(now - 9 * 24 * h + h),
+        },
+      ],
+    });
+    const e = (await d.as.get('/drivers/me/earnings').expect(200)).body as { hoursOnline: number };
+    expect(e.hoursOnline).toBe(4.3);
   });
 
   it('locks a driver with late fees out of going online until they report paying', async () => {

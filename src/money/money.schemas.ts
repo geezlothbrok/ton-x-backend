@@ -10,7 +10,10 @@ export const earningsView = z.object({
     .array(z.object({ date: ymd, keep: cedis }))
     .describe('The last 7 days, oldest first; the last one is today'),
   trips: z.number().int(),
-  hoursOnline: z.number().nullable().describe('Null: time online is not recorded yet (D-055)'),
+  hoursOnline: z
+    .number()
+    .nullable()
+    .describe('Hours online in the 7 days, one decimal (D-089); counted from when recording began'),
   cashCollected: cedis,
   fees: cedis.describe('Our fee less promo discounts, the 7 days together'),
   keep: cedis.describe('What the driver kept after fees, the 7 days together'),

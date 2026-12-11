@@ -248,6 +248,7 @@ model DriverProfile {
   papers     DriverPaper[]
   renewals   PaperRenewal[]
   presence   DriverPresence?
+  onlineSpans DriverOnlineSpan[]
   offers     BookingOffer[]
 
   @@index([approval, submittedAt])
@@ -1124,6 +1125,22 @@ model DriverPresence {
   @@index([location], type: Gist)
   @@index([online])
   @@map("driver_presence")
+}
+
+/// One stretch of a driver being online, for "Hours online" (DEarnings, D-089). Written by
+/// a database trigger on `driver_presence`, so every way of going offline closes it: "Go
+/// offline", staff blocking, and the sweep for a phone that stopped sending.
+model DriverOnlineSpan {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  driverId  String    @map("driver_id") @db.Uuid
+  startedAt DateTime  @map("started_at") @db.Timestamptz(3)
+  /// Empty while online.
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  driver DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+
+  @@index([driverId, startedAt])
+  @@map("driver_online_spans")
 }
 
 /// Checked positions during a trip (to the pickup and on the way), for the customer's map

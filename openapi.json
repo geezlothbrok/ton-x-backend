@@ -22968,7 +22968,7 @@
                     },
                     "hoursOnline": {
                       "nullable": true,
-                      "description": "Null: time online is not recorded yet (D-055)",
+                      "description": "Hours online in the 7 days, one decimal (D-089); counted from when recording began",
                       "type": "number"
                     },
                     "cashCollected": {

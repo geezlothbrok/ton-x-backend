@@ -24,6 +24,7 @@ import {
   ymd,
 } from './ledger.rules.js';
 import { acceptedShares } from './driver-figures.js';
+import { hoursOnlineOf } from './online.rules.js';
 import type { earningsView, feesDueView, ReportFeesBody, scoreView } from './money.schemas.js';
 import {
   completedPctOf,
@@ -73,7 +74,7 @@ export class DriverMoneyService {
   /** DEarnings: the last 7 days (Ghana time = UTC), counted on completed trips. */
   async earnings(driverId: string, now = new Date()): Promise<z.infer<typeof earningsView>> {
     const from = addDays(startOfDay(now), -6);
-    const [trips, score] = await Promise.all([
+    const [trips, score, spans] = await Promise.all([
       this.prisma.booking.findMany({
         where: { driverId, status: 'completed', completedAt: { gte: from } },
         select: {
@@ -87,6 +88,14 @@ export class DriverMoneyService {
         },
       }),
       this.ratingAndCompleted(driverId),
+      this.prisma.driverOnlineSpan.findMany({
+        where: {
+          driverId,
+          startedAt: { lt: now },
+          OR: [{ endedAt: null }, { endedAt: { gt: from } }],
+        },
+        select: { startedAt: true, endedAt: true },
+      }),
     ]);
     const days = Array.from({ length: 7 }, (_, i) => ({ date: ymd(addDays(from, i)), keepP: 0 }));
     for (const b of trips) {
@@ -97,8 +106,7 @@ export class DriverMoneyService {
     return {
       days: days.map((d) => ({ date: d.date, keep: toCedis(d.keepP) })),
       trips: trips.length,
-      // Time online is not recorded yet (D-055): the app shows a dash.
-      hoursOnline: null,
+      hoursOnline: hoursOnlineOf(spans, from, now),
       cashCollected: toCedis(trips.reduce((sum, b) => sum + b.totalP, 0)),
       fees: toCedis(trips.reduce((sum, b) => sum + netOwedP(b), 0)),
       keep: toCedis(keep),
