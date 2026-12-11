@@ -24,6 +24,7 @@ import {
 import { tripPeople } from '../notifications/trip-people.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { OfferRoads, type OfferAsk } from '../maps/offer-road.js';
 import { DONE_SHOWN_MINUTES } from '../trips/loading.js';
 import { DispatchQueue } from './dispatch.queue.js';
 import {
@@ -73,6 +74,9 @@ export interface Nearby {
   vehicleId: string;
   /** Straight-line metres to the pickup. */
   metres: number;
+  /** Where the truck is (the last position the server accepted). */
+  lat: number | null;
+  lng: number | null;
 }
 
 const journeyFor = (b: Booking) =>
@@ -106,6 +110,7 @@ export class DispatchService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService<Env, true>,
     private readonly settings: SettingsService,
+    private readonly offerRoads: OfferRoads,
   ) {}
 
   onModuleInit() {
@@ -132,14 +137,21 @@ export class DispatchService implements OnModuleInit {
 
   /** One step of a search; schedules the next one. */
   async advance(bookingId: string) {
-    const next = await this.prisma.$transaction((tx) => this.step(tx, bookingId), {
+    const made: OfferAsk[] = [];
+    const next = await this.prisma.$transaction((tx) => this.step(tx, bookingId, made), {
       timeout: 15_000,
     });
+    // D-079: the road to the pickup is asked once the offer is saved (never inside the
+    // transaction), so the driver's offer screen has it when it opens.
+    for (const ask of made) this.offerRoads.warm(ask);
     if (next) await this.queue.advanceAt(bookingId, next);
   }
 
-  /** Returns when to look again, or null when the search is over. */
-  private async step(tx: Tx, bookingId: string): Promise<Date | null> {
+  /**
+   * Returns when to look again, or null when the search is over. An offer made is noted in
+   * `made` (the truck and the pickup), for its road to the pickup.
+   */
+  private async step(tx: Tx, bookingId: string, made: OfferAsk[]): Promise<Date | null> {
     await this.lockBooking(tx, bookingId);
     const b = await tx.booking.findUnique({
       where: { id: bookingId },
@@ -183,7 +195,17 @@ export class DispatchService implements OnModuleInit {
     );
     for (const c of list) {
       const offer = await this.offerTo(tx, b, c, now, s.acceptSeconds);
-      if (offer) return new Date(offer.expiresAt.getTime() + ANSWER_GRACE_SECONDS * 1000);
+      if (!offer) continue;
+      const answerBy = offer.expiresAt.getTime() + ANSWER_GRACE_SECONDS * 1000;
+      if (c.lat !== null && c.lng !== null)
+        made.push({
+          offerId: offer.id,
+          from: { latitude: c.lat, longitude: c.lng },
+          to: { latitude: pickup.lat, longitude: pickup.lng },
+          // The offer's life, and a minute more for the accept to hand the line to the trip.
+          keepS: (answerBy - now.getTime()) / 1000 + 60,
+        });
+      return new Date(answerBy);
     }
     // Nobody free yet: note that we looked, so the catch-up does not look again at once.
     await tx.booking.update({ where: { id: bookingId }, data: { updatedAt: now } });
@@ -210,7 +232,7 @@ export class DispatchService implements OnModuleInit {
     );
     const rows = await db.$queryRaw<Nearby[]>`
       SELECT p.driver_id AS "driverId", d.vehicle_id AS "vehicleId",
-        ST_Distance(p.location, ${point})::float8 AS "metres"
+        ST_Distance(p.location, ${point})::float8 AS "metres", p.lat, p.lng
       FROM driver_presence p
       JOIN driver_profiles d ON d.user_id = p.driver_id
       JOIN vehicles v ON v.id = d.vehicle_id
@@ -462,6 +484,7 @@ export class DispatchService implements OnModuleInit {
       },
       { timeout: 15_000 },
     );
+    if (!result.refused) await this.offerRoads.handOver(offerId, result.bookingId, driverId);
     if (result.refused) {
       await this.kick(result.bookingId);
       const code =

@@ -6,6 +6,7 @@ import { REDIS } from '../redis/redis.module.js';
 import { GoogleMapsClient, GooglePlacesProvider, GoogleRoutingProvider } from './google.js';
 import { EstimateRoutingProvider, RoutingProvider } from './routing.js';
 import { PlacesProvider, SeedPlacesProvider } from './places.js';
+import { OfferRoads } from './offer-road.js';
 import { RoadLines } from './road-lines.js';
 
 /** One client for both providers, so a pause after a Google failure covers both. */
@@ -58,7 +59,13 @@ const GOOGLE_CLIENT = Symbol('GOOGLE_MAPS_CLIENT');
       inject: [RoutingProvider, REDIS],
       useFactory: (routing: RoutingProvider, redis: Redis) => new RoadLines(routing, redis),
     },
+    {
+      // The road to the pickup on a load offer (D-079), cached in Redis per offer.
+      provide: OfferRoads,
+      inject: [RoutingProvider, REDIS],
+      useFactory: (routing: RoutingProvider, redis: Redis) => new OfferRoads(routing, redis),
+    },
   ],
-  exports: [RoutingProvider, PlacesProvider, RoadLines],
+  exports: [RoutingProvider, PlacesProvider, RoadLines, OfferRoads],
 })
 export class MapsModule {}

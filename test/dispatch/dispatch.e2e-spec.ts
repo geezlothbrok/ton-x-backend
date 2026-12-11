@@ -216,6 +216,15 @@ describe('dispatch (e2e)', () => {
     const id = await book(type);
     const offerA = await offerSoon(a);
     expect(offerA).toMatchObject({ cash: expect.any(Number), keep: expect.any(Number) });
+    // D-079: with the estimate provider (tests), how far to the pickup is the estimate
+    // (about 1 km straight × 1.18, at city speed) and there is no road line.
+    const shown = (await a.as.get('/drivers/me/offer').expect(200)).body as Record<string, unknown>;
+    const row = await ctx.prisma.bookingOffer.findUniqueOrThrow({ where: { id: offerA!.id } });
+    expect(shown.toPickupKm).toBe(Math.round(row.distanceM / 100) / 10);
+    expect(shown.toPickupKm).toBe(1.2);
+    expect(shown.toPickupMin).toBe(3);
+    expect(shown).not.toHaveProperty('toPickupPolyline');
+    expect(await ctx.redis.keys(`offer-road:${offerA!.id}*`)).toEqual([]);
     expect(await offerOf(b)).toBeNull();
 
     // A driver cannot answer someone else's offer.

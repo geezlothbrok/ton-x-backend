@@ -15,6 +15,7 @@ import type {
 } from '../generated/prisma/client.js';
 import type { LatLng } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
+import { OfferRoads } from '../maps/offer-road.js';
 import { RoadLines, minutesLeft, type LegLines } from '../maps/road-lines.js';
 import { toCedis } from '../pricing/money.js';
 import { acceptedShares } from '../money/driver-figures.js';
@@ -31,6 +32,7 @@ import {
   type Nearby,
 } from './dispatch.service.js';
 import {
+  ANSWER_GRACE_SECONDS,
   FRESH_SECONDS,
   LATER_CURRENT_MINUTES,
   LATER_SEARCH_MINUTES,
@@ -119,6 +121,7 @@ export class DispatchViews {
     private readonly storage: StorageService,
     private readonly settings: SettingsService,
     private readonly roads: RoadLines,
+    private readonly offerRoads: OfferRoads,
   ) {}
 
   /**
@@ -191,7 +194,12 @@ export class DispatchViews {
 
   // ——— Driver ———
 
-  /** DRequest: the load, the money and how far, without the customer's phone or PIN. */
+  /**
+   * DRequest: the load, the money and how far, without the customer's phone or PIN. How far
+   * to the pickup is by road with Google (D-079: asked once when the offer was made, kept
+   * for the offer's life, with the road line); otherwise, or when Google does not answer in
+   * time, the estimate (straight line × 1.18 at city speed).
+   */
   async offer(driverId: string) {
     const o = await this.dispatch.currentOffer(driverId);
     if (!o) return null;
@@ -200,7 +208,8 @@ export class DispatchViews {
       include: { stops: true, truckType: true, customer: { include: { customer: true } } },
     });
     const s = sorted(b.stops);
-    const toPickupKm = o.distanceM / 1000;
+    const road = await this.offerRoad(o, driverId, s[0]);
+    const toPickupKm = road ? road.distanceM / 1000 : o.distanceM / 1000;
     return {
       id: o.id,
       expiresAt: o.expiresAt.toISOString(),
@@ -211,7 +220,8 @@ export class DispatchViews {
       pickup: drivePlace(s[0]),
       dropoff: drivePlace(s[s.length - 1]),
       toPickupKm: Math.round(toPickupKm * 10) / 10,
-      toPickupMin: minutesFor(toPickupKm),
+      toPickupMin: road ? Math.max(1, Math.round(road.durationS / 60)) : minutesFor(toPickupKm),
+      ...(road && { toPickupPolyline: road.polyline }),
       tripKm: Math.round(b.distanceM / 1000),
       tripMin: Math.round(b.durationS / 60),
       load: loadWords(b),
@@ -222,6 +232,29 @@ export class DispatchViews {
       },
       truckImage: b.truckType.art ?? '',
     };
+  }
+
+  /**
+   * The road from the truck to the pickup for an offer (D-079), or null. Usually kept since
+   * the offer was made; if not, asked now from where the truck is.
+   */
+  private async offerRoad(
+    o: { id: string; expiresAt: Date },
+    driverId: string,
+    pickup: BookingStop,
+  ) {
+    if (!this.offerRoads.enabled) return null;
+    const p = await this.prisma.driverPresence.findUnique({
+      where: { driverId },
+      select: { lat: true, lng: true },
+    });
+    if (p?.lat == null || p.lng == null) return null;
+    return this.offerRoads.forOffer({
+      offerId: o.id,
+      from: { latitude: p.lat, longitude: p.lng },
+      to: coordOf(pickup),
+      keepS: (o.expiresAt.getTime() - Date.now()) / 1000 + ANSWER_GRACE_SECONDS + 60,
+    });
   }
 
   /** DToPickup … DTripDone: the trip on the driver's phone, or null. */
