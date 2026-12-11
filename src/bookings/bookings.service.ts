@@ -296,12 +296,12 @@ export class BookingsService {
   }
 
   async summary(userId: string, id: string) {
-    await this.dispatch.catchUp(userId);
+    await this.dispatch.catchUpForRead(userId);
     return this.summaryOf(await this.own(userId, id));
   }
 
   async status(userId: string, id: string) {
-    await this.dispatch.catchUp(userId);
+    await this.dispatch.catchUpForRead(userId);
     const b = await this.own(userId, id);
     return { bookingId: id, status: this.customerStatus(b), progress: await this.progress(b) };
   }
@@ -474,7 +474,7 @@ export class BookingsService {
    * newest first (finished trips come with step 4).
    */
   async trips(userId: string, scope: 'active' | 'past') {
-    await this.dispatch.catchUp(userId);
+    await this.dispatch.catchUpForRead(userId);
     const rows = await this.prisma.booking.findMany({
       where:
         scope === 'active'
@@ -527,7 +527,7 @@ export class BookingsService {
   // ——— Admin ———
 
   async adminList(q: AdminBookingsQuery) {
-    await this.dispatch.catchUp();
+    await this.dispatch.catchUpForRead();
     const where: Prisma.BookingWhereInput = {
       createdAt: { gte: periodStart(q.period) },
       AND: [adminStatusWhere(q.status), searchWhere(q.q)],
@@ -564,7 +564,7 @@ export class BookingsService {
   }
 
   async adminOne(id: string) {
-    await this.dispatch.catchUp();
+    await this.dispatch.catchUpForRead();
     const b = await this.prisma.booking.findUnique({
       where: { number: numberOf(id) },
       include: {

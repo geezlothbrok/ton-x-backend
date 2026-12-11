@@ -226,6 +226,12 @@ export const envSchema = z
      * requests, so the load balancer moves traffic away first. 0 in development.
      */
     SHUTDOWN_DRAIN_MS: z.coerce.number().int().min(0).max(60_000).default(0),
+    /**
+     * Reading a customer's trips or the staff bookings list first catches up on lost timers.
+     * Each copy does that at most once per this many ms for each customer (and for staff
+     * lists); the 30-second sweep still runs. 0 catches up on every read.
+     */
+    READ_CATCH_UP_MS: z.coerce.number().int().min(0).max(60_000).default(5_000),
 
     /**
      * Private file storage (ID papers, truck photos), any service speaking the Amazon S3

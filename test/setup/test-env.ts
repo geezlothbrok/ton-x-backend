@@ -28,4 +28,6 @@ export const TEST_ENV = {
   STORAGE_ACCESS_KEY: 'tonx_local',
   STORAGE_SECRET_KEY: 'tonx_local_dev_storage',
   STORAGE_CREATE_BUCKET: 'true',
+  // Tests change rows and read straight away; they catch up on every read.
+  READ_CATCH_UP_MS: '0',
 } as const;

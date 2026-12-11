@@ -53,19 +53,38 @@ export class EligibilityService {
   }
 
   /** Every truck of a type with why it cannot take the journey (null = it can). */
-  async explain(typeId: string, journey: Journey, db: Db = this.prisma) {
-    const list = await this.candidates([typeId], db);
+  /**
+   * Why each truck of the type can or cannot take the journey. With `vehicleIds`, only
+   * those trucks are loaded (dispatch asks about the nearby few, not the whole fleet, D-061).
+   */
+  async explain(typeId: string, journey: Journey, db: Db = this.prisma, vehicleIds?: string[]) {
+    const list = await this.candidates([typeId], db, vehicleIds);
     return list.map((c) => ({
       vehicleId: c.vehicleId,
       reason: whyNot(c, journey),
     }));
   }
 
-  private async candidates(typeIds: string[], db: Db): Promise<Candidate[]> {
+  /** One truck against many journeys: the truck is loaded once (D-061). */
+  async vehicleAgainst(
+    typeId: string,
+    vehicleId: string,
+    journeys: Journey[],
+    db: Db = this.prisma,
+  ) {
+    const [c] = await this.candidates([typeId], db, [vehicleId]);
+    return journeys.map((j) => (c ? whyNot(c, j) : ('driver_inactive' as const)));
+  }
+
+  private async candidates(typeIds: string[], db: Db, vehicleIds?: string[]): Promise<Candidate[]> {
     const now = new Date();
     const today = new Date(now.toISOString().slice(0, 10));
     const vehicles = await db.vehicle.findMany({
-      where: { truckTypeId: { in: typeIds }, driver: { isNot: null } },
+      where: {
+        truckTypeId: { in: typeIds },
+        driver: { isNot: null },
+        ...(vehicleIds ? { id: { in: vehicleIds } } : {}),
+      },
       select: {
         id: true,
         truckTypeId: true,

@@ -22,6 +22,22 @@ export async function blockedBetween(db: Db, a: string, b: string | null | undef
   return found !== null;
 }
 
+/** Of these people, the ones `who` blocked or who blocked `who` (one query). */
+export async function blockedAmong(db: Db, who: string, others: string[]) {
+  if (others.length === 0) return new Set<string>();
+  const rows = await db.userBlock.findMany({
+    where: {
+      active: true,
+      OR: [
+        { blockerId: who, blockedId: { in: others } },
+        { blockedId: who, blockerId: { in: others } },
+      ],
+    },
+    select: { blockerId: true, blockedId: true },
+  });
+  return new Set(rows.map((r) => (r.blockerId === who ? r.blockedId : r.blockerId)));
+}
+
 /** SQL for dispatch searches: no block either way between `driver` and `customer`. */
 export const notBlockedSql = (driver: Prisma.Sql, customer: string) => Prisma.sql`
   NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE ub.active

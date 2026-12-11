@@ -1,4 +1,4 @@
-import { blockedBetween } from '../complaints/blocked.js';
+import { blockedAmong } from '../complaints/blocked.js';
 import { monthOf } from '../complaints/complaints.rules.js';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
@@ -343,13 +343,23 @@ export class DispatchViews {
       orderBy: { pickupAt: 'asc' },
       take: 50,
     });
+    // Spec §18: only loads this truck and driver can take; never a customer they blocked
+    // or who blocked them (D-018). Two queries for the whole list, not two per load (D-061).
+    const why = await this.dispatch.whyNotVehicleFor(
+      this.prisma,
+      d.vehicle.truckTypeId,
+      rows,
+      d.vehicle.id,
+    );
+    const blocked = await blockedAmong(
+      this.prisma,
+      driverId,
+      rows.map((b) => b.customerId),
+    );
     const out = [];
-    for (const b of rows) {
+    for (const [i, b] of rows.entries()) {
       const mine = b.driverId === driverId;
-      // Spec §18: only loads this truck and driver can take; never a customer they blocked
-      // or who blocked them (D-018).
-      if (!mine && (await this.dispatch.whyNotVehicle(this.prisma, b, d.vehicle.id))) continue;
-      if (!mine && (await blockedBetween(this.prisma, b.customerId, driverId))) continue;
+      if (!mine && (why[i] || blocked.has(b.customerId))) continue;
       const s = sorted(b.stops);
       out.push({
         id: tripNumber(b.number),

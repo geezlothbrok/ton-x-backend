@@ -1,5 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
 import { driverActor } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -103,6 +105,7 @@ export class DispatchService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly crypto: CryptoService,
     private readonly notifications: NotificationsService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   onModuleInit() {
@@ -229,7 +232,12 @@ export class DispatchService implements OnModuleInit {
       ORDER BY "metres"
       LIMIT ${o.limit ?? 30}`;
     if (rows.length === 0) return [];
-    const verdicts = await this.eligibility.explain(b.truckTypeId, journeyFor(b), db);
+    const verdicts = await this.eligibility.explain(
+      b.truckTypeId,
+      journeyFor(b),
+      db,
+      rows.map((r) => r.vehicleId),
+    );
     const ok = new Set(verdicts.filter((v) => v.reason === null).map((v) => v.vehicleId));
     return rows.filter((r) => ok.has(r.vehicleId));
   }
@@ -572,9 +580,14 @@ export class DispatchService implements OnModuleInit {
 
   /** Why this truck cannot take the booking's journey now (null = it can). */
   async whyNotVehicle(db: Db, b: Booking, vehicleId: string) {
-    const all = await this.eligibility.explain(b.truckTypeId, journeyFor(b), db);
+    const all = await this.eligibility.explain(b.truckTypeId, journeyFor(b), db, [vehicleId]);
     const v = all.find((x) => x.vehicleId === vehicleId);
     return v ? v.reason : 'driver_inactive';
+  }
+
+  /** whyNotVehicle for many bookings of one truck type, loading the truck once (D-061). */
+  whyNotVehicleFor(db: Db, typeId: string, bookings: Booking[], vehicleId: string) {
+    return this.eligibility.vehicleAgainst(typeId, vehicleId, bookings.map(journeyFor), db);
   }
 
   /** The driver has another load in the time this one needs. */
@@ -683,6 +696,23 @@ export class DispatchService implements OnModuleInit {
             AND b.updated_at < now() - make_interval(secs => ${RETRY_SECONDS + 5})))
       LIMIT 100`;
     for (const b of [...due, ...stuck]) await this.kick(b.id);
+  }
+
+  private readonly lastReadCatchUp = new Map<string, number>();
+
+  /**
+   * catchUp before a read (trips, a booking, the staff lists), at most once per
+   * READ_CATCH_UP_MS for each customer (or for staff) in this copy, so a screen polling
+   * every few seconds does not run the catch-up queries each time (D-061).
+   */
+  async catchUpForRead(customerId?: string) {
+    const gap = this.config.get('READ_CATCH_UP_MS', { infer: true });
+    const key = customerId ?? '*';
+    const now = Date.now();
+    if (gap > 0 && (this.lastReadCatchUp.get(key) ?? 0) > now - gap) return;
+    if (this.lastReadCatchUp.size > 10_000) this.lastReadCatchUp.clear();
+    this.lastReadCatchUp.set(key, now);
+    await this.catchUp(customerId);
   }
 
   /** Every 30 seconds: catch up, and take drivers offline whose phone stopped sending. */
