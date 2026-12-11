@@ -134,12 +134,30 @@ export class NotificationsService {
    */
   async opened(userId: string, app: PhoneApp, id: string) {
     if (!UUID.test(id)) throw apiError(404, 'NOT_FOUND');
+    const now = new Date();
     const { count } = await this.prisma.notification.updateMany({
       where: { id, userId, app, openedAt: null },
-      data: { openedAt: new Date() },
+      data: { openedAt: now },
+    });
+    // A tapped alert has been read too (D-084).
+    await this.prisma.notification.updateMany({
+      where: { id, userId, app, readAt: null },
+      data: { readAt: now },
     });
     if (!count && !(await this.prisma.notification.count({ where: { id, userId, app } })))
       throw apiError(404, 'NOT_FOUND');
+    return { ok: true as const };
+  }
+
+  /**
+   * Marks notifications as read (D-084): the ones named, or all of this person's in this
+   * app when none are named (the list was opened). Others' notifications are left alone.
+   */
+  async markRead(userId: string, app: PhoneApp, ids?: string[]) {
+    await this.prisma.notification.updateMany({
+      where: { userId, app, readAt: null, ...(ids && { id: { in: ids } }) },
+      data: { readAt: new Date() },
+    });
     return { ok: true as const };
   }
 

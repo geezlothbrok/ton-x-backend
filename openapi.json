@@ -24316,6 +24316,9 @@
                       "at": {
                         "type": "string"
                       },
+                      "read": {
+                        "type": "boolean"
+                      },
                       "link": {
                         "type": "object",
                         "properties": {
@@ -24340,7 +24343,8 @@
                       "title",
                       "subtitle",
                       "icon",
-                      "at"
+                      "at",
+                      "read"
                     ],
                     "additionalProperties": false
                   }
@@ -24413,6 +24417,71 @@
           }
         ],
         "summary": "The person tapped this notification on the phone (counted as a campaign open)",
+        "tags": [
+          "customer notifications"
+        ]
+      }
+    },
+    "/api/v1/customers/me/notifications/read": {
+      "post": {
+        "description": "With `ids`, only those; without, all of them (D-084).",
+        "operationId": "CustomerNotifications_read",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark notifications as read (the list was opened, or one was tapped)",
         "tags": [
           "customer notifications"
         ]
@@ -24568,6 +24637,9 @@
                       "at": {
                         "type": "string"
                       },
+                      "read": {
+                        "type": "boolean"
+                      },
                       "link": {
                         "nullable": true,
                         "type": "string",
@@ -24597,6 +24669,7 @@
                       "title",
                       "body",
                       "at",
+                      "read",
                       "link"
                     ],
                     "additionalProperties": false
@@ -24670,6 +24743,71 @@
           }
         ],
         "summary": "The person tapped this notification on the phone (counted as a campaign open)",
+        "tags": [
+          "driver notifications"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/notifications/read": {
+      "post": {
+        "description": "With `ids`, only those; without, all of them (D-084).",
+        "operationId": "DriverNotifications_read",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark notifications as read (the list was opened, or one was tapped)",
         "tags": [
           "driver notifications"
         ]

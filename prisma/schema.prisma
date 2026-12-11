@@ -1510,6 +1510,8 @@ model Notification {
   tripRef    String?           @map("trip_ref")
   /// When the person first tapped its app alert (campaign opens, D-075). Never estimated.
   openedAt   DateTime?         @map("opened_at") @db.Timestamptz(3)
+  /// Seen in the app's list, or its alert tapped (D-084). Unread ones count on the bell.
+  readAt     DateTime?         @map("read_at") @db.Timestamptz(3)
   createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)

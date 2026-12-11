@@ -101,6 +101,7 @@ describe('notifications (e2e)', () => {
         title: 'Fuel prices',
         body: 'Roads are clear today.',
         at: expect.any(String),
+        read: false,
         link: null,
       },
     ]);
@@ -113,6 +114,53 @@ describe('notifications (e2e)', () => {
     const again = await toOne(d.userId, 'app').expect(201);
     const [none] = await settle(again.body.id as string);
     expect(none).toMatchObject({ status: 'skipped', lastError: 'no_device' });
+  });
+
+  it('keeps read and unread: opening the list or tapping an alert reads it (D-084)', async () => {
+    const d = await phoneSignIn(ctx, nextIp(), 'driver');
+    const other = await phoneSignIn(ctx, nextIp(), 'driver');
+    const ids: string[] = [];
+    for (const title of ['One', 'Two', 'Three']) {
+      const sent = await toOne(d.userId, 'app', title).expect(201);
+      await settle(sent.body.id as string);
+    }
+    await settle((await toOne(other.userId, 'app', 'Theirs').expect(201)).body.id as string);
+    const list = async (u: SignedInUser) =>
+      (await u.as.get('/drivers/me/notifications').expect(200)).body as {
+        id: string;
+        title: string;
+        read: boolean;
+      }[];
+    const before = await list(d);
+    expect(before.map((n) => [n.title, n.read])).toEqual([
+      ['Three', false],
+      ['Two', false],
+      ['One', false],
+    ]);
+    ids.push(...before.map((n) => n.id));
+
+    // Tapping an alert reads that one; naming one reads only it.
+    await d.as.post(`/drivers/me/notifications/${ids[0]}/opened`).expect(200);
+    await d.as
+      .post('/drivers/me/notifications/read')
+      .send({ ids: [ids[1]] })
+      .expect(200);
+    expect((await list(d)).map((n) => n.read)).toEqual([true, true, false]);
+    await d.as
+      .post('/drivers/me/notifications/read')
+      .send({ ids: ['nope'] })
+      .expect(400);
+
+    // Opening the list reads the rest, and never someone else's.
+    await d.as.post('/drivers/me/notifications/read').send({}).expect(200, { ok: true });
+    expect((await list(d)).every((n) => n.read)).toBe(true);
+    expect((await list(other)).map((n) => n.read)).toEqual([false]);
+    // Another person's id is left alone too.
+    await other.as
+      .post('/drivers/me/notifications/read')
+      .send({ ids: [ids[2]] })
+      .expect(200);
+    expect((await list(other)).map((n) => n.read)).toEqual([false]);
   });
 
   it('follows the switches in Settings; the list still shows the news', async () => {
@@ -136,6 +184,7 @@ describe('notifications (e2e)', () => {
         subtitle: 'Roads are clear today.',
         icon: 'mega',
         at: expect.any(String),
+        read: false,
       },
     ]);
 

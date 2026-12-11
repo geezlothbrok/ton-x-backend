@@ -127,6 +127,8 @@ export class DeliveryService implements OnModuleInit {
       data: {
         eventId: eventIdOf(n.id),
         kind: n.kind,
+        // The open app shows its own banner with the list's icon (D-084).
+        icon: n.icon,
         ...(n.link ? { link: JSON.stringify(n.link) } : {}),
       },
       ...pushStyleOf(n.kind, await this.feel(n.userId, app)),

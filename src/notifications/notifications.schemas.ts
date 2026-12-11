@@ -10,6 +10,8 @@ export const customerNotificationView = z.object({
   subtitle: z.string(),
   icon: ICONS,
   at: z.string(),
+  /** Seen in the list or tapped (D-084); the bell counts the unread ones. */
+  read: z.boolean(),
   link: z
     .object({ pathname: z.string(), params: z.record(z.string(), z.string()).optional() })
     .optional(),
@@ -22,10 +24,17 @@ export const driverNotificationView = z.object({
   title: z.string(),
   body: z.string(),
   at: z.string(),
+  read: z.boolean(),
   link: z.enum(DRIVER_LINKS).nullable(),
   /** For a link to one thing, e.g. `{ id }` with `/support/complaints/[id]`. */
   params: z.record(z.string(), z.string()).optional(),
 });
+
+/** Mark as read (D-084): these ids, or all when `ids` is left out. */
+export const readBody = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(50).optional(),
+});
+export type ReadBody = z.infer<typeof readBody>;
 
 export const pushTokenBody = z.object({
   token: z.string().min(10).max(4096).describe('From the phone (Apple, Google or Expo)'),

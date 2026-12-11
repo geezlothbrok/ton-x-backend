@@ -15,11 +15,13 @@ import {
   driverNotificationView,
   messageBody,
   pushTokenBody,
+  readBody,
   recipientsQuery,
   recipientsView,
   sentMessageView,
   type MessageBody,
   type PushTokenBody,
+  type ReadBody,
 } from './notifications.schemas.js';
 import { NotificationsService } from './notifications.service.js';
 import { StaffMessagesService } from './staff-messages.service.js';
@@ -46,6 +48,7 @@ export class CustomerNotificationsController {
       subtitle: n.body,
       icon: iconOf(n.icon),
       at: n.createdAt.toISOString(),
+      read: n.readAt !== null,
       ...(n.link ? { link: n.link as unknown as Link } : {}),
     }));
   }
@@ -60,6 +63,21 @@ export class CustomerNotificationsController {
   @Returns(okResult)
   opened(@CurrentApp() auth: AppAuthContext, @Param('id') id: string): Promise<Ok> {
     return this.notifications.opened(auth.userId, 'customer', id);
+  }
+
+  @Post('notifications/read')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Mark notifications as read (the list was opened, or one was tapped)',
+    description: 'With `ids`, only those; without, all of them (D-084).',
+  })
+  @ApiBody({ schema: apiSchema(readBody) })
+  @Returns(okResult)
+  read(
+    @CurrentApp() auth: AppAuthContext,
+    @Body(new ZodPipe(readBody)) body: ReadBody,
+  ): Promise<Ok> {
+    return this.notifications.markRead(auth.userId, 'customer', body.ids);
   }
 
   @Put('push-token')
@@ -101,6 +119,7 @@ export class DriverNotificationsController {
       title: n.title,
       body: n.body,
       at: n.createdAt.toISOString(),
+      read: n.readAt !== null,
       link: driverLinkOf(n.link),
       ...(driverLinkParamsOf(n.link) && { params: driverLinkParamsOf(n.link) }),
     }));
@@ -116,6 +135,21 @@ export class DriverNotificationsController {
   @Returns(okResult)
   opened(@CurrentApp() auth: AppAuthContext, @Param('id') id: string): Promise<Ok> {
     return this.notifications.opened(auth.userId, 'driver', id);
+  }
+
+  @Post('notifications/read')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Mark notifications as read (the list was opened, or one was tapped)',
+    description: 'With `ids`, only those; without, all of them (D-084).',
+  })
+  @ApiBody({ schema: apiSchema(readBody) })
+  @Returns(okResult)
+  read(
+    @CurrentApp() auth: AppAuthContext,
+    @Body(new ZodPipe(readBody)) body: ReadBody,
+  ): Promise<Ok> {
+    return this.notifications.markRead(auth.userId, 'driver', body.ids);
   }
 
   @Put('push-token')
