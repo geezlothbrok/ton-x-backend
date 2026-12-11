@@ -6,6 +6,7 @@ import {
   ASK_EVERY_S,
   LEG_KEEP_S,
   RoadLines,
+  minutesLeft,
   legKey,
   type LegAsk,
   type RoadCache,
@@ -107,6 +108,37 @@ describe('road lines for trip maps (D-076)', () => {
     // About 500 m of the first side and 1 km of the second, plus 20 m to the road.
     expect(got!.remainingM).toBeGreaterThan(1500);
     expect(got!.remainingM).toBeLessThan(1550);
+  });
+
+  it('scales Google’s driving time by the share of the road left', async () => {
+    // The fake leg is 2000 m and 300 s; at the corner about half is left.
+    const got = await lines.forLeg(ask({ truck: B }));
+    expect(got!.remainingS).toBeGreaterThan(145);
+    expect(got!.remainingS).toBeLessThan(155);
+    expect(minutesLeft(got!)).toBe(3);
+    // Never less than a minute while the truck is on the way.
+    const end = await lines.forLeg(ask({ truck: C }));
+    expect(minutesLeft(end!)).toBe(1);
+  });
+
+  it('works out the leg from a booking: the drive to the pickup, then through the stops', async () => {
+    const trip = {
+      id: 'trip-9',
+      driverId: 'driver-9',
+      stops: [
+        { seq: 2, lat: C.latitude, lng: C.longitude },
+        { seq: 0, lat: A.latitude, lng: A.longitude },
+        { seq: 1, lat: STOP.latitude, lng: STOP.longitude },
+      ],
+    };
+    const truck = { latitude: 5.54, longitude: -0.21 };
+    await lines.forTrip(trip, 'to_pickup', truck);
+    expect(roads.asked[0]).toEqual([truck, A]);
+    await lines.forTrip(trip, 'in_transit', A);
+    expect(roads.asked[1]).toEqual([A, STOP, C]);
+    // No driver, or no truck position on the way to the pickup: nothing to draw.
+    expect(await lines.forTrip({ ...trip, driverId: null }, 'in_transit', A)).toBeNull();
+    expect(await lines.forTrip(trip, 'to_pickup', null)).toBeNull();
   });
 
   it('asks again from the truck when it is more than 150 m off the line, once a minute', async () => {

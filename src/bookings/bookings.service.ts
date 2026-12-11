@@ -1,5 +1,5 @@
 import { staffMayCancel, staffMayClose } from './staff-trip.rules.js';
-import { RoadLines } from '../maps/road-lines.js';
+import { RoadLines, minutesLeft } from '../maps/road-lines.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { createHash } from 'node:crypto';
 import { regionOf } from '../campaigns/campaign.rules.js';
@@ -559,26 +559,30 @@ export class BookingsService {
         : []
       ).map((p) => [p.driverId, p]),
     );
-    return rows.map((b) => {
+    const out = [];
+    for (const b of rows) {
       const { pickup, dropoff } = this.ends(b.stops);
       const stage = LIST_STAGE[b.status];
       const onTheWay = stage !== undefined && (b.status !== 'accepted' || isCurrent(b, now));
       const p = b.driverId ? positions.get(b.driverId) : undefined;
       const target = stage === 'to_pickup' ? pickup : stage === 'in_transit' ? dropoff : undefined;
-      // Same estimate as the trip screen (D-051), to the pickup or the drop-off.
+      const truck = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : null;
+      // The same minutes as the trip screen: by the road line when there is one (D-076),
+      // else the estimate (D-051), to the pickup or the drop-off.
+      const lines =
+        onTheWay && truck && (stage === 'to_pickup' || stage === 'in_transit')
+          ? await this.roads.forTrip(b, stage, truck)
+          : null;
       const etaMin =
-        onTheWay && target && p?.lat != null && p.lng != null
-          ? minutesFor(
-              roadKm(
-                { latitude: p.lat, longitude: p.lng },
-                { latitude: target.lat, longitude: target.lng },
-              ),
-            )
+        onTheWay && target && truck
+          ? lines
+            ? minutesLeft(lines)
+            : minutesFor(roadKm(truck, { latitude: target.lat, longitude: target.lng }))
           : undefined;
       const firstName = b.driver?.fullName?.trim().split(/\s+/)[0];
       // Closed as not paid (DISPUTED) is a delivered trip on the customer's list.
       const done = b.status === 'completed' || b.status === 'disputed';
-      return {
+      out.push({
         id: tripNumber(b.number),
         listStatus:
           scope === 'past'
@@ -598,8 +602,9 @@ export class BookingsService {
         ...(onTheWay && stage && { tripStatus: stage }),
         ...(firstName && { driverFirstName: firstName }),
         ...(etaMin !== undefined && { etaMin }),
-      };
-    });
+      });
+    }
+    return out;
   }
 
   // ——— Admin ———

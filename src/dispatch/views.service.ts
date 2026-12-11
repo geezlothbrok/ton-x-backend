@@ -15,7 +15,7 @@ import type {
 } from '../generated/prisma/client.js';
 import type { LatLng } from '../maps/geo.js';
 import { PlacesProvider } from '../maps/places.js';
-import { RoadLines, type LegLines } from '../maps/road-lines.js';
+import { RoadLines, minutesLeft, type LegLines } from '../maps/road-lines.js';
 import { toCedis } from '../pricing/money.js';
 import { acceptedShares } from '../money/driver-figures.js';
 import { dueOnFor, mondayOf, ymd } from '../money/ledger.rules.js';
@@ -122,27 +122,11 @@ export class DispatchViews {
   ) {}
 
   /**
-   * The road lines of the leg a trip screen shows (D-076), or null (estimate provider, not
-   * moving, no driver, or the provider did not answer).
+   * The road lines of the leg a trip screen shows (D-076), or null (estimate provider, no
+   * driver, or the provider did not answer).
    */
-  private async roadLines(
-    b: FullBooking,
-    stage: 'to_pickup' | 'in_transit',
-    truck: LatLng | null,
-  ): Promise<LegLines | null> {
-    if (!b.driverId) return null;
-    const s = sorted(b.stops);
-    const pickup = coordOf(s[0]);
-    if (stage === 'to_pickup' && !truck) return null;
-    return this.roads.forLeg({
-      tripId: b.id,
-      driverId: b.driverId,
-      leg: stage,
-      start: stage === 'to_pickup' ? truck! : pickup,
-      via: stage === 'in_transit' ? s.slice(1, -1).map(coordOf) : [],
-      end: stage === 'to_pickup' ? pickup : coordOf(s[s.length - 1]),
-      truck,
-    });
+  private roadLines(b: FullBooking, stage: 'to_pickup' | 'in_transit', truck: LatLng | null) {
+    return this.roads.forTrip(b, stage, truck);
   }
 
   /**
@@ -308,7 +292,7 @@ export class DispatchViews {
       route: moving ? leg.route(here) : [leg.rest],
       remaining: moving ? [here, leg.target] : [leg.rest],
       ...roadFields(lines),
-      etaMin: moving ? minutesFor(leftKm) : 0,
+      etaMin: !moving ? 0 : lines ? minutesLeft(lines) : minutesFor(leftKm),
       remainingKm: Math.round(leftKm * 10) / 10,
       nav: moving
         ? { instruction: `Drive to ${target.title}`, road: target.subtitle }
@@ -502,7 +486,7 @@ export class DispatchViews {
       route: moving ? leg.route(truckAt) : [leg.rest],
       remaining: moving ? [truckAt, leg.target] : [leg.rest],
       ...roadFields(lines),
-      etaMin: moving ? minutesFor(leftKm) : 0,
+      etaMin: !moving ? 0 : lines ? minutesLeft(lines) : minutesFor(leftKm),
       remainingKm: Math.round(leftKm * 10) / 10,
       distanceKm: Math.round(b.distanceM / 1000),
       durationMin: Math.round(b.durationS / 60),

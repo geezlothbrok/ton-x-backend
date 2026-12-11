@@ -52,6 +52,18 @@ export interface LegLines {
   remainingPolyline: string;
   /** Metres left by road (plus the truck's distance to the line). */
   remainingM: number;
+  /** Driving seconds left: the leg's driving time, scaled by the share of its distance left. */
+  remainingS: number;
+}
+
+/** Minutes left on a leg with a road line (at least 1), for the trip header and lists. */
+export const minutesLeft = (lines: LegLines) => Math.max(1, Math.round(lines.remainingS / 60));
+
+/** A booking as the road lines need it. */
+export interface TripStops {
+  id: string;
+  driverId: string | null;
+  stops: { seq: number; lat: number; lng: number }[];
 }
 
 /** What is kept for a leg. */
@@ -110,11 +122,45 @@ export class RoadLines {
         routePolyline: kept.p,
         remainingPolyline: rest.length > 1 ? encodePolyline(rest) : '',
         remainingM: Math.round(remainingM),
+        remainingS: kept.m > 0 ? Math.round(kept.s * Math.min(1, remainingM / kept.m)) : 0,
       };
     } catch (e) {
       this.logger.warn(`Road line unavailable (${String(e)})`);
       return null;
     }
+  }
+
+  /**
+   * The lines of the leg a trip is on: the truck to the pickup, or the pickup through the
+   * stops to the drop-off. Null without a driver, or without the truck's position on the
+   * way to the pickup.
+   */
+  forTrip(b: TripStops, stage: LegKind, truck: LatLng | null): Promise<LegLines | null> {
+    if (!b.driverId || !this.enabled) return Promise.resolve(null);
+    const s = [...b.stops].sort((x, y) => x.seq - y.seq);
+    const at = (x: { lat: number; lng: number }) => ({ latitude: x.lat, longitude: x.lng });
+    const pickup = at(s[0]);
+    if (stage === 'to_pickup') {
+      if (!truck) return Promise.resolve(null);
+      return this.forLeg({
+        tripId: b.id,
+        driverId: b.driverId,
+        leg: stage,
+        start: truck,
+        via: [],
+        end: pickup,
+        truck,
+      });
+    }
+    return this.forLeg({
+      tripId: b.id,
+      driverId: b.driverId,
+      leg: stage,
+      start: pickup,
+      via: s.slice(1, -1).map(at),
+      end: at(s[s.length - 1]),
+      truck,
+    });
   }
 
   /** A leg's line when one is kept already; never asks the provider (staff pages). */
