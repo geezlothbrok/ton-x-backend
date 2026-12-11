@@ -8,7 +8,10 @@ export const ghanaPhone = z
 
 export const requestCodeBody = z.object({
   phone: ghanaPhone,
-  /** From Google or Apple sign-in. Not available until the client IDs exist (D-043). */
+  /**
+   * The Google ID token from the app's "Continue with Google" (D-043). The phone number is
+   * still checked with a code; the token only links the Google account. Apple: not yet.
+   */
   socialTicket: z.string().max(4000).optional(),
 });
 export type RequestCodeBody = z.infer<typeof requestCodeBody>;

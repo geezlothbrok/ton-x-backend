@@ -43,6 +43,30 @@ describe('validateEnv', () => {
     );
   });
 
+  it('has no Google client IDs by default (Google sign-in off)', () => {
+    expect(validateEnv(base).GOOGLE_CLIENT_IDS).toEqual([]);
+    expect(validateEnv({ ...base, GOOGLE_CLIENT_IDS: '' }).GOOGLE_CLIENT_IDS).toEqual([]);
+  });
+
+  it('takes a comma-separated list of Google client IDs', () => {
+    const env = validateEnv({
+      ...base,
+      GOOGLE_CLIENT_IDS:
+        ' 123-web.apps.googleusercontent.com , 123-ios.apps.googleusercontent.com,',
+    });
+    expect(env.GOOGLE_CLIENT_IDS).toEqual([
+      '123-web.apps.googleusercontent.com',
+      '123-ios.apps.googleusercontent.com',
+    ]);
+  });
+
+  it('refuses something that is not a Google client ID', () => {
+    // The reversed iOS URL scheme is a common mix-up.
+    expect(() =>
+      validateEnv({ ...base, GOOGLE_CLIENT_IDS: 'com.googleusercontent.apps.123-ios' }),
+    ).toThrow(/GOOGLE_CLIENT_IDS/);
+  });
+
   it('refuses short secrets and a wrong-sized encryption key', () => {
     expect(() => validateEnv({ ...base, AUTH_ACCESS_SECRET: 'short' })).toThrow(
       /AUTH_ACCESS_SECRET/,

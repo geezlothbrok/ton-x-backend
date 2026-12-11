@@ -106,7 +106,7 @@
             }
           },
           "400": {
-            "description": "`INVALID {fields}`, `SOCIAL_FAILED`"
+            "description": "`INVALID {fields}`, `SOCIAL_FAILED`: the Google token was not accepted, or Google sign-in is not set up"
           },
           "429": {
             "description": "`CODE_LOCKED {lockedUntil}`, `RESEND_TOO_SOON {retryAfterSec}`, `RATE_LIMITED {retryAfterSec}`",
@@ -242,10 +242,13 @@
             }
           },
           "400": {
-            "description": "`INVALID {fields}`, `SOCIAL_FAILED`"
+            "description": "`INVALID {fields}`, `SOCIAL_FAILED`: the Google token was not accepted, or Google sign-in is not set up"
           },
           "401": {
             "description": "`CODE_WRONG {triesLeft}`"
+          },
+          "409": {
+            "description": "`SOCIAL_IN_USE`: the Google account is already linked to another person; nobody is signed in"
           },
           "410": {
             "description": "`CODE_EXPIRED`: ask for a new code"
@@ -327,7 +330,7 @@
             }
           },
           "400": {
-            "description": "`INVALID {fields}`, `SOCIAL_FAILED`"
+            "description": "`INVALID {fields}`, `SOCIAL_FAILED`: the Google token was not accepted, or Google sign-in is not set up"
           },
           "429": {
             "description": "`CODE_LOCKED {lockedUntil}`, `RESEND_TOO_SOON {retryAfterSec}`, `RATE_LIMITED {retryAfterSec}`",
@@ -459,10 +462,13 @@
             }
           },
           "400": {
-            "description": "`INVALID {fields}`, `SOCIAL_FAILED`"
+            "description": "`INVALID {fields}`, `SOCIAL_FAILED`: the Google token was not accepted, or Google sign-in is not set up"
           },
           "401": {
             "description": "`CODE_WRONG {triesLeft}`"
+          },
+          "409": {
+            "description": "`SOCIAL_IN_USE`: the Google account is already linked to another person; nobody is signed in"
           },
           "410": {
             "description": "`CODE_EXPIRED`: ask for a new code"

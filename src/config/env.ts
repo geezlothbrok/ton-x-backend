@@ -57,6 +57,33 @@ export const envSchema = z
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded'),
 
     /**
+     * "Continue with Google" (D-043): the OAuth client IDs a Google ID token may be meant for
+     * (its `aud`), comma-separated. The apps ask Google for tokens with the web client ID, so
+     * that one is needed; the iOS client ID may be added too. Public values, not secrets.
+     * Empty: Google sign-in is refused with SOCIAL_FAILED.
+     */
+    GOOGLE_CLIENT_IDS: z
+      .string()
+      .trim()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      )
+      .pipe(
+        z.array(
+          z
+            .string()
+            .regex(
+              /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/,
+              'are client IDs ending in .apps.googleusercontent.com',
+            ),
+        ),
+      ),
+
+    /**
      * How texts are sent (sign-in codes, the caller's booking text). `log` writes them to the
      * server log and never sends: development and tests only. `twilio` sends through Twilio
      * Programmable Messaging with the settings below.

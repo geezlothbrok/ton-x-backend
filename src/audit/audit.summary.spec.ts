@@ -177,6 +177,22 @@ describe('audit summaries (D-035)', () => {
     );
   });
 
+  it('describes Google sign-in records without the Google email', () => {
+    const google = {
+      ...base,
+      actorType: 'customer',
+      resourceType: 'user_identity',
+      resourceName: 'Google account',
+      changes: [
+        { field: 'email', label: 'Google email', after: 'ama@example.com', personal: true },
+      ],
+    };
+    expect(summaryOf({ ...google, action: 'auth.google_linked' })).toBe('Linked a Google account');
+    expect(summaryOf({ ...google, action: 'auth.google_in_use' })).toBe(
+      'Google log-in refused: that Google account belongs to someone else',
+    );
+  });
+
   it('never puts a phone number or email in the line every viewer sees', () => {
     const phone = summaryOf({
       ...base,

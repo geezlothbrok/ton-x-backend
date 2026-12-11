@@ -46,6 +46,8 @@ const WORDS: Record<string, Words> = {
   'auth.code_wrong': () => 'Typed a wrong sign-in code',
   'auth.code_locked': () => 'Sign-in locked after too many wrong codes',
   'auth.refresh_reused': () => 'A used sign-in token came back; every session was ended',
+  'auth.google_linked': () => 'Linked a Google account',
+  'auth.google_in_use': () => 'Google log-in refused: that Google account belongs to someone else',
   // Staff sign-in and accounts
   'staff.signed_in': () => 'Logged in to the dashboard',
   'staff.signed_out': () => 'Logged out of the dashboard',

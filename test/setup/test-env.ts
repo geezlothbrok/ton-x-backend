@@ -13,6 +13,9 @@ export const TEST_ENV = {
   AUTH_ACCESS_SECRET: 'test-access-secret-0123456789abcdefghijklmnop',
   AUTH_HASH_SECRET: 'test-hash-secret-0123456789abcdefghijklmnopqr',
   AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+  // Made-up Google client IDs: tokens are signed by the tests' own key (test/setup/google.ts).
+  GOOGLE_CLIENT_IDS:
+    'test-web-client.apps.googleusercontent.com,test-ios-client.apps.googleusercontent.com',
   SMS_PROVIDER: 'log',
   EMAIL_PROVIDER: 'log',
   // Pushes never leave the machine in tests, even when the dev .env sends real ones.

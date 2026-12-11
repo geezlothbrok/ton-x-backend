@@ -28,12 +28,21 @@ const codeErrors = [
       '`CODE_LOCKED {lockedUntil}`, `RESEND_TOO_SOON {retryAfterSec}`, `RATE_LIMITED {retryAfterSec}`',
     schema: apiSchema(errorBody),
   }),
-  ApiResponse({ status: 400, description: '`INVALID {fields}`, `SOCIAL_FAILED`' }),
+  ApiResponse({
+    status: 400,
+    description:
+      '`INVALID {fields}`, `SOCIAL_FAILED`: the Google token was not accepted, or Google sign-in is not set up',
+  }),
 ];
 const verifyErrors = [
   ...codeErrors,
   ApiResponse({ status: 401, description: '`CODE_WRONG {triesLeft}`' }),
   ApiResponse({ status: 410, description: '`CODE_EXPIRED`: ask for a new code' }),
+  ApiResponse({
+    status: 409,
+    description:
+      '`SOCIAL_IN_USE`: the Google account is already linked to another person; nobody is signed in',
+  }),
 ];
 
 function decorate(target: object, key: string, decorators: MethodDecorator[]) {

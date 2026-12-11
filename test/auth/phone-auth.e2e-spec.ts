@@ -72,7 +72,7 @@ describe('phone sign-in (e2e)', () => {
     expect(res.body).toMatchObject({ code: 'INVALID', fields: [{ path: 'phone' }] });
   });
 
-  it('refuses Google and Apple sign-in until they are set up', async () => {
+  it('refuses a social ticket that is not a Google token it can check', async () => {
     const res = await post('/auth/customer/code', { phone: uniquePhone(), socialTicket: 'x' });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('SOCIAL_FAILED');

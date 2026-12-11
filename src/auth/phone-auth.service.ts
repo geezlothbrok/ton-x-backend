@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
@@ -21,6 +22,11 @@ import {
   CODE_TTL_MS,
   type PhoneApp,
 } from './auth.types.js';
+import {
+  GoogleIdTokenVerifier,
+  GoogleTokenRefused,
+  type GoogleIdentity,
+} from './google-id-token.js';
 import { TokensService, type TokenPair } from './tokens.service.js';
 
 /** How many codes and checks are allowed, per phone number and per network address. */
@@ -40,6 +46,25 @@ const source = (app: PhoneApp): 'customer_app' | 'driver_app' =>
   app === 'customer' ? 'customer_app' : 'driver_app';
 const lockKey = (app: PhoneApp, phone: string) => `code:${app}:${phone}`;
 
+/** The Google account in this sign-in is already linked to another person. */
+class GoogleInUse extends Error {
+  constructor(readonly identityId: string) {
+    super('Google account linked to another person');
+  }
+}
+
+/** A Google name usable as a customer name (the profile's own rules: 2 to 80 characters). */
+function nameFromGoogle(name: string | undefined): string | undefined {
+  const n = name?.trim().slice(0, 80).trim();
+  return n && n.length >= 2 ? n : undefined;
+}
+
+/** A verified Google email usable as the profile email (lower case, like the profile's). */
+function emailFromGoogle(email: string | undefined): string | undefined {
+  const e = email?.trim().toLowerCase();
+  return e && e.length <= 254 && z.email().safeParse(e).success ? e : undefined;
+}
+
 /**
  * Sign-in with a text-message code for the customer and driver apps (D-007, D-041):
  * 6 digits, valid 5 minutes, 5 tries, a new one after 60 seconds, 15-minute lock after
@@ -56,6 +81,7 @@ export class PhoneAuthService {
     private readonly sms: SmsSender,
     private readonly tokens: TokensService,
     private readonly audit: AuditService,
+    private readonly google: GoogleIdTokenVerifier,
   ) {}
 
   async requestCode(
@@ -64,7 +90,7 @@ export class PhoneAuthService {
     socialTicket: string | undefined,
     client: ClientInfo,
   ): Promise<{ resendAfterSec: number }> {
-    if (socialTicket) throw apiError(400, 'SOCIAL_FAILED');
+    await this.googleIdentity(socialTicket);
     await this.refuseIfLocked(app, phone);
 
     const last = await this.prisma.phoneCode.findFirst({
@@ -118,7 +144,9 @@ export class PhoneAuthService {
     socialTicket: string | undefined,
     client: ClientInfo,
   ): Promise<VerifyResultFor<A>> {
-    if (socialTicket) throw apiError(400, 'SOCIAL_FAILED');
+    // Checked again here: the token is the only proof of the Google account, and it is
+    // checked before the code so a refused token never uses the code up.
+    const google = await this.googleIdentity(socialTicket);
     const hit = await this.limits.hit(
       `checks:ip:${client.ip}`,
       LIMITS.checksPerIp.limit,
@@ -171,10 +199,32 @@ export class PhoneAuthService {
     if (used.count === 0) throw apiError(410, 'CODE_EXPIRED');
 
     // signIn builds the result for the app it is given.
-    return (await this.signIn(app, phone, client)) as VerifyResultFor<A>;
+    return (await this.signIn(app, phone, client, google)) as VerifyResultFor<A>;
   }
 
-  private async signIn(app: PhoneApp, phone: string, client: ClientInfo): Promise<VerifyResult> {
+  /**
+   * The Google account behind a `socialTicket` (the app's Google ID token), or nothing when
+   * there is none. A token that is not accepted, or Google sign-in not being set up
+   * (GOOGLE_CLIENT_IDS empty), gives `400 SOCIAL_FAILED`, never the reason. Apple is not
+   * set up yet, so an Apple token is refused the same way.
+   */
+  private async googleIdentity(ticket: string | undefined): Promise<GoogleIdentity | undefined> {
+    if (!ticket) return undefined;
+    try {
+      return await this.google.verify(ticket);
+    } catch (err) {
+      const why = err instanceof GoogleTokenRefused ? err.message : 'could not check the token';
+      this.logger.warn(`Google sign-in refused: ${why}`);
+      throw apiError(400, 'SOCIAL_FAILED');
+    }
+  }
+
+  private async signIn(
+    app: PhoneApp,
+    phone: string,
+    client: ClientInfo,
+    google?: GoogleIdentity,
+  ): Promise<VerifyResult> {
     const run = () =>
       this.prisma.$transaction(async (tx) => {
         const now = new Date();
@@ -184,12 +234,95 @@ export class PhoneAuthService {
         if (!user.phoneVerifiedAt) {
           await tx.user.update({ where: { id: user.id }, data: { phoneVerifiedAt: now } });
         }
-        const profile =
+        // Before the session: a Google account that belongs to someone else stops the
+        // sign-in, and the transaction leaves nothing behind (no account, no session).
+        const linked = google
+          ? await tx.userIdentity.findUnique({
+              where: { provider_subject: { provider: 'google', subject: google.sub } },
+            })
+          : null;
+        if (linked && linked.userId !== user.id) throw new GoogleInUse(linked.id);
+
+        let profile =
           app === 'customer'
             ? ((await tx.customerProfile.findUnique({ where: { userId: user.id } })) ??
               (await tx.customerProfile.create({ data: { userId: user.id } })))
             : ((await tx.driverProfile.findUnique({ where: { userId: user.id } })) ??
               (await tx.driverProfile.create({ data: { userId: user.id } })));
+        // Decided before any Google prefill, so a new customer still sees the set-up screens,
+        // with the name and email already filled in.
+        const isNew = !profile.fullName;
+
+        if (google && !linked) {
+          const identity = await tx.userIdentity.create({
+            data: {
+              userId: user.id,
+              provider: 'google',
+              subject: google.sub,
+              email: emailFromGoogle(google.email) ?? null,
+            },
+          });
+          // A new customer's empty name and email are filled from Google; nothing a person
+          // typed is ever replaced. Driver names change only through support (D-044).
+          const prefill: { fullName?: string; email?: string } = {};
+          if (app === 'customer' && !profile.fullName) {
+            const current = profile as CustomerProfile;
+            const fullName = nameFromGoogle(google.name);
+            const email = emailFromGoogle(google.email);
+            if (fullName) prefill.fullName = fullName;
+            if (email && !current.email) prefill.email = email;
+            if (prefill.fullName || prefill.email) {
+              profile = await tx.customerProfile.update({
+                where: { userId: user.id },
+                data: prefill,
+              });
+            }
+          }
+          await this.audit.write(
+            {
+              actor: {
+                type: app,
+                id: user.id,
+                role: actorRole(app),
+                name: profile.fullName ?? `New ${app}`,
+              },
+              action: 'auth.google_linked',
+              category: 'authentication',
+              resource: { type: 'user_identity', id: identity.id, name: 'Google account' },
+              outcome: 'success',
+              source: source(app),
+              changes: [
+                ...(identity.email
+                  ? [
+                      {
+                        field: 'email',
+                        label: 'Google email',
+                        after: identity.email,
+                        personal: true,
+                      },
+                    ]
+                  : []),
+                ...(prefill.fullName
+                  ? [{ field: 'fullName', label: 'Name', after: prefill.fullName, personal: true }]
+                  : []),
+                ...(prefill.email
+                  ? [
+                      {
+                        field: 'profileEmail',
+                        label: 'Email',
+                        after: prefill.email,
+                        personal: true,
+                      },
+                    ]
+                  : []),
+              ],
+              client,
+              related: app === 'customer' ? { customerId: user.id } : { driverId: user.id },
+            },
+            tx,
+          );
+        }
+
         const tokens = await this.tokens.startSession(tx, user.id, app, client);
         await this.audit.write(
           {
@@ -215,7 +348,7 @@ export class PhoneAuthService {
               app,
               tokens: pair,
               user: customerView(user.id, phone, profile as CustomerProfile),
-              isNew: !profile.fullName,
+              isNew,
             } as const)
           : ({
               app,
@@ -224,13 +357,46 @@ export class PhoneAuthService {
             } as const);
       });
     try {
-      return await run();
+      try {
+        return await run();
+      } catch (err) {
+        // Two first sign-ins for the same new number (or the same new Google account) at
+        // the same moment: the other one saved first, so try once more and find it.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          return await run();
+        }
+        throw err;
+      }
     } catch (err) {
-      // Two first sign-ins for the same new number at the same moment: the other one made
-      // the account, so try once more and find it.
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return run();
+      if (err instanceof GoogleInUse) throw await this.refuseGoogleInUse(app, phone, err, client);
       throw err;
     }
+  }
+
+  /**
+   * `409 SOCIAL_IN_USE`: the Google account is linked to another person, so this sign-in
+   * is refused (the code was right, but no session is made). Written to the audit log as a
+   * security record: it may be someone trying another person's Google account.
+   */
+  private async refuseGoogleInUse(
+    app: PhoneApp,
+    phone: string,
+    err: GoogleInUse,
+    client: ClientInfo,
+  ) {
+    await this.audit.write({
+      actor: { type: app, role: actorRole(app), name: 'Unknown' },
+      action: 'auth.google_in_use',
+      category: 'security',
+      resource: { type: 'user_identity', id: err.identityId, name: 'Google account' },
+      outcome: 'denied',
+      reason: 'The Google account is linked to another account',
+      security: true,
+      source: source(app),
+      changes: [{ field: 'phone', label: 'Phone number', after: phone, personal: true }],
+      client,
+    });
+    return apiError(409, 'SOCIAL_IN_USE');
   }
 
   private codeHash(app: PhoneApp, phone: string, code: string) {
