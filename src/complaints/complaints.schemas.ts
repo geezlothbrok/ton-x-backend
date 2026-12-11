@@ -89,6 +89,12 @@ export const complaintDetail = complaintRow.extend({
   earlier: z.array(complaintRow),
   handlers: z.array(z.object({ id: z.string(), name: z.string() })),
   next: z.array(complaintStep),
+  /** Legal hold (D-088): while set, the complaint and its evidence are not deleted. */
+  hold: z.object({ by: z.string(), at: iso, reason: z.string() }).optional(),
+  /** When the deletion job removes it: finished and not held only. */
+  deletesOn: iso.optional(),
+  /** The viewer is an owner, who alone places or lifts a hold. */
+  canHold: z.boolean(),
 });
 
 export const complaintList = z.object({
@@ -195,6 +201,7 @@ export const staffMessageBody = z.object({ to: messageTo, text: z.string().max(2
 export const noteBody = z.object({ text: z.string().max(2000) });
 export const levelBody = z.object({ urgent: z.boolean() });
 export const flagBody = z.object({ reason: z.string().max(500) });
+export const holdBody = z.object({ reason: z.string().max(500) });
 export const categoryBody = z.object({
   role: partyRole,
   label: z.string().max(60),

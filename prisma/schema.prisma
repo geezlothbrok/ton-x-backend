@@ -36,18 +36,18 @@ enum AppKind {
 }
 
 model User {
-  id              String    @id @default(uuid(7)) @db.Uuid
+  id               String    @id @default(uuid(7)) @db.Uuid
   /// E.164 ("+233245550142"). Unique while set; cleared when the account is deleted.
-  phone           String?   @unique
-  phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  phone            String?   @unique
+  phoneVerifiedAt  DateTime? @map("phone_verified_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// Account deleted by the person (DDelete): personal details are erased, the row stays
   /// so trips and payments keep their history.
-  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(3)
   /// The driver's name, kept when they delete their driver account so staff still see who
   /// drove their old trips (D-081). Never shown to customers.
-  formerDriverName String?  @map("former_driver_name")
+  formerDriverName String?   @map("former_driver_name")
 
   customer      CustomerProfile?
   driver        DriverProfile?
@@ -608,6 +608,7 @@ model Staff {
   feesReceived     DriverFeeStatement[] @relation("FeeReceivedBy")
   messagesSent     StaffMessage[]
   complaintsHeld   Complaint[]          @relation("ComplaintAssignee")
+  legalHolds       Complaint[]          @relation("ComplaintHeldBy")
   complaintEvents  ComplaintEvent[]
   complaintSent    ComplaintMessage[]
   complaintNotes   ComplaintNote[]
@@ -1679,12 +1680,18 @@ model Complaint {
   createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   /// Changed by every action; staff status changes send the one they saw (409 otherwise).
   updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Legal hold (D-088): only an owner places or lifts it; while set, the 21-day deletion
+  /// of a finished complaint and its evidence waits.
+  heldAt      DateTime?       @map("held_at") @db.Timestamptz(3)
+  heldById    String?         @map("held_by_id") @db.Uuid
+  holdReason  String?         @map("hold_reason")
 
   from     User               @relation("ComplaintFrom", fields: [fromId], references: [id], onDelete: Restrict)
   about    User?              @relation("ComplaintAbout", fields: [aboutId], references: [id], onDelete: Restrict)
   category ComplaintCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   booking  Booking?           @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   assignee Staff?             @relation("ComplaintAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  heldBy   Staff?             @relation("ComplaintHeldBy", fields: [heldById], references: [id], onDelete: SetNull)
   events   ComplaintEvent[]
   messages ComplaintMessage[]
   notes    ComplaintNote[]

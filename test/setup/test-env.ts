@@ -38,4 +38,5 @@ export const TEST_ENV = {
   READ_CATCH_UP_MS: '0',
   // Reminders would land in other files' drivers; the tests call the sweeps themselves.
   REMINDERS: 'off',
+  RETENTION: 'off',
 } as const;

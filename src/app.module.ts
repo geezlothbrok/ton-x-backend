@@ -45,6 +45,7 @@ import { RoadRulesModule } from './road-rules/road-rules.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { ReceiptsModule } from './receipts/receipts.module.js';
 import { RemindersModule } from './reminders/reminders.module.js';
+import { RetentionModule } from './retention/retention.module.js';
 import { TrackingModule } from './tracking/tracking.module.js';
 
 /**
@@ -110,6 +111,7 @@ import { TrackingModule } from './tracking/tracking.module.js';
     TrackingModule,
     ReceiptsModule,
     RemindersModule,
+    RetentionModule,
   ],
 })
 export class AppModule {}

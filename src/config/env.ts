@@ -272,6 +272,11 @@ export const envSchema = z
      */
     REMINDERS: z.enum(['on', 'off']).default('on'),
     /**
+     * The deletion job (D-088): finished complaints 21 days on (unless held) and audit
+     * records after 90 days. `off` in the e2e tests, which call the sweep themselves.
+     */
+    RETENTION: z.enum(['on', 'off']).default('on'),
+    /**
      * On shutdown, how long readiness reports "draining" before the copy stops taking
      * requests, so the load balancer moves traffic away first. 0 in development.
      */

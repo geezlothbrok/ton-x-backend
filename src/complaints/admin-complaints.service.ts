@@ -36,6 +36,7 @@ import type {
   StatusBody,
 } from './complaints.schemas.js';
 import { PERSON, personName, staffBlocked } from './people.js';
+import { complaintDeletesOn } from '../retention/retention.rules.js';
 
 type Tx = Prisma.TransactionClient;
 type Row = z.infer<typeof complaintRow>;
@@ -70,6 +71,7 @@ const DETAIL_INCLUDE = {
     include: { staff: { select: { fullName: true } } },
   },
   _count: { select: { photos: true } },
+  heldBy: { select: { fullName: true } },
   booking: {
     select: {
       number: true,
@@ -111,7 +113,7 @@ function rowOf(c: RowData): Row {
 }
 
 /** Related ids for audit records: the people and the trip. */
-function relatedOf(c: {
+export function relatedOf(c: {
   fromId: string;
   fromRole: PartyRoleName;
   aboutId: string | null;
@@ -270,6 +272,13 @@ export class AdminComplaintsService {
         : sender === 'about' && c.aboutRole
           ? personName(c.about, c.aboutRole)
           : personName(c.from, c.fromRole);
+    const deletesOn = complaintDeletesOn({
+      finished: !isOpenStatus(c.status),
+      held: !!c.heldAt,
+      createdAt: c.createdAt,
+      lastEventAt: c.events.at(-1)?.at,
+      lastMessageAt: c.messages.at(-1)?.at,
+    });
     return {
       ...rowOf(c),
       description: c.description,
@@ -310,6 +319,15 @@ export class AdminComplaintsService {
       earlier: earlier.map(rowOf),
       handlers,
       next: stepsFor(c.status, viewer.permissions),
+      ...(c.heldAt && {
+        hold: {
+          by: c.heldBy?.fullName ?? 'TON X',
+          at: c.heldAt.toISOString(),
+          reason: c.holdReason ?? '',
+        },
+      }),
+      ...(deletesOn && { deletesOn: deletesOn.toISOString() }),
+      canHold: viewer.role === 'owner',
     };
   }
 
@@ -652,6 +670,63 @@ export class AdminComplaintsService {
           },
         ],
       });
+    });
+    return this.detail(staff, id);
+  }
+
+  /**
+   * Legal hold (D-088): only an owner places or lifts it, with a reason; both are audit
+   * records. Anyone else is refused with a security record. Placing it does not change
+   * the complaint's status or `updatedAt`, so nobody's status change is turned away.
+   */
+  async hold(staff: Staff, idOrRef: string, on: boolean, reasonRaw: string, client: ClientInfo) {
+    const id = await this.idOf(idOrRef);
+    if (staff.role !== 'owner') {
+      const seen = await this.prisma.complaint.findUniqueOrThrow({ where: { id } });
+      await this.audit.write({
+        actor: staffActor(staff),
+        action: 'access.denied',
+        category: 'security',
+        resource: { type: 'complaint', id, name: String(seen.reference) },
+        outcome: 'denied',
+        reason: on ? 'Only an owner places a legal hold' : 'Only an owner lifts a legal hold',
+        security: true,
+        source: 'admin_dashboard',
+        client,
+        related: { staffId: staff.id },
+      });
+      throw apiError(403, 'NOT_ALLOWED');
+    }
+    const reason = reasonRaw.trim();
+    if (!reason) throw apiError(422, 'REASON_NEEDED');
+    await this.prisma.$transaction(async (tx) => {
+      const c = await this.locked(tx, id);
+      if (on && c.heldAt) throw apiError(409, 'ALREADY_HELD');
+      if (!on && !c.heldAt) throw apiError(409, 'NOT_HELD');
+      await tx.complaint.update({
+        where: { id },
+        data: on
+          ? { heldAt: new Date(), heldById: staff.id, holdReason: reason, updatedAt: c.updatedAt }
+          : { heldAt: null, heldById: null, holdReason: null, updatedAt: c.updatedAt },
+      });
+      await this.record(
+        tx,
+        staff,
+        c,
+        on ? 'complaint.hold_placed' : 'complaint.hold_lifted',
+        client,
+        {
+          reason,
+          changes: [
+            {
+              field: 'hold',
+              label: 'Legal hold',
+              before: on ? 'None' : 'Held',
+              after: on ? 'Held' : 'None',
+            },
+          ],
+        },
+      );
     });
     return this.detail(staff, id);
   }

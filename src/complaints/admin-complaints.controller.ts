@@ -29,6 +29,7 @@ import {
   complaintQuery,
   evidenceOpen,
   flagBody,
+  holdBody,
   levelBody,
   noteBody,
   plateResult,
@@ -210,6 +211,50 @@ export class AdminComplaintsController {
     @Client() client: ClientInfo,
   ): Promise<z.infer<typeof evidenceOpen>> {
     return this.desk.openEvidence(auth.staff, id, client);
+  }
+
+  @Post(':id/hold')
+  @HttpCode(200)
+  @RequirePermission('complaints.view')
+  @ApiOperation({
+    summary: 'Place a legal hold (owners only): the complaint and its evidence are kept',
+    description:
+      'Stops the deletion 21 days after the complaint is finished (D-088). Recorded in the audit log with the reason.',
+  })
+  @ApiBody({ schema: apiSchema(holdBody) })
+  @ApiResponse({ status: 403, description: '`NOT_ALLOWED` (not an owner)' })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({ status: 409, description: '`ALREADY_HELD`' })
+  @ApiResponse({ status: 422, description: '`REASON_NEEDED`' })
+  @Returns(complaintDetail)
+  hold(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Body(new ZodPipe(holdBody)) body: z.infer<typeof holdBody>,
+    @Client() client: ClientInfo,
+  ): Promise<Detail> {
+    return this.desk.hold(auth.staff, id, true, body.reason, client);
+  }
+
+  @Post(':id/hold/lift')
+  @HttpCode(200)
+  @RequirePermission('complaints.view')
+  @ApiOperation({
+    summary: 'Lift the legal hold (owners only); the 21 days count from the last change',
+  })
+  @ApiBody({ schema: apiSchema(holdBody) })
+  @ApiResponse({ status: 403, description: '`NOT_ALLOWED` (not an owner)' })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({ status: 409, description: '`NOT_HELD`' })
+  @ApiResponse({ status: 422, description: '`REASON_NEEDED`' })
+  @Returns(complaintDetail)
+  liftHold(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Body(new ZodPipe(holdBody)) body: z.infer<typeof holdBody>,
+    @Client() client: ClientInfo,
+  ): Promise<Detail> {
+    return this.desk.hold(auth.staff, id, false, body.reason, client);
   }
 
   @Post(':id/flag-truck')
