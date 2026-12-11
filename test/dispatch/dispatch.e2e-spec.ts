@@ -289,7 +289,8 @@ describe('dispatch (e2e)', () => {
       id,
       status: 'to_pickup',
       driver: { name: 'Kofi Mensah', firstName: 'Kofi', initials: 'KM', tripCount: 0 },
-      vehicle: { plate: a.plate },
+      // The truck's description on the driver profile.
+      vehicle: { plate: a.plate, colour: 'White', year: 2018, maxLoadKg: 1500 },
     });
     expect(trip.body.pin).toMatch(/^\d{4}$/);
     expect((await a.as.get('/drivers/me/trip').expect(200)).body.id).toBe(id);

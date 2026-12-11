@@ -18723,13 +18723,29 @@
                         },
                         "image": {
                           "type": "string"
+                        },
+                        "colour": {
+                          "type": "string"
+                        },
+                        "year": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "maxLoadKg": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "truckTypeId",
                         "name",
                         "plate",
-                        "image"
+                        "image",
+                        "colour",
+                        "year",
+                        "maxLoadKg"
                       ],
                       "additionalProperties": false
                     },

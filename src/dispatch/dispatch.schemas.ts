@@ -231,6 +231,10 @@ export const customerTripView = z.object({
     name: z.string(),
     plate: z.string(),
     image: z.string(),
+    /** The truck's description on the driver profile ("White 2019, carries up to 5000 kg"). */
+    colour: z.string(),
+    year: z.number().int(),
+    maxLoadKg: z.number().int(),
   }),
   pickup: customerPlace,
   dropoff: customerPlace,
