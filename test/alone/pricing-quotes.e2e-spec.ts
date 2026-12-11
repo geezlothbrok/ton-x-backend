@@ -224,6 +224,8 @@ describe('pricing and quotes (e2e)', () => {
       .expect(200);
     // The design's trip: Abossey Okai to Community 1 Market, 31 km, 55 min.
     expect(res.body).toMatchObject({ distanceKm: 31, durationMin: 55, estimate: true });
+    // The estimate has no road line: the price screen draws straight lines (D-076).
+    expect(res.body).not.toHaveProperty('routePolyline');
     expect(res.body.quoteId).toMatch(/^q_/);
     const kia = await ctx.prisma.truckType.findFirstOrThrow({ where: { name: 'Kia Bongo' } });
     // 80 + 31 × 9 + 2 helpers × 50
@@ -236,6 +238,38 @@ describe('pricing and quotes (e2e)', () => {
     // The quote is kept for the booking (step 2), for this customer only.
     const saved = await ctx.redis.get(`quote:${res.body.quoteId as string}`);
     expect(JSON.parse(saved!)).toMatchObject({ userId: customer.userId, distanceKm: 31 });
+  });
+
+  it('sends the road line with the quote when the route has one (D-076)', async () => {
+    // With Google, the one request that measures the road also gives its line, and the
+    // route is kept in Redis with it. Tests never reach Google (MAPS_PROVIDER=estimate),
+    // so the kept route is put there as Google's answer leaves it.
+    const pickup = { latitude: 5.5712, longitude: -0.2101 };
+    const dropoff = { latitude: 5.6201, longitude: -0.1702 };
+    const line = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
+    const key = `route:${[pickup, dropoff]
+      .map((p) => `${p.latitude.toFixed(4)},${p.longitude.toFixed(4)}`)
+      .join('|')}`;
+    await ctx.redis.set(
+      key,
+      JSON.stringify({ distanceM: 12_600, durationS: 1_560, estimate: false, polyline: line }),
+      'EX',
+      60,
+    );
+    try {
+      const res = await customer.as.post('/quotes').send({ pickup, dropoff }).expect(200);
+      expect(res.body).toMatchObject({
+        distanceKm: 13,
+        durationMin: 26,
+        estimate: false,
+        routePolyline: line,
+      });
+      // The booking reads the saved quote, which does not keep the line.
+      const saved = await ctx.redis.get(`quote:${res.body.quoteId as string}`);
+      expect(JSON.parse(saved!)).not.toHaveProperty('routePolyline');
+    } finally {
+      await ctx.redis.del(key);
+    }
   });
 
   it('refuses points outside Ghana, too many stops or helpers, and other apps', async () => {

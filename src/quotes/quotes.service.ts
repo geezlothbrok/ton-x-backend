@@ -15,7 +15,10 @@ import { SettingsService } from '../settings/settings.service.js';
 
 /** A booking can use a quote's prices for this long (D-049). */
 export const QUOTE_SECONDS = 15 * 60;
-/** Road routes are kept this long, so moving a pin back and forth costs one lookup. */
+/**
+ * Road routes (with their road line) are kept this long, so moving a pin back and forth
+ * costs one lookup.
+ */
 const ROUTE_SECONDS = 10 * 60;
 /**
  * An estimate is kept only a minute: with Google it means Google did not answer, and the
@@ -109,6 +112,8 @@ export class QuotesService {
       distanceKm,
       durationMin,
       estimate: route.estimate,
+      // Google's road line came with the distance, in the same request (D-076).
+      ...(route.polyline && { routePolyline: route.polyline }),
       prices: Object.fromEntries(
         Object.entries(prices).map(([id, p]) => [
           id,

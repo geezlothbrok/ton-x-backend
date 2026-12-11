@@ -7,7 +7,6 @@ import {
   GooglePlacesProvider,
   GoogleRoutingProvider,
   NEARBY_FIELDS,
-  ROUTES_FIELDS,
   SHAPE_FIELDS,
   type MapsCache,
 } from './google.js';
@@ -88,21 +87,32 @@ function expectKeyNotLogged() {
 }
 
 describe('Google routes', () => {
-  it('asks the Routes API for distance and time only, driving without traffic', async () => {
+  it('asks the Routes API for distance, time and the road line in one request, without traffic', async () => {
     const calls = mockFetch(() => ({
       status: 200,
-      body: { routes: [{ distanceMeters: 27_412, duration: '2245s' }] },
+      body: {
+        routes: [
+          { distanceMeters: 27_412, duration: '2245s', polyline: { encodedPolyline: 'line_1' } },
+        ],
+      },
     }));
     const routing = new GoogleRoutingProvider(new GoogleMapsClient(KEY));
     const route = await routing.route([ACCRA, KANESHIE, TEMA]);
 
-    expect(route).toEqual({ distanceM: 27_412, durationS: 2245, estimate: false });
+    expect(route).toEqual({
+      distanceM: 27_412,
+      durationS: 2245,
+      estimate: false,
+      polyline: 'line_1',
+    });
+    // One request per route: the line costs no second call (D-076).
     expect(calls).toHaveLength(1);
     const [c] = calls;
     expect(c.method).toBe('POST');
     expect(c.url).toBe('https://routes.googleapis.com/directions/v2:computeRoutes');
-    expect(c.headers['X-Goog-FieldMask']).toBe(ROUTES_FIELDS);
-    expect(ROUTES_FIELDS).toBe('routes.distanceMeters,routes.duration');
+    // Distance, time and the line, no traffic: a Compute Routes Essentials request.
+    expect(c.headers['X-Goog-FieldMask']).toBe(SHAPE_FIELDS);
+    expect(c.body).not.toHaveProperty('extraComputations');
     expectKeyInHeaderOnly(calls);
     expect(c.body).toEqual({
       origin: { location: { latLng: ACCRA } },
@@ -123,6 +133,17 @@ describe('Google routes', () => {
       durationS: 0,
       estimate: false,
     });
+  });
+
+  it('gives the route without a line when Google sends none', async () => {
+    mockFetch(() => ({
+      status: 200,
+      body: { routes: [{ distanceMeters: 9_120, duration: '960s', polyline: {} }] },
+    }));
+    const routing = new GoogleRoutingProvider(new GoogleMapsClient(KEY));
+    const route = await routing.route([ACCRA, TEMA]);
+    expect(route).toEqual({ distanceM: 9_120, durationS: 960, estimate: false });
+    expect(route).not.toHaveProperty('polyline');
   });
 
   it('falls back to the estimate, with a warning, when Google fails', async () => {

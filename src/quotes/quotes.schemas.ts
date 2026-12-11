@@ -48,6 +48,12 @@ export const quoteView = z.object({
   durationMin: z.number().int(),
   /** True while the development stand-in guesses road distances. */
   estimate: z.boolean(),
+  /**
+   * The road line from the pickup through the stops to the drop-off, Google's encoded
+   * polyline (precision 5), for the price screen's map (D-076). Left out with the estimate
+   * or when Google did not answer: the app then draws straight lines between the points.
+   */
+  routePolyline: z.string().optional(),
   /** Fare per truck type id, for every type customers can book now. */
   prices: z.record(z.string(), fare),
   /**

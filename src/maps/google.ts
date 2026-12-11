@@ -9,8 +9,9 @@ import { EstimateRoutingProvider, RoutingProvider, type RoadShape, type Route } 
  * - Routes API (computeRoutes), driving, without live traffic: fares use the road distance
  *   only, so the cheaper "Essentials" request is enough. On any failure the quote still
  *   goes through on the estimate (straight line × 1.18, `estimate: true`), with a warning.
- *   Trip maps ask for the road line too (D-076), still an Essentials request; on failure
- *   there is no line and the apps draw straight segments.
+ *   The road line comes in the same request (D-076), still an Essentials request: quotes
+ *   send it to the price screen, trip maps draw it. On failure there is no line and the
+ *   apps draw straight segments.
  * - Places API (New): autocomplete limited to Ghana, then each suggestion's coordinates.
  *   On failure the search is empty and the pin lookup knows nothing (callers already show
  *   "Pinned spot"), with a warning.
@@ -28,12 +29,12 @@ export interface MapsCache {
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const PLACES_URL = 'https://places.googleapis.com/v1';
 
-/** Only what Route uses: road distance and driving time. */
-export const ROUTES_FIELDS = 'routes.distanceMeters,routes.duration';
 /**
- * A trip map's road line (D-076), with its distance and time. `routes.polyline` is not a
- * Pro or Enterprise field (only traffic on the line is, and it is not asked for), so this
- * stays a Compute Routes Essentials request, like ROUTES_FIELDS.
+ * Road distance, driving time and the road line (D-076), for quotes (`route`, the price
+ * screen draws the line) and trip maps (`shape`): one request gives all three. Billing is
+ * by the fields asked for, and `routes.polyline` is not a Pro or Enterprise field (only
+ * traffic on the line is, and it is not asked for), so this is a Compute Routes
+ * Essentials request, the same price as distance and time alone.
  */
 export const SHAPE_FIELDS = 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline';
 /** The suggestion's id and its two lines of text. */
@@ -136,10 +137,16 @@ export class GoogleRoutingProvider extends RoutingProvider {
 
   override readonly roadShapes = true;
 
+  /** Distance and time, with the road line when Google sends one (the same request). */
   async route(points: LatLng[]): Promise<Route> {
     try {
-      const r = await this.compute(points, ROUTES_FIELDS);
-      return { distanceM: r.distanceM, durationS: r.durationS, estimate: false };
+      const r = await this.compute(points);
+      return {
+        distanceM: r.distanceM,
+        durationS: r.durationS,
+        estimate: false,
+        ...(r.polyline && { polyline: r.polyline }),
+      };
     } catch (e) {
       this.logger.warn(
         `Google route failed (${why(e)}); using the estimate for ${points.length} points`,
@@ -151,7 +158,7 @@ export class GoogleRoutingProvider extends RoutingProvider {
   /** The road line for a trip map (D-076); null when Google does not answer. */
   override async shape(points: LatLng[]): Promise<RoadShape | null> {
     try {
-      const r = await this.compute(points, SHAPE_FIELDS);
+      const r = await this.compute(points);
       if (!r.polyline) throw new GoogleMapsError('no road line in the answer');
       return { polyline: r.polyline, distanceM: r.distanceM, durationS: r.durationS };
     } catch (e) {
@@ -160,8 +167,8 @@ export class GoogleRoutingProvider extends RoutingProvider {
     }
   }
 
-  /** One computeRoutes request: driving, no live traffic (Essentials). */
-  private async compute(points: LatLng[], fieldMask: string) {
+  /** One computeRoutes request: driving, no live traffic, SHAPE_FIELDS (Essentials). */
+  private async compute(points: LatLng[]) {
     const res = await this.client.request<{
       routes?: {
         distanceMeters?: number;
@@ -169,7 +176,7 @@ export class GoogleRoutingProvider extends RoutingProvider {
         polyline?: { encodedPolyline?: string };
       }[];
     }>(ROUTES_URL, {
-      fieldMask,
+      fieldMask: SHAPE_FIELDS,
       timeoutMs: ROUTE_TIMEOUT_MS,
       body: {
         origin: waypoint(points[0]),
