@@ -21,6 +21,9 @@ export const TEST_ENV = {
   // Pushes never leave the machine in tests, even when the dev .env sends real ones.
   PUSH_PROVIDER: 'log',
   FCM_SERVICE_ACCOUNT_FILE: '',
+  // Distances and place search never reach Google in tests, even when the dev .env has a key.
+  MAPS_PROVIDER: 'estimate',
+  GOOGLE_MAPS_API_KEY: '',
   ADMIN_APP_URL: 'http://localhost:5173',
   COOKIE_SECURE: 'false',
   // Lets each test file use its own X-Forwarded-For address, so rate limits stay per file.

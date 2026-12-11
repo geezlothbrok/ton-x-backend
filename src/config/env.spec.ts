@@ -109,6 +109,45 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...prod, ...google })).toThrow(/needs both Apple/);
   });
 
+  it('uses the distance estimate by default, but refuses it in production', () => {
+    expect(validateEnv(base).MAPS_PROVIDER).toBe('estimate');
+    expect(() => validateEnv({ ...base, NODE_ENV: 'production' })).toThrow(
+      /MAPS_PROVIDER: "estimate" guesses road distances/,
+    );
+  });
+
+  it('takes Google maps with its key, and needs the key', () => {
+    const key = `AIza${'k'.repeat(35)}`;
+    const env = validateEnv({ ...base, MAPS_PROVIDER: 'google', GOOGLE_MAPS_API_KEY: key });
+    expect(env.MAPS_PROVIDER).toBe('google');
+    expect(env.GOOGLE_MAPS_API_KEY).toBe(key);
+    expect(() => validateEnv({ ...base, MAPS_PROVIDER: 'google' })).toThrow(
+      /GOOGLE_MAPS_API_KEY: MAPS_PROVIDER "google" needs GOOGLE_MAPS_API_KEY/,
+    );
+    expect(() =>
+      validateEnv({ ...base, MAPS_PROVIDER: 'google', GOOGLE_MAPS_API_KEY: '' }),
+    ).toThrow(/needs GOOGLE_MAPS_API_KEY/);
+    // A key that is not a Google API key, and the message does not repeat it.
+    expect(() =>
+      validateEnv({ ...base, MAPS_PROVIDER: 'google', GOOGLE_MAPS_API_KEY: 'not-a-key-123' }),
+    ).toThrow(/GOOGLE_MAPS_API_KEY: is a Google API key/);
+    expect(() =>
+      validateEnv({ ...base, MAPS_PROVIDER: 'google', GOOGLE_MAPS_API_KEY: 'not-a-key-123' }),
+    ).not.toThrow(/not-a-key-123/);
+    // Allowed in production (the other production checks are not about maps).
+    expect(() =>
+      validateEnv({
+        ...base,
+        NODE_ENV: 'production',
+        MAPS_PROVIDER: 'google',
+        GOOGLE_MAPS_API_KEY: key,
+      }),
+    ).not.toThrow(/MAPS_PROVIDER|GOOGLE_MAPS_API_KEY/);
+    // A key with the estimate is fine (kept for a later switch).
+    expect(validateEnv({ ...base, GOOGLE_MAPS_API_KEY: key }).MAPS_PROVIDER).toBe('estimate');
+    expect(() => validateEnv({ ...base, MAPS_PROVIDER: 'mapbox' })).toThrow(/MAPS_PROVIDER/);
+  });
+
   it('refuses an insecure staff cookie in production', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production', COOKIE_SECURE: 'false' })).toThrow(
       /COOKIE_SECURE/,

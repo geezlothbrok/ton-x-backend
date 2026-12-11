@@ -149,10 +149,21 @@ export const envSchema = z
 
     /**
      * Road distances and place search. `estimate` is the development stand-in (straight
-     * line × 1.18, the designs' place list) and is refused in production; Google Maps
-     * Platform is added when its key exists (D-049).
+     * line × 1.18, the designs' place list) and is refused in production. `google` uses the
+     * Google Maps Platform Routes API and Places API (New) with GOOGLE_MAPS_API_KEY.
      */
-    MAPS_PROVIDER: z.enum(['estimate']).default('estimate'),
+    MAPS_PROVIDER: z.enum(['estimate', 'google']).default('estimate'),
+    /**
+     * Google Maps Platform server key (Routes API and Places API (New) enabled). Sent only in
+     * a request header, never logged. Restrict it to those two APIs (and the server's
+     * address) in the Google Cloud console. Never commit it.
+     */
+    GOOGLE_MAPS_API_KEY: z
+      .string()
+      .trim()
+      .regex(/^AIza[0-9A-Za-z_-]{35}$/, 'is a Google API key (AIza followed by 35 characters)')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
 
     /**
      * How push notifications are sent (D-056, D-057). `log` writes them to the server log and
@@ -325,6 +336,12 @@ export const envSchema = z
           message: '"twilio" needs TWILIO_FROM or TWILIO_MESSAGING_SERVICE_SID',
         });
     }
+    if (env.MAPS_PROVIDER === 'google' && !env.GOOGLE_MAPS_API_KEY)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_MAPS_API_KEY'],
+        message: 'MAPS_PROVIDER "google" needs GOOGLE_MAPS_API_KEY',
+      });
     if (env.NODE_ENV !== 'production') return;
     if (env.SMS_PROVIDER === 'log') {
       ctx.addIssue({

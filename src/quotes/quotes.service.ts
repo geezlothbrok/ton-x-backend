@@ -17,6 +17,11 @@ import { SettingsService } from '../settings/settings.service.js';
 export const QUOTE_SECONDS = 15 * 60;
 /** Road routes are kept this long, so moving a pin back and forth costs one lookup. */
 const ROUTE_SECONDS = 10 * 60;
+/**
+ * An estimate is kept only a minute: with Google it means Google did not answer, and the
+ * next quote should ask again rather than repeat the guess for 10 minutes.
+ */
+const ESTIMATE_SECONDS = 60;
 /** Quotes per customer per 10 minutes: every pin move asks again. */
 const QUOTES_PER_10_MIN = 120;
 
@@ -167,7 +172,12 @@ export class QuotesService {
     const cached = await this.redis.get(key);
     if (cached) return JSON.parse(cached) as Route;
     const route = await this.routing.route(points);
-    await this.redis.set(key, JSON.stringify(route), 'EX', ROUTE_SECONDS);
+    await this.redis.set(
+      key,
+      JSON.stringify(route),
+      'EX',
+      route.estimate ? ESTIMATE_SECONDS : ROUTE_SECONDS,
+    );
     return route;
   }
 }
