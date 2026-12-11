@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import type { z } from 'zod';
 import { staffDriverName } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
@@ -104,6 +105,7 @@ export class AdminFeesService {
     private readonly ledger: FeesLedger,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly modules: ModuleRef,
   ) {}
 
   /** The driver's reminder; one per statement per day. */
@@ -242,7 +244,7 @@ export class AdminFeesService {
   ) {
     const reason = reasonRaw.trim();
     if (!reason) throw apiError(422, 'REASON_NEEDED');
-    return this.prisma.$transaction(async (tx) => {
+    const done = await this.prisma.$transaction(async (tx) => {
       const found = await this.find(tx, ref);
       await tx.$queryRaw`
         SELECT 1 FROM driver_fee_statements WHERE driver_id = ${found.driverId}::uuid FOR UPDATE`;
@@ -303,12 +305,28 @@ export class AdminFeesService {
         },
         tx,
       );
-      this.notifications.kick();
-      return feeOf(
-        await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: r.id }, include }),
-        now,
-      );
+      return {
+        driverId: r.driverId,
+        locked,
+        fee: feeOf(
+          await tx.driverFeeStatement.findUniqueOrThrow({ where: { id: r.id }, include }),
+          now,
+        ),
+      };
     });
+    this.notifications.kick();
+    // Late again: offline now (owner, D-090), unless on a trip; the dispatch sweep takes
+    // them offline once the trip is over. Looked up here, as dispatch depends on money.
+    if (done.locked) await this.takeOfflineIfFree(done.driverId);
+    return done.fee;
+  }
+
+  private async takeOfflineIfFree(driverId: string) {
+    const { DispatchService } = await import('../dispatch/dispatch.service.js');
+    const { PresenceService } = await import('../dispatch/presence.service.js');
+    const dispatch = this.modules.get(DispatchService, { strict: false });
+    if (await dispatch.currentTrip(this.prisma, driverId)) return;
+    await this.modules.get(PresenceService, { strict: false }).takeOffline(driverId);
   }
 
   /** "Remind": once a day, for fees still owed; the driver gets an alert and a list entry. */

@@ -839,7 +839,12 @@ export class DispatchService implements OnModuleInit {
           -- Blocked while on a trip (D-030): offline once that trip is over.
           OR EXISTS (SELECT 1 FROM account_blocks ab WHERE ab.user_id = p.driver_id
             AND ab.scope = 'driver' AND ab.lifted_at IS NULL
-            AND (ab.until IS NULL OR ab.until > now())))
+            AND (ab.until IS NULL OR ab.until > now()))
+          -- Late again after staff did not find the payment, while on a trip (D-090).
+          OR EXISTS (SELECT 1 FROM driver_fee_statements f WHERE f.driver_id = p.driver_id
+            AND f.not_found_at IS NOT NULL AND f.reported_at IS NULL AND f.received_at IS NULL
+            AND f.carried_into_id IS NULL AND f.amount_p > 0
+            AND f.due_on < (now() AT TIME ZONE 'UTC')::date))
         AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
           AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
           AND (x.pickup_at IS NULL OR x.pickup_at < now() + make_interval(mins => ${LATER_CURRENT_MINUTES})))`;

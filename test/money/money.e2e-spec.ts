@@ -266,8 +266,8 @@ describe('money (e2e)', () => {
       .post('/drivers/me/fees/payments')
       .send({ transactionId: id, amount: owed })
       .expect(200);
+    // Online with the payment waiting for staff.
     await online(d).expect(200);
-    await d.as.post('/drivers/me/offline').expect(200);
     // The older (late) week first.
     const rows = (await adminFees(d.name)).rows
       .filter((r) => r.status === 'to_check')
@@ -285,6 +285,10 @@ describe('money (e2e)', () => {
         .expect(200)
     ).body as { status: string; notFound?: { momoId: string } };
     expect(back.status).toBe('late');
+    // Late again: taken offline at once (D-090).
+    expect(
+      (await ctx.prisma.driverPresence.findUniqueOrThrow({ where: { driverId: d.userId } })).online,
+    ).toBe(false);
     expect(back.notFound).toMatchObject({ momoId: id });
     // Every week the report covered goes back.
     expect((await adminFees(d.name)).rows.map((r) => r.status).sort()).toEqual(['late', 'owing']);
