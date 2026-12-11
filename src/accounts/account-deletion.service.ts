@@ -96,6 +96,13 @@ export class AccountDeletionService {
             data: { activePlate: null, retiredAt: new Date() },
           });
         }
+        // Staff still see who drove the old trips (owner, D-081); customers see "Former driver".
+        if (user.driver?.fullName) {
+          await tx.user.update({
+            where: { id: userId },
+            data: { formerDriverName: user.driver.fullName },
+          });
+        }
         await tx.driverProfile.deleteMany({ where: { userId } });
       }
 

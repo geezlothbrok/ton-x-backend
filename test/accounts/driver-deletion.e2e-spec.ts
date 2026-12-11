@@ -10,7 +10,8 @@ const tag = () => randomBytes(3).toString('hex');
 
 /**
  * A driver with past trips deletes their account (D-055 item 11): finished trips stay for
- * the records and the customer's history as "Former driver"; a trip under way refuses it.
+ * the records and the customer's history as "Former driver" (staff still see the name,
+ * D-081); a trip under way refuses it.
  */
 describe('deleting a driver account with past trips (e2e)', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
@@ -197,24 +198,25 @@ describe('deleting a driver account with past trips (e2e)', () => {
     }[];
     expect(past.find((t) => t.id === done.tripId)).toMatchObject({ listStatus: 'delivered' });
 
-    // Staff still read the trip, its cash and its fee week.
+    // Staff still read the trip, its cash and its fee week, with the driver's name (D-081).
+    const former = `${d.name} (former driver)`;
+    expect(b.driver).toMatchObject({ formerDriverName: d.name });
     const admin = await staff.get(`/admin/bookings/${done.tripId}`).expect(200);
     expect(admin.body).toMatchObject({
       id: done.tripId,
-      driver: { id: d.userId, name: 'Former driver', phone: '', plate: d.plate },
+      driver: { id: d.userId, name: former, phone: '', plate: d.plate },
       money: { cashToCollect: 450 },
     });
-    expect(JSON.stringify(admin.body)).not.toContain(d.name);
     const payments = await staff
       .get('/admin/payments')
       .query({ day: new Date().toISOString().slice(0, 10), q: done.tripId })
       .expect(200);
     expect(payments.body.rows).toEqual([
-      expect.objectContaining({ tripId: done.tripId, driver: 'Former driver', cash: 450 }),
+      expect.objectContaining({ tripId: done.tripId, driver: former, cash: 450 }),
     ]);
     const feeRows = await staff.get('/admin/fees').query({ q: reference }).expect(200);
     expect(feeRows.body.rows).toEqual([
-      expect.objectContaining({ id: reference, driver: 'Former driver', status: 'received' }),
+      expect.objectContaining({ id: reference, driver: former, status: 'received' }),
     ]);
 
     const record = await ctx.prisma.auditEvent.findFirst({
@@ -233,7 +235,7 @@ describe('deleting a driver account with past trips (e2e)', () => {
     await d.as.delete('/drivers/me').expect(200);
     await both.as.get('/customers/me').expect(200);
     const admin = await staff.get(`/admin/bookings/${done.tripId}`).expect(200);
-    expect(admin.body.driver).toMatchObject({ name: 'Former driver', phone: '' });
+    expect(admin.body.driver).toMatchObject({ name: `${d.name} (former driver)`, phone: '' });
     expect(JSON.stringify(admin.body)).not.toContain(both.phone);
   });
 

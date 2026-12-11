@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
-import { tripDriverName } from '../accounts/views.js';
+import { staffDriverName } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
@@ -26,7 +26,7 @@ import type { feeListView, FeesQuery, feeView } from './money.schemas.js';
 type Fee = z.infer<typeof feeView>;
 
 const include = {
-  driver: { select: { driver: { select: { fullName: true } } } },
+  driver: { select: { formerDriverName: true, driver: { select: { fullName: true } } } },
   receivedBy: { select: { fullName: true } },
 } satisfies Prisma.DriverFeeStatementInclude;
 
@@ -46,7 +46,7 @@ const RANK: Record<FeeStatus, number> = { to_check: 0, owing: 1, late: 1, receiv
 const RECEIVED_SHOWN_DAYS = 90;
 
 /** "Former driver" once they deleted the driver account (D-055 item 11). */
-const nameOf = (r: Row) => tripDriverName(r.driver);
+const nameOf = (r: Row) => staffDriverName(r.driver);
 
 function feeOf(r: Row, now: Date): Fee {
   return {

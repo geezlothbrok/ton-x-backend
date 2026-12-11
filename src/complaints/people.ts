@@ -1,6 +1,6 @@
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../database/prisma.service.js';
-import { FORMER_DRIVER } from '../accounts/views.js';
+import { formerName } from '../accounts/views.js';
 import type { PartyRoleName } from './complaints.rules.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
@@ -10,20 +10,26 @@ export const PERSON = {
   select: {
     customer: { select: { fullName: true, businessName: true } },
     driver: { select: { fullName: true } },
+    formerDriverName: true,
   },
 } as const;
 
 export interface PersonNames {
   customer: { fullName: string | null; businessName: string | null } | null;
   driver: { fullName: string | null } | null;
+  /** Kept for staff when the driver account is deleted (D-081). */
+  formerDriverName?: string | null;
 }
 
 /**
  * The person's name in the role they have here ("Kwame Mensah", or the business). A driver
- * who deleted their driver account is "Former driver" (D-055 item 11).
+ * who deleted their driver account shows the name kept for staff, "Kwame Mensah (former
+ * driver)" (D-081).
  */
 export function personName(u: PersonNames | null | undefined, role: PartyRoleName): string {
-  if (role === 'driver') return u && !u.driver ? FORMER_DRIVER : (u?.driver?.fullName ?? 'Driver');
+  if (role === 'driver') {
+    return u && !u.driver ? formerName(u.formerDriverName) : (u?.driver?.fullName ?? 'Driver');
+  }
   return u?.customer?.fullName ?? u?.customer?.businessName ?? 'Customer';
 }
 

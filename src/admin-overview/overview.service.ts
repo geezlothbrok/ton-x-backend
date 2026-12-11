@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 import { adminStatusWhere } from '../bookings/bookings.service.js';
-import { tripDriverName } from '../accounts/views.js';
+import { staffDriverName } from '../accounts/views.js';
 import { tripNumber } from '../bookings/trip-number.js';
 import { COMPLAINT_STATUSES, isOpenStatus } from '../complaints/complaints.rules.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -183,6 +183,7 @@ export class OverviewService {
         truckType: { select: { name: true } },
         driver: {
           select: {
+            formerDriverName: true,
             driver: {
               select: {
                 fullName: true,
@@ -211,7 +212,7 @@ export class OverviewService {
         id: tripNumber(b.number),
         truck: b.truckType.name,
         route: `${place(pickup)} to ${place(dropoff)}`,
-        driver: tripDriverName(b.driver),
+        driver: staffDriverName(b.driver),
         // At the pickup or the drop-off, or no position yet: nothing left to drive.
         minutesLeft: km ? minutesFor(km) : 0,
         status,

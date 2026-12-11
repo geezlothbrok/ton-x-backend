@@ -45,6 +45,9 @@ model User {
   /// Account deleted by the person (DDelete): personal details are erased, the row stays
   /// so trips and payments keep their history.
   deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// The driver's name, kept when they delete their driver account so staff still see who
+  /// drove their old trips (D-081). Never shown to customers.
+  formerDriverName String?  @map("former_driver_name")
 
   customer      CustomerProfile?
   driver        DriverProfile?

@@ -4,12 +4,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { createHash } from 'node:crypto';
 import { regionOf } from '../campaigns/campaign.rules.js';
 import { Injectable } from '@nestjs/common';
-import {
-  customerActor,
-  FORMER_DRIVER,
-  tripDriverName,
-  type TripDriver,
-} from '../accounts/views.js';
+import { customerActor, formerName, staffDriverName, type TripDriver } from '../accounts/views.js';
 import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
@@ -661,7 +656,14 @@ export class BookingsService {
         truckType: true,
         customer: { include: { customer: true } },
         events: { orderBy: { at: 'asc' } },
-        driver: { select: { id: true, phone: true, driver: { include: { presence: true } } } },
+        driver: {
+          select: {
+            id: true,
+            phone: true,
+            formerDriverName: true,
+            driver: { include: { presence: true } },
+          },
+        },
         vehicle: true,
         adjustments: {
           orderBy: { createdAt: 'asc' },
@@ -704,8 +706,16 @@ export class BookingsService {
       staff: new Map(staff.map((x) => [x.id, x.fullName])),
       driver: new Map(drivers.map((x) => [x.userId, x.fullName ?? 'Driver'])),
     };
-    // Drivers who deleted their account since (D-055 item 11).
-    for (const id of driverIds) if (!names.driver.has(id)) names.driver.set(id, FORMER_DRIVER);
+    // Drivers who deleted their account since: the name kept for staff (D-081).
+    const gone = driverIds.filter((id) => !names.driver.has(id));
+    if (gone.length > 0) {
+      const kept = await this.prisma.user.findMany({
+        where: { id: { in: gone } },
+        select: { id: true, formerDriverName: true },
+      });
+      const keptName = new Map(kept.map((u) => [u.id, u.formerDriverName]));
+      for (const id of gone) names.driver.set(id, formerName(keptName.get(id)));
+    }
     const p = b.driver?.driver?.presence;
     const { pickup, dropoff } = this.ends(b.stops);
     const made = b.events.find((e) => e.kind === 'created');
@@ -764,7 +774,7 @@ export class BookingsService {
         b.vehicle && {
           driver: {
             id: b.driver.id,
-            name: tripDriverName(b.driver),
+            name: staffDriverName(b.driver),
             // A former driver's number is not shown, even while their customer account stays.
             phone: (b.driver.driver && b.driver.phone) ?? '',
             plate: b.vehicle.plate,

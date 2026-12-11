@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
-import { FORMER_DRIVER } from '../accounts/views.js';
+import { staffDriverName } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService, type AuditChange } from '../audit/audit.service.js';
 import { tripNumber } from '../bookings/trip-number.js';
@@ -318,9 +318,9 @@ export class AdminComplaintsService {
     if (!b) return undefined;
     const [driver, driverBlocked, customerBlocked] = await Promise.all([
       b.driverId
-        ? this.prisma.driverProfile.findUnique({
-            where: { userId: b.driverId },
-            select: { fullName: true },
+        ? this.prisma.user.findUnique({
+            where: { id: b.driverId },
+            select: { formerDriverName: true, driver: { select: { fullName: true } } },
           })
         : null,
       staffBlocked(this.prisma, 'driver', b.driverId ? [b.driverId] : []),
@@ -335,8 +335,8 @@ export class AdminComplaintsService {
       ...(b.driverId && {
         driver: {
           id: b.driverId,
-          // No profile left: the driver deleted their account (D-055 item 11).
-          name: driver ? (driver.fullName ?? 'Driver') : FORMER_DRIVER,
+          // After the driver deleted their account: the name kept for staff (D-081).
+          name: staffDriverName(driver),
           plate: b.vehicle?.plate ?? '',
           blocked: driverBlocked.has(b.driverId),
         },

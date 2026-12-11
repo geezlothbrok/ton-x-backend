@@ -58,20 +58,27 @@ export const driverActor = (id: string, name?: string | null): AuditActor => ({
 /**
  * What a trip shows for its driver once they deleted the driver account (D-055 item 11).
  * The trip keeps the person's `users` row (like a deleted customer's) but not their profile,
- * so no name, phone or photo is left to show.
+ * so customers get no name, phone or photo. Staff see the name kept on the `users` row
+ * (`staffDriverName`, D-081).
  */
 export const FORMER_DRIVER = 'Former driver';
 
 /** A booking's driver as read with it: the `users` row and, until deleted, its profile. */
 export interface TripDriver {
   driver: { fullName: string | null } | null;
+  /** Kept for staff when the driver account is deleted (D-081). */
+  formerDriverName?: string | null;
 }
 
 /**
- * The name a trip shows for its driver: their name, `fallback` when there is no driver (or
- * no name yet), or "Former driver" once the driver account is deleted.
+ * The driver's name on staff pages: their name, `fallback` when there is none, and after
+ * they deleted the driver account the kept name, "Kwame Mensah (former driver)" (D-081).
  */
-export function tripDriverName(driver: TripDriver | null | undefined, fallback = 'Driver') {
-  if (driver && !driver.driver) return FORMER_DRIVER;
+export function staffDriverName(driver: TripDriver | null | undefined, fallback = 'Driver') {
+  if (driver && !driver.driver) return formerName(driver.formerDriverName);
   return driver?.driver?.fullName ?? fallback;
 }
+
+/** "Kwame Mensah (former driver)", or "Former driver" when no name was kept. */
+export const formerName = (kept: string | null | undefined) =>
+  kept ? `${kept} (former driver)` : FORMER_DRIVER;
