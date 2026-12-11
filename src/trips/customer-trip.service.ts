@@ -10,6 +10,8 @@ import { chatMessage, FRESH_FOR_S } from '../notifications/notification.rules.js
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { freshUntil, tripPeople } from '../notifications/trip-people.js';
 import { SmsSender } from '../sms/sms.module.js';
+import type { ClientInfo } from '../common/client-info.js';
+import { TrackingService } from '../tracking/tracking.service.js';
 import { heldHistory, reviewStateOf } from './loading.js';
 import { starsOf } from './trip-steps.service.js';
 import type { CustomerRatingBody, ShareBody } from './trip.schemas.js';
@@ -37,6 +39,7 @@ export class CustomerTripService {
     private readonly limits: RateLimitService,
     private readonly sms: SmsSender,
     private readonly notifications: NotificationsService,
+    private readonly tracking: TrackingService,
   ) {}
 
   /** The customer's own trip (404 for anyone else's). */
@@ -62,27 +65,39 @@ export class CustomerTripService {
       });
   }
 
-  /** CShare: someone else receives the goods; they get a text with the truck and driver. */
-  async share(userId: string, id: string, body: ShareBody) {
+  /**
+   * CShare: someone else receives the goods; they get a text with the truck, the driver and
+   * the trip's tracking link (the same link the customer copies).
+   */
+  async share(userId: string, id: string, body: ShareBody, client: ClientInfo) {
     const b = await this.own(userId, id);
     if (!['accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff'].includes(b.status))
       throw apiError(409, 'WRONG_STATE');
     const hit = await this.limits.hit(`share:${b.id}`, 5, 3600);
     if (!hit.allowed) throw apiError(429, 'TOO_MANY_REQUESTS');
-    await this.prisma.booking.update({
-      where: { id: b.id },
-      data: { receiverName: body.name, receiverPhone: body.phone },
+    const link = await this.prisma.$transaction(async (tx) => {
+      await this.dispatch.lockBooking(tx, b.id);
+      const held = await tx.booking.findUniqueOrThrow({ where: { id: b.id } });
+      if (!['accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff'].includes(held.status))
+        throw apiError(409, 'WRONG_STATE');
+      await tx.booking.update({
+        where: { id: b.id },
+        data: { receiverName: body.name, receiverPhone: body.phone },
+      });
+      await tx.bookingEvent.create({
+        data: { bookingId: b.id, kind: 'receiver_shared', actorType: 'customer', actorId: userId },
+      });
+      return this.tracking.ensure(tx, held, client);
     });
-    await this.prisma.bookingEvent.create({
-      data: { bookingId: b.id, kind: 'receiver_shared', actorType: 'customer', actorId: userId },
-    });
-    await this.tellReceiver(b, body);
+    await this.tellReceiver(b, body, link.url);
   }
 
   /** CDelivered "I have paid": kept beside the driver's "I have the cash". */
   async cashPaid(userId: string, id: string) {
     const b = await this.own(userId, id);
-    if (b.status !== 'delivered' && b.status !== 'completed') throw apiError(409, 'WRONG_STATE');
+    // Also on a trip closed as not paid: support sees the customer says they paid.
+    if (!['delivered', 'completed', 'disputed'].includes(b.status))
+      throw apiError(409, 'WRONG_STATE');
     const { count } = await this.prisma.booking.updateMany({
       where: { id: b.id, customerPaidAt: null },
       data: { customerPaidAt: new Date() },
@@ -202,7 +217,7 @@ export class CustomerTripService {
   // ——— Texts ———
 
   /** A failed text never fails the request: the receiver is saved and the driver sees them. */
-  private async tellReceiver(b: Booking, to: ShareBody) {
+  private async tellReceiver(b: Booking, to: ShareBody, trackingUrl: string) {
     try {
       const full = await this.prisma.booking.findUniqueOrThrow({
         where: { id: b.id },
@@ -218,7 +233,7 @@ export class CustomerTripService {
       const by = driver ? `, driver ${driver}` : '';
       await this.sms.send(
         to.phone,
-        `TON X: ${sender} is sending goods to you (trip ${tripNumber(b.number)}).${truck}${by}. The driver will ask for your name and signature.`,
+        `TON X: ${sender} is sending goods to you (trip ${tripNumber(b.number)}).${truck}${by}. The driver will ask for your name and signature. Follow the truck: ${trackingUrl}`,
       );
     } catch (e) {
       this.logger.warn(`Receiver text for ${b.id} failed: ${(e as Error).message}`);

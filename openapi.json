@@ -13351,6 +13351,15 @@
                     },
                     "bookedBy": {
                       "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -14056,6 +14065,15 @@
                     },
                     "bookedBy": {
                       "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -14592,6 +14610,15 @@
                     },
                     "bookedBy": {
                       "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -15030,6 +15057,15 @@
                     },
                     "bookedBy": {
                       "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -15069,6 +15105,958 @@
           }
         ],
         "summary": "Unlock the loading PIN after three wrong tries (call the customer first)",
+        "tags": [
+          "admin bookings"
+        ]
+      }
+    },
+    "/api/v1/admin/bookings/{id}/cancel": {
+      "post": {
+        "description": "Searching, offered (the offer is withdrawn), a driver on the way, or at the pickup. Promo codes and staff discounts come back, the customer and any driver are told, no fee. After loading it is refused: deliver, then close the trip. Sending it again changes nothing.",
+        "operationId": "AdminBookings_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "customer",
+                      "driver"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "by",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "no_driver",
+                        "scheduled",
+                        "to_pickup",
+                        "at_pickup",
+                        "on_the_way",
+                        "at_dropoff",
+                        "delivered",
+                        "cancelled"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "phone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truck": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "art": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "area": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "area",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "area": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "area",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "load": {
+                      "type": "object",
+                      "properties": {
+                        "goods": {
+                          "type": "string"
+                        },
+                        "weight": {
+                          "type": "string"
+                        },
+                        "helpers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "goods",
+                        "weight",
+                        "helpers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "money": {
+                      "type": "object",
+                      "properties": {
+                        "fare": {
+                          "type": "number"
+                        },
+                        "cashToCollect": {
+                          "type": "number"
+                        },
+                        "feePct": {
+                          "type": "number"
+                        },
+                        "feeDriverOwes": {
+                          "type": "number"
+                        },
+                        "driverKeeps": {
+                          "type": "number"
+                        },
+                        "waitingFee": {
+                          "type": "number"
+                        },
+                        "adjustments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "discount",
+                                  "lower_fee",
+                                  "cash_refund"
+                                ]
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "by": {
+                                "type": "string"
+                              },
+                              "byId": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "done",
+                                  "waiting_approval",
+                                  "declined"
+                                ]
+                              },
+                              "decidedBy": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "amount",
+                              "reason",
+                              "by",
+                              "byId",
+                              "at",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "limits": {
+                          "type": "object",
+                          "properties": {
+                            "discount": {
+                              "type": "number"
+                            },
+                            "lower_fee": {
+                              "type": "number"
+                            },
+                            "cash_refund": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "discount",
+                            "lower_fee",
+                            "cash_refund"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "fare",
+                        "cashToCollect",
+                        "feePct",
+                        "feeDriverOwes",
+                        "driverKeeps",
+                        "waitingFee",
+                        "adjustments",
+                        "limits"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "flag": {
+                            "type": "string"
+                          },
+                          "queued": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number"
+                          },
+                          "lng": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "lat",
+                          "lng"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "driver": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "plate": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "phone",
+                        "plate"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truckAt": {
+                      "type": "object",
+                      "properties": {
+                        "position": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "heading"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "waitingSince": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "pickupAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "pinLocked": {
+                      "type": "boolean"
+                    },
+                    "bookedBy": {
+                      "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "createdAt",
+                    "customer",
+                    "truck",
+                    "pickup",
+                    "dropoff",
+                    "load",
+                    "money",
+                    "events",
+                    "route"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs bookings.assign)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`LOADED` (goods on the truck), `DELIVERED` (close it instead), `TRIP_FINISHED`, `NO_DRIVER` (put on the driver, but none has the load)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Cancel a booking or trip up to the pickup, with a reason and who it is put on",
+        "tags": [
+          "admin bookings"
+        ]
+      }
+    },
+    "/api/v1/admin/bookings/{id}/close": {
+      "post": {
+        "description": "`paid` completes the trip with the cash checked by staff; its TON X fee goes on the driver’s open week. `unpaid` makes it DISPUTED: no fee, the customer owes the cash, and it can be closed as paid later. Either way the driver is free. Sending it again changes nothing.",
+        "operationId": "AdminBookings_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "paid",
+                      "unpaid"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "no_driver",
+                        "scheduled",
+                        "to_pickup",
+                        "at_pickup",
+                        "on_the_way",
+                        "at_dropoff",
+                        "delivered",
+                        "cancelled"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "phone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truck": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string"
+                        },
+                        "art": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "pickup": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "area": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "area",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "dropoff": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "area": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "address",
+                        "area",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "load": {
+                      "type": "object",
+                      "properties": {
+                        "goods": {
+                          "type": "string"
+                        },
+                        "weight": {
+                          "type": "string"
+                        },
+                        "helpers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "goods",
+                        "weight",
+                        "helpers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "money": {
+                      "type": "object",
+                      "properties": {
+                        "fare": {
+                          "type": "number"
+                        },
+                        "cashToCollect": {
+                          "type": "number"
+                        },
+                        "feePct": {
+                          "type": "number"
+                        },
+                        "feeDriverOwes": {
+                          "type": "number"
+                        },
+                        "driverKeeps": {
+                          "type": "number"
+                        },
+                        "waitingFee": {
+                          "type": "number"
+                        },
+                        "adjustments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "discount",
+                                  "lower_fee",
+                                  "cash_refund"
+                                ]
+                              },
+                              "amount": {
+                                "type": "number"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "by": {
+                                "type": "string"
+                              },
+                              "byId": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "done",
+                                  "waiting_approval",
+                                  "declined"
+                                ]
+                              },
+                              "decidedBy": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "amount",
+                              "reason",
+                              "by",
+                              "byId",
+                              "at",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "limits": {
+                          "type": "object",
+                          "properties": {
+                            "discount": {
+                              "type": "number"
+                            },
+                            "lower_fee": {
+                              "type": "number"
+                            },
+                            "cash_refund": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "discount",
+                            "lower_fee",
+                            "cash_refund"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "fare",
+                        "cashToCollect",
+                        "feePct",
+                        "feeDriverOwes",
+                        "driverKeeps",
+                        "waitingFee",
+                        "adjustments",
+                        "limits"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "flag": {
+                            "type": "string"
+                          },
+                          "queued": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "route": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number"
+                          },
+                          "lng": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "lat",
+                          "lng"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "driver": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "plate": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "phone",
+                        "plate"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truckAt": {
+                      "type": "object",
+                      "properties": {
+                        "position": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "heading"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "waitingSince": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "pickupAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "pinLocked": {
+                      "type": "boolean"
+                    },
+                    "bookedBy": {
+                      "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "createdAt",
+                    "customer",
+                    "truck",
+                    "pickup",
+                    "dropoff",
+                    "load",
+                    "money",
+                    "events",
+                    "route"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs payments.change)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`NOT_DELIVERED`, `ALREADY_PAID` (completed: use Adjust money for a refund)"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Close a delivered trip waiting for its cash: paid, or not paid",
         "tags": [
           "admin bookings"
         ]
@@ -20748,7 +21736,7 @@
             "bearer": []
           }
         ],
-        "summary": "Someone else receives the goods; they get a text with the truck and driver",
+        "summary": "Someone else receives the goods; they get a text with the truck, driver and tracking link",
         "tags": [
           "trips"
         ]
@@ -21060,6 +22048,334 @@
         "summary": "Send the driver a message (until delivery)",
         "tags": [
           "trips"
+        ]
+      }
+    },
+    "/api/v1/trips/{id}/tracking-link": {
+      "post": {
+        "description": "Anyone with the link sees the progress, the truck’s rough position once loaded, the time to the drop-off, and the driver’s first name and plate while under way. It ends an hour after delivery or a cancel (at most 72 hours after the pickup time), or when stopped.",
+        "operationId": "TrackingLink_make",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "url",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`TRIP_ENDED`"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS` (10 new links an hour)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The trip’s public tracking link, made the first time (the same link after that)",
+        "tags": [
+          "trips"
+        ]
+      },
+      "delete": {
+        "operationId": "TrackingLink_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stop sharing: the link stops working at once",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/api/v1/track/{token}": {
+      "get": {
+        "description": "Never phone numbers, the PIN, prices or the customer’s details. 60 views a minute per address.",
+        "operationId": "PublicTracking_view",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trip": {
+                      "type": "string"
+                    },
+                    "stage": {
+                      "type": "string",
+                      "enum": [
+                        "booked",
+                        "finding_truck",
+                        "no_truck",
+                        "to_pickup",
+                        "at_pickup",
+                        "on_the_way",
+                        "at_dropoff",
+                        "delivered",
+                        "cancelled"
+                      ]
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "area": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "area",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truckType": {
+                      "type": "string"
+                    },
+                    "driver": {
+                      "type": "object",
+                      "properties": {
+                        "firstName": {
+                          "type": "string"
+                        },
+                        "plate": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "firstName",
+                        "plate"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "truck": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "object",
+                          "properties": {
+                            "lat": {
+                              "type": "number"
+                            },
+                            "lng": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "lat",
+                            "lng"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "heading": {
+                          "type": "number"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "signalLost": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "heading",
+                        "updatedAt",
+                        "signalLost"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "etaMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "pickupAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "stage": {
+                            "type": "string",
+                            "enum": [
+                              "booked",
+                              "to_pickup",
+                              "at_pickup",
+                              "on_the_way",
+                              "at_dropoff",
+                              "delivered"
+                            ]
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "stage",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "trip",
+                    "stage",
+                    "from",
+                    "to",
+                    "truckType",
+                    "steps",
+                    "expiresAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "410": {
+            "description": "`LINK_ENDED` (stopped, or the trip ended)"
+          },
+          "429": {
+            "description": "`TOO_MANY_REQUESTS` with `retryAfter`"
+          }
+        },
+        "summary": "A shared trip, for the person receiving the goods (no sign-in)",
+        "tags": [
+          "tracking"
         ]
       }
     },
@@ -39416,6 +40732,15 @@
                     },
                     "bookedBy": {
                       "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -39862,6 +41187,15 @@
                     },
                     "bookedBy": {
                       "type": "string"
+                    },
+                    "cancellable": {
+                      "type": "boolean"
+                    },
+                    "closable": {
+                      "type": "boolean"
+                    },
+                    "unpaid": {
+                      "type": "boolean"
                     }
                   },
                   "required": [

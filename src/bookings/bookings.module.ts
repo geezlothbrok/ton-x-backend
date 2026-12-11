@@ -9,12 +9,13 @@ import { AdminBookingsController, BookingsController } from './bookings.controll
 import { BookingsService } from './bookings.service.js';
 import { AdminPlacesController } from './admin-places.controller.js';
 import { StaffBookingsService } from './staff-bookings.service.js';
+import { StaffTripService } from './staff-trip.service.js';
 
 /** Bookings (Phase 4 step 2, D-050), staff booking for a caller (D-040), and the admin trip page. */
 @Module({
   imports: [AccessModule, AuthModule, QuotesModule, PromosModule, DispatchModule, TripsModule],
   controllers: [BookingsController, AdminBookingsController, AdminPlacesController],
-  providers: [BookingsService, StaffBookingsService],
+  providers: [BookingsService, StaffBookingsService, StaffTripService],
   exports: [BookingsService],
 })
 export class BookingsModule {}

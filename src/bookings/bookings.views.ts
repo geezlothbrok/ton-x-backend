@@ -150,4 +150,10 @@ export const adminBooking = z.object({
   pinLocked: z.boolean().optional(),
   /** Staff who booked it for a caller (D-040); absent for app bookings. */
   bookedBy: z.string().optional(),
+  /** Staff can cancel it: up to the pickup, before loading (D-053 follow-up). */
+  cancellable: z.boolean().optional(),
+  /** Staff can close it: delivered and waiting for the cash, or closed as not paid. */
+  closable: z.boolean().optional(),
+  /** Closed as not paid (DISPUTED): no fee on it; the customer owes the cash. */
+  unpaid: z.boolean().optional(),
 });

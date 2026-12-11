@@ -43,6 +43,7 @@ import { AdjustmentsModule } from './adjustments/adjustments.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { RoadRulesModule } from './road-rules/road-rules.module.js';
 import { ReportsModule } from './reports/reports.module.js';
+import { TrackingModule } from './tracking/tracking.module.js';
 
 /**
  * Root module. Each business domain (auth, users, vehicles, bookings, dispatch, trips, …)
@@ -103,6 +104,8 @@ import { ReportsModule } from './reports/reports.module.js';
     RoadRulesModule,
     ReportsModule,
     SettingsModule,
+    // The receiver's public tracking link (D-053 follow-up).
+    TrackingModule,
   ],
 })
 export class AppModule {}

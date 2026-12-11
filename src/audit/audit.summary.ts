@@ -150,6 +150,15 @@ const WORDS: Record<string, Words> = {
   // The trip (D-053)
   'booking.completed': (e) => `Confirmed the cash for ${nameOf(e)}`,
   'booking.pin_unlocked': (e) => `Unlocked the loading PIN of ${nameOf(e)}`,
+  // Staff trip tools and the tracking link (D-053 follow-ups; wording for approval)
+  'booking.cancelled_by_staff': (e) =>
+    `Cancelled ${nameOf(e)} for ${after(e, 'Cancelled for')?.toLowerCase() ?? 'the customer'}`,
+  'booking.closed': (e) =>
+    after(e, 'Trip') === 'Completed'
+      ? `Closed ${nameOf(e)}: cash received`
+      : `Closed ${nameOf(e)} as not paid`,
+  'booking.tracking_link_made': (e) => `Made a tracking link for ${nameOf(e)}`,
+  'booking.tracking_link_stopped': (e) => `Stopped the tracking link for ${nameOf(e)}`,
   // Money changes on a trip (ARefund, D-032): the first change is the kind and the amount.
   'booking.adjusted': (e) => {
     const c = e.changes[0];

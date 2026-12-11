@@ -194,6 +194,13 @@ export const envSchema = z
     ADMIN_APP_URL: z.url().default('http://localhost:5173'),
 
     /**
+     * Where the public tracking page lives, without the token: the receiver's text links to
+     * `<TRACKING_URL>/<token>`. The page is in the admin dashboard app for now (`/track/:token`,
+     * no staff session); a separate site can take it over by changing this (and CORS_ORIGINS).
+     */
+    TRACKING_URL: z.url().default('http://localhost:5173/track'),
+
+    /**
      * Which proxies to trust for the caller's address (X-Forwarded-For), as Express takes it:
      * "false" (default, direct connections), a hop count such as "1", or "loopback" and
      * address lists. Rate limits and audit records use the address this gives.

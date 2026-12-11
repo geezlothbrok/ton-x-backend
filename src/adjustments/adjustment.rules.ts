@@ -58,7 +58,8 @@ export interface TripMoney {
  *   trip after the customer's other discounts (given, or waiting for approval);
  * - a lower driver fee: on a delivered trip, up to what the driver still owes for it;
  * - a cash refund: on a delivered trip, up to the cash paid.
- * Nothing on a cancelled trip.
+ * Nothing on a cancelled trip. A trip closed as not paid (DISPUTED) carries no driver fee
+ * and no cash was paid, so it has neither a fee to lower nor cash to refund.
  */
 export function limitsP(
   b: TripMoney,
@@ -73,7 +74,7 @@ export function limitsP(
       .reduce((s, h) => s + h.amountP, 0);
   const kept = (k: AdjustmentKind) =>
     held.filter((h) => h.kind === k && h.status !== 'declined').reduce((s, h) => s + h.amountP, 0);
-  const delivered = DELIVERED.includes(b.status);
+  const delivered = DELIVERED.includes(b.status) && b.status !== 'disputed';
   return {
     discount: Math.max(
       0,

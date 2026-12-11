@@ -37,6 +37,8 @@ export const CANCEL_WORDS: Record<string, string> = {
   price: 'Price too high',
   driver_cancelled: 'Driver cancelled first',
   account_deleted: 'Deleted their account',
+  // Staff cancelled it for the customer from the trip page (D-053 follow-up).
+  by_staff: 'Cancelled by our team',
   other: 'Something else',
 };
 export const NO_REASON = 'No reason given';

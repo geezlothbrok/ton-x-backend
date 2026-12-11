@@ -1,3 +1,4 @@
+import { staffMayCancel, staffMayClose } from './staff-trip.rules.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { createHash } from 'node:crypto';
 import { regionOf } from '../campaigns/campaign.rules.js';
@@ -527,7 +528,7 @@ export class BookingsService {
                 { status: { in: [...WITH_DRIVER] } },
               ],
             }
-          : { customerId: userId, status: { in: [...CANCELLED, 'completed'] } },
+          : { customerId: userId, status: { in: [...CANCELLED, 'completed', 'disputed'] } },
       orderBy: scope === 'active' ? { pickupAt: 'asc' } : { createdAt: 'desc' },
       include: {
         stops: { orderBy: { seq: 'asc' } },
@@ -542,7 +543,8 @@ export class BookingsService {
       const stage = LIST_STAGE[b.status];
       const onTheWay = stage !== undefined && (b.status !== 'accepted' || isCurrent(b, now));
       const firstName = b.driver?.fullName?.trim().split(/\s+/)[0];
-      const done = b.status === 'completed';
+      // Closed as not paid (DISPUTED) is a delivered trip on the customer's list.
+      const done = b.status === 'completed' || b.status === 'disputed';
       return {
         id: tripNumber(b.number),
         listStatus:
@@ -685,8 +687,9 @@ export class BookingsService {
         fare: toCedis(b.subtotalP),
         cashToCollect: toCedis(b.totalP),
         feePct: b.feeBasisPoints / 100,
-        feeDriverOwes: toCedis(netOwedP(b)),
-        driverKeeps: toCedis(netKeepP(b)),
+        // Closed as not paid: no fee on it (only completed trips carry fees) and no cash kept.
+        feeDriverOwes: b.status === 'disputed' ? 0 : toCedis(netOwedP(b)),
+        driverKeeps: b.status === 'disputed' ? 0 : toCedis(netKeepP(b)),
         waitingFee: toCedis(b.waitingFeeP),
         adjustments: b.adjustments.map(adjustmentView),
         limits: {
@@ -724,6 +727,10 @@ export class BookingsService {
       ...(b.note && { note: b.note }),
       ...(bookedBy && { bookedBy }),
       ...(b.pinLockedAt && b.status === 'arrived_pickup' && { pinLocked: true }),
+      // Staff tools on the trip page (D-053 follow-ups); the server checks again.
+      ...(staffMayCancel(b.status) && { cancellable: true }),
+      ...(staffMayClose(b.status) && { closable: true }),
+      ...(b.status === 'disputed' && { unpaid: true }),
     };
   }
 
@@ -978,6 +985,9 @@ function eventWords(
         ? `Pickup time changed to ${at(d.to as string)}; the driver was released`
         : `Pickup time changed to ${at(d.to as string)}`;
     case 'cancelled':
+      // Staff cancelled from the trip page (D-053 follow-up; wording for approval).
+      if (e.actorType === 'admin')
+        return `Cancelled by ${staff} for ${d.by === 'driver' ? 'the driver or truck' : 'the customer'}: ${String(d.reason ?? '')}`;
       return d.hadDriver
         ? 'Cancelled by the customer after a driver accepted'
         : 'Cancelled by the customer';
@@ -1019,7 +1029,13 @@ function eventWords(
     case 'customer_paid':
       return 'The customer said they paid';
     case 'completed':
-      return 'The driver confirmed the cash; trip completed';
+      return e.actorType === 'admin'
+        ? `${staff} recorded the cash; trip completed`
+        : 'The driver confirmed the cash; trip completed';
+    case 'cash_checked':
+      return `Cash checked by ${staff}: ${String(d.how ?? '')}`;
+    case 'closed_unpaid':
+      return `Closed as not paid by ${staff}: ${String(d.reason ?? '')}`;
     case 'no_pay_reported':
       return `The driver reported no payment (${NO_PAY_WORDS[String(d.reason)] ?? 'other'})`;
     case 'load_issue_reported':

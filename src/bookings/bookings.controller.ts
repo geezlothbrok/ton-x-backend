@@ -45,6 +45,14 @@ import {
   type StaffQuoteBody,
 } from './staff-bookings.schemas.js';
 import { StaffBookingsService } from './staff-bookings.service.js';
+import { PaymentsService } from '../money/payments.service.js';
+import {
+  closeTripBody,
+  staffCancelBody,
+  type CloseTripBody,
+  type StaffCancelBody,
+} from './staff-trip.schemas.js';
+import { StaffTripService } from './staff-trip.service.js';
 import {
   adminBooking,
   adminBookingList,
@@ -213,6 +221,8 @@ export class AdminBookingsController {
     private readonly dispatch: DispatchService,
     private readonly views: DispatchViews,
     private readonly steps: TripStepsService,
+    private readonly staffTrips: StaffTripService,
+    private readonly payments: PaymentsService,
   ) {}
 
   @Get()
@@ -358,6 +368,57 @@ export class AdminBookingsController {
     @Client() client: ClientInfo,
   ): Promise<z.infer<typeof adminBooking>> {
     await this.steps.unlockPin(auth.staff, id, client);
+    return this.bookings.adminOne(id);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @RequirePermission('bookings.assign')
+  @ApiOperation({
+    summary: 'Cancel a booking or trip up to the pickup, with a reason and who it is put on',
+    description:
+      'Searching, offered (the offer is withdrawn), a driver on the way, or at the pickup. Promo codes and staff discounts come back, the customer and any driver are told, no fee. After loading it is refused: deliver, then close the trip. Sending it again changes nothing.',
+  })
+  @ApiBody({ schema: apiSchema(staffCancelBody) })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`LOADED` (goods on the truck), `DELIVERED` (close it instead), `TRIP_FINISHED`, `NO_DRIVER` (put on the driver, but none has the load)',
+  })
+  @Returns(adminBooking)
+  async cancel(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Body(new ZodPipe(staffCancelBody)) body: StaffCancelBody,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof adminBooking>> {
+    await this.staffTrips.cancel(auth.staff, id, body, client);
+    return this.bookings.adminOne(id);
+  }
+
+  @Post(':id/close')
+  @HttpCode(200)
+  @RequirePermission('payments.change')
+  @ApiOperation({
+    summary: 'Close a delivered trip waiting for its cash: paid, or not paid',
+    description:
+      '`paid` completes the trip with the cash checked by staff; its TON X fee goes on the driver’s open week. `unpaid` makes it DISPUTED: no fee, the customer owes the cash, and it can be closed as paid later. Either way the driver is free. Sending it again changes nothing.',
+  })
+  @ApiBody({ schema: apiSchema(closeTripBody) })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({
+    status: 409,
+    description: '`NOT_DELIVERED`, `ALREADY_PAID` (completed: use Adjust money for a refund)',
+  })
+  @Returns(adminBooking)
+  async close(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id') id: string,
+    @Body(new ZodPipe(closeTripBody)) body: CloseTripBody,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof adminBooking>> {
+    await this.payments.close(auth.staff, id, body, client);
     return this.bookings.adminOne(id);
   }
 }

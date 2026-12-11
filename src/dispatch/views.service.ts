@@ -520,7 +520,7 @@ export class DispatchViews {
         receiver: { name: b.receiverName, phone: b.receiverPhone ?? '' },
       }),
       ...(b.ratings[0] && { rating: b.ratings[0].stars }),
-      // The public tracking page comes later (D-009).
+      // The tracking link is made with POST /trips/:id/tracking-link (the app builds it).
       shareUrl: '',
       createdAt: b.createdAt.toISOString(),
       goods: { kind: GOODS_NAME[b.goodsKind], weight: WEIGHT_NAME[b.weight], helpers: b.helpers },
@@ -740,7 +740,7 @@ function driverTripStatus(status: BookingStatus) {
 }
 
 /** Trips that show on the driver's Trips tab. */
-const PAST_FOR_DRIVER = ['completed', 'delivered', 'cancelled_by_customer'] as const;
+const PAST_FOR_DRIVER = ['completed', 'delivered', 'disputed', 'cancelled_by_customer'] as const;
 
 /** A past-trip row; null for a delivered trip still waiting for its cash. */
 function pastOf(
@@ -752,11 +752,13 @@ function pastOf(
   const status =
     b.status === 'completed'
       ? ('completed' as const)
-      : b.status === 'delivered'
-        ? noPay
-          ? ('unpaid' as const)
-          : null
-        : ('cancelled' as const);
+      : b.status === 'disputed'
+        ? ('unpaid' as const)
+        : b.status === 'delivered'
+          ? noPay
+            ? ('unpaid' as const)
+            : null
+          : ('cancelled' as const);
   if (!status) return null;
   const at = b.completedAt ?? b.deliveredAt ?? b.cancelledAt ?? b.updatedAt;
   // No fee on a fare the driver did not receive, nor on a cancelled one.
@@ -791,8 +793,13 @@ function customerTripStatus(b: Booking, driverCancelled: boolean) {
       return 'delivered' as const;
     case 'completed':
       return 'paid' as const;
+    // Closed by staff as not paid: still the delivered trip, waiting for its cash.
+    case 'disputed':
+      return 'delivered' as const;
+    // Shown as a receipt on the Trips tab, with or without a driver. Staff can cancel for
+    // the driver's side (D-053 follow-up): a receipt as well.
     case 'cancelled_by_customer':
-      // Shown as a receipt on the Trips tab, with or without a driver.
+    case 'cancelled_by_driver':
       return 'cancelled' as const;
     case 'requested':
     case 'offered':

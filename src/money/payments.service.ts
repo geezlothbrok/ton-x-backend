@@ -3,11 +3,15 @@ import type { z } from 'zod';
 import { staffActor } from '../admin-auth/actor.js';
 import { AuditService } from '../audit/audit.service.js';
 import { numberOf, tripNumber } from '../bookings/trip-number.js';
+import { closePlan } from '../bookings/staff-trip.rules.js';
+import type { CloseTripBody } from '../bookings/staff-trip.schemas.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { csvText } from '../common/csv.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Prisma, Staff } from '../generated/prisma/client.js';
+import type { Booking, Prisma, Staff } from '../generated/prisma/client.js';
+import { tripClosed } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { toCedis } from '../pricing/money.js';
 import { addDays, netOwedP, paymentStatusOf, type PaymentStatus } from './ledger.rules.js';
 import type {
@@ -19,6 +23,7 @@ import type {
 } from './money.schemas.js';
 
 type Payment = z.infer<typeof paymentView>;
+type Tx = Prisma.TransactionClient;
 
 const STATUS_WORDS: Record<PaymentStatus, string> = {
   both: 'Both confirmed',
@@ -41,7 +46,8 @@ function paymentOf(b: Row): Payment | null {
     completedAt: b.completedAt,
     customerPaidAt: b.customerPaidAt,
     cashCheckedAt: b.cashCheckedAt,
-    noPay: b.status === 'delivered' && b.events.length > 0,
+    // The driver said the customer did not pay, or staff closed the trip as not paid.
+    noPay: (b.status === 'delivered' && b.events.length > 0) || b.status === 'disputed',
   });
   if (!status || !b.driverId) return null;
   return {
@@ -81,6 +87,7 @@ export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(q: PaymentsQuery): Promise<z.infer<typeof paymentListView>> {
@@ -206,6 +213,137 @@ export class PaymentsService {
     return paymentOf(b)!;
   }
 
+  /**
+   * ABooking "Close trip" (D-053 follow-up): a delivered trip waits for its cash, and the
+   * driver stays busy until it is closed. Staff close it with a reason, one of two ways:
+   *
+   * - **Paid** (the cash was received): the trip is completed now, with the cash checked by
+   *   staff, exactly as "Mark paid" completes a "Not paid" trip. The weekly statements then
+   *   put it on the driver's open week for today: what the driver owes is our fee less any
+   *   promo or staff discount (TON X pays those, D-050), and a lower driver fee counts as
+   *   its own line (D-065). Also closes a trip that was closed as not paid, when the
+   *   customer pays later.
+   * - **Not paid**: the trip becomes DISPUTED. Only completed trips go on a statement (the
+   *   database refuses anything else), so the driver owes no fee on it and Payments lists it
+   *   as "Not paid" on its delivery day; the customer owes the cash (`owedP` on the event).
+   *   Closing it as paid later, here or with "Mark paid", completes it and the fee then goes
+   *   on the driver's week.
+   *
+   * Either way the trip leaves the driver's phone at once (it no longer holds the driver,
+   * D-006), the driver hears it, and it is audited. The booking row is locked, the change is
+   * made only from the state read under the lock, and the same request again changes
+   * nothing.
+   */
+  async close(staff: Staff, tripId: string, body: CloseTripBody, client: ClientInfo) {
+    const reason = body.reason.trim();
+    const number = numberOf(tripId);
+    await this.prisma.$transaction(async (tx) => {
+      const found = await tx.booking.findUnique({ where: { number }, select: { id: true } });
+      if (!found) throw apiError(404, 'NOT_FOUND');
+      await tx.$queryRaw`SELECT 1 FROM bookings WHERE id = ${found.id}::uuid FOR UPDATE`;
+      const b = await tx.booking.findUniqueOrThrow({ where: { id: found.id }, include });
+      const plan = closePlan(b.status, body.outcome);
+      if (plan.kind === 'already') return;
+      if (plan.kind === 'refuse') throw apiError(plan.status, plan.code);
+
+      const before = b.status === 'disputed' ? 'Not paid' : 'Delivered';
+      const now = new Date();
+      if (body.outcome === 'paid') {
+        await this.complete(tx, b, staff, reason, now);
+      } else {
+        await tx.booking.update({
+          where: { id: b.id },
+          data: { status: 'disputed', driverClosedAt: b.driverClosedAt ?? now },
+        });
+        await tx.bookingEvent.create({
+          data: {
+            bookingId: b.id,
+            kind: 'closed_unpaid',
+            actorType: 'admin',
+            actorId: staff.id,
+            data: { reason, owedP: b.totalP },
+          },
+        });
+      }
+      if (b.driverId)
+        await this.notifications.notify(tx, {
+          userId: b.driverId,
+          app: 'driver',
+          draft: tripClosed({ trip: tripId, paid: body.outcome === 'paid' }),
+          dedupeKey: `trip_closed:${b.id}:${body.outcome}`,
+        });
+      await this.audit.write(
+        {
+          actor: staffActor(staff),
+          action: 'booking.closed',
+          category: 'payment',
+          resource: { type: 'booking', id: b.id, name: tripNumber(b.number) },
+          outcome: 'success',
+          reason,
+          changes: [
+            {
+              field: 'status',
+              label: 'Trip',
+              before,
+              after: body.outcome === 'paid' ? 'Completed' : 'Not paid',
+            },
+            {
+              field: 'cash',
+              label: body.outcome === 'paid' ? 'Cash received' : 'Cash owed',
+              before: null,
+              after: `GH₵ ${toCedis(b.totalP).toFixed(2)}`,
+            },
+          ],
+          source: 'admin_dashboard',
+          client,
+          related: {
+            bookingId: b.id,
+            customerId: b.customerId,
+            ...(b.driverId && { driverId: b.driverId }),
+          },
+        },
+        tx,
+      );
+    });
+  }
+
+  /**
+   * Completes a trip whose cash staff checked ("Mark paid", "Close trip" as paid): the fee
+   * goes on the driver's open week when the statements are next brought up to date.
+   */
+  private async complete(tx: Tx, b: Booking, staff: Staff, how: string, now: Date) {
+    await tx.booking.update({
+      where: { id: b.id },
+      data: {
+        status: 'completed',
+        completedAt: now,
+        cashCheckedAt: now,
+        cashCheckedById: staff.id,
+        cashCheckedHow: how,
+        // Off the driver's phone at once: staff, not the driver, closed it.
+        driverClosedAt: b.driverClosedAt ?? now,
+      },
+    });
+    await tx.bookingEvent.create({
+      data: {
+        bookingId: b.id,
+        kind: 'completed',
+        actorType: 'admin',
+        actorId: staff.id,
+        data: { cashP: b.totalP, checkedByStaff: true },
+      },
+    });
+    await tx.bookingEvent.create({
+      data: {
+        bookingId: b.id,
+        kind: 'cash_checked',
+        actorType: 'admin',
+        actorId: staff.id,
+        data: { how },
+      },
+    });
+  }
+
   /** Every payment on one day (Ghana time = UTC), newest first. */
   private async day(day: string): Promise<Payment[]> {
     const from = new Date(`${day}T00:00:00.000Z`);
@@ -213,7 +351,10 @@ export class PaymentsService {
     const rows = await this.prisma.booking.findMany({
       where: {
         deliveredAt: { gte: from, lt: addDays(from, 1) },
-        OR: [{ status: 'completed' }, { events: { some: { kind: 'no_pay_reported' } } }],
+        OR: [
+          { status: { in: ['completed', 'disputed'] } },
+          { events: { some: { kind: 'no_pay_reported' } } },
+        ],
       },
       include,
       orderBy: { deliveredAt: 'desc' },

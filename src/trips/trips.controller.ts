@@ -331,7 +331,8 @@ export class CustomerTripController {
   @Post('share')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Someone else receives the goods; they get a text with the truck and driver',
+    summary:
+      'Someone else receives the goods; they get a text with the truck, driver and tracking link',
   })
   @ApiBody({ schema: apiSchema(shareBody) })
   @ApiResponse({ status: 409, description: '`WRONG_STATE`' })
@@ -341,8 +342,9 @@ export class CustomerTripController {
     @CurrentApp() auth: AppAuthContext,
     @Param('id') id: string,
     @Body(new ZodPipe(shareBody)) body: ShareBody,
+    @Client() client: ClientInfo,
   ): Promise<Ok> {
-    await this.trips.share(auth.userId, id, body);
+    await this.trips.share(auth.userId, id, body, client);
     return { ok: true };
   }
 

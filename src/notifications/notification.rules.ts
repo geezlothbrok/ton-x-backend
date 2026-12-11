@@ -80,6 +80,9 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   birthday: 'general',
   // A road rule drivers must confirm (D-037): safety news, always sent (D-034).
   road_rule: 'essential',
+  // Staff cancelled or closed a trip: like a driver cancelling, the person must know.
+  trip_cancelled: 'essential',
+  trip_closed: 'essential',
 };
 
 /**
@@ -337,6 +340,43 @@ export const tripRemoved = (t: { trip: string }): Draft => ({
   trip: t.trip,
 });
 
+// Staff trip tools (D-053 follow-ups), wording for approval.
+
+/**
+ * Staff cancelled the trip from the trip page. The customer always hears it; the driver
+ * hears it when it is not put on the customer (then they get `customer_cancelled`).
+ */
+export const tripCancelled = (t: { trip: string; to: PhoneApp }): Draft =>
+  t.to === 'customer'
+    ? {
+        kind: 'trip_cancelled',
+        title: `Trip ${t.trip} is cancelled`,
+        body: 'Our team cancelled this trip. You have not been charged.',
+        icon: 'truck',
+        link: liveTrip(t.trip),
+        trip: t.trip,
+      }
+    : {
+        kind: 'trip_cancelled',
+        title: `Trip ${t.trip} is cancelled`,
+        body: 'Our team cancelled this trip. You can take new loads.',
+        icon: 'truck',
+        link: { pathname: '/' },
+        trip: t.trip,
+      };
+
+/** Staff closed the driver's delivered trip: as paid, or as not paid (no fee on it). */
+export const tripClosed = (t: { trip: string; paid: boolean }): Draft => ({
+  kind: 'trip_closed',
+  title: `Trip ${t.trip} is closed`,
+  body: t.paid
+    ? 'Our team recorded the cash. You can take new loads.'
+    : 'Our team closed it as not paid. You owe no TON X fee on it. You can take new loads.',
+  icon: t.paid ? 'check' : 'cash',
+  link: { pathname: '/' },
+  trip: t.trip,
+});
+
 // Complaints (D-060), wording for approval.
 
 /**
@@ -459,6 +499,8 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   campaign: { sound: 'general_notification.wav', channel: 'messages' },
   birthday: { sound: 'general_notification.wav', channel: 'messages' },
   road_rule: { sound: 'general_notification.wav', channel: 'account' },
+  trip_cancelled: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
+  trip_closed: { sound: 'general_notification.wav', channel: 'account' },
 };
 
 /** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */
@@ -492,6 +534,8 @@ export const TRIP_SLOT_KINDS: readonly NotificationKind[] = [
   'customer_cancelled',
   'trip_assigned',
   'trip_removed',
+  'trip_cancelled',
+  'trip_closed',
 ];
 
 /** A driver has one load offer at a time: a new one replaces the last on the phone. */

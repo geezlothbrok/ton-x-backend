@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { DispatchModule } from '../dispatch/dispatch.module.js';
+import { TrackingModule } from '../tracking/tracking.module.js';
 import { CustomerTripService } from './customer-trip.service.js';
 import { TripEvidenceService } from './trip-evidence.service.js';
 import { TripStepsService } from './trip-steps.service.js';
@@ -17,7 +18,7 @@ import {
  * the chat. Bookings imports it for the admin "Unlock the PIN".
  */
 @Module({
-  imports: [AccessModule, AuthModule, DispatchModule],
+  imports: [AccessModule, AuthModule, DispatchModule, TrackingModule],
   controllers: [DriverTripController, TripPhotoController, CustomerTripController],
   providers: [TripStepsService, TripEvidenceService, CustomerTripService],
   exports: [TripStepsService],

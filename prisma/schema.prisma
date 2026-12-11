@@ -915,6 +915,9 @@ enum BookingEventKind {
   adjustment_requested
   adjustment_approved
   adjustment_declined
+  /// Staff closed a delivered trip the customer did not pay for (DISPUTED): no TON X fee
+  /// on it, the customer owes the cash. Closing as paid uses `completed` and `cash_checked`.
+  closed_unpaid
 }
 
 /// One load offered to one driver for 20 seconds (D-049).
@@ -1041,6 +1044,7 @@ model Booking {
   supportChats  SupportRequest[]
   adjustments   BookingAdjustment[]
   discountsUsed CustomerDiscount[]
+  trackingLinks TripTrackingLink[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])
@@ -1415,6 +1419,11 @@ enum NotificationKind {
   discount_given
   /// A road rule drivers must confirm was published or changed (D-037).
   road_rule
+  /// Staff cancelled the trip from the trip page: to the customer, and to the driver when
+  /// it is not put on the customer (who then hears `customer_cancelled`).
+  trip_cancelled
+  /// Staff closed the driver's delivered trip (paid or not paid): the driver is free.
+  trip_closed
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
@@ -2247,4 +2256,22 @@ model AppSettings {
   updatedByName  String?  @map("updated_by_name")
 
   @@map("app_settings")
+}
+
+/// A public link the customer shares so the receiver can follow the trip without the app
+/// (CShare). The token is in the link only: stored as an HMAC for lookup and encrypted so
+/// the customer can copy the same link again. It ends with the trip plus a short grace, or
+/// when the customer stops it.
+model TripTrackingLink {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  bookingId String    @map("booking_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  tokenEnc  Bytes     @map("token_enc")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("trip_tracking_links")
 }

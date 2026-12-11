@@ -50,6 +50,14 @@ describe('money change rules (ARefund, D-029, D-032, D-033)', () => {
     });
   });
 
+  it('a trip closed as not paid has no fee to lower and no cash to refund', () => {
+    expect(limitsP(trip({ status: 'disputed' }), [], 0)).toEqual({
+      discount: 45_000,
+      lower_fee: 0,
+      cash_refund: 0,
+    });
+  });
+
   it('counts changes already made or waiting, but not declined ones', () => {
     const l = limitsP(
       trip({ feeReliefP: 2000 }),
