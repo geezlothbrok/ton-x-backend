@@ -1,4 +1,4 @@
-import { metresBetween, recentPlaces, type TripSpot } from './places.rules.js';
+import { isOneEach, metresBetween, recentPlaces, type TripSpot } from './places.rules.js';
 
 const spot = (id: string, lat: number, lng: number, title = id, subtitle = 'Accra'): TripSpot => ({
   id,
@@ -37,5 +37,15 @@ describe('recent places', () => {
       [{ lat: 5.55, lng: -0.26 }],
     );
     expect(list.map((s) => s.id)).toEqual(['kasoa', 'tema', 'kumasi']);
+  });
+});
+
+describe('saved place kinds', () => {
+  it('keeps one home and one work; shops, warehouses and saved places can be many', () => {
+    expect(isOneEach('home')).toBe(true);
+    expect(isOneEach('work')).toBe(true);
+    expect(isOneEach('shop')).toBe(false);
+    expect(isOneEach('warehouse')).toBe(false);
+    expect(isOneEach('saved')).toBe(false);
   });
 });

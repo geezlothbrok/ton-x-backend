@@ -134,6 +134,32 @@ describe('customer account (e2e)', () => {
     await me.as.delete(`/customers/me/places/${shop.body.id}`).expect(404);
   });
 
+  it('saves and lists more than one warehouse, each its own place', async () => {
+    const c = await phoneSignIn(ctx, IP, 'customer');
+    const tema = await c.as
+      .put('/customers/me/places')
+      .send(place({ title: 'Tema warehouse', subtitle: 'Community 1, Tema', kind: 'warehouse' }))
+      .expect(200);
+    expect(tema.body).toMatchObject({ title: 'Tema warehouse', kind: 'warehouse' });
+    const kasoa = await c.as
+      .put('/customers/me/places')
+      .send(place({ title: 'Kasoa store', kind: 'warehouse', coord: { lat: 5.53, lng: -0.42 } }))
+      .expect(200);
+    expect(kasoa.body.id).not.toBe(tema.body.id);
+    const list = (await c.as.get('/customers/me/places').expect(200)).body as {
+      id: string;
+      kind: string;
+    }[];
+    expect(list.filter((p) => p.kind === 'warehouse').map((p) => p.id)).toEqual(
+      expect.arrayContaining([tema.body.id, kasoa.body.id]),
+    );
+    expect(list.filter((p) => p.kind === 'warehouse')).toHaveLength(2);
+    await c.as
+      .put('/customers/me/places')
+      .send(place({ title: 'Barn', kind: 'barn' }))
+      .expect(400);
+  });
+
   it('keeps at most 20 places', async () => {
     const c = await phoneSignIn(ctx, IP, 'customer');
     for (let i = 0; i < 20; i++) {

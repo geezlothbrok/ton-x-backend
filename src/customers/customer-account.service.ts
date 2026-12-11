@@ -12,7 +12,7 @@ import {
   type PlaceBody,
   type SaveProfileBody,
 } from './customer-account.schemas.js';
-import { recentPlaces } from './places.rules.js';
+import { isOneEach, recentPlaces } from './places.rules.js';
 import { isUniqueClash, ReferralsService } from './referrals.service.js';
 
 export const MAX_PLACES = 20;
@@ -268,7 +268,7 @@ export class CustomerAccountService {
           ? await tx.customerPlace.findFirst({ where: { id: body.id, customerId: userId } })
           : null;
       const sameKind =
-        !own && (body.kind === 'home' || body.kind === 'work')
+        !own && isOneEach(body.kind)
           ? await tx.customerPlace.findFirst({ where: { customerId: userId, kind: body.kind } })
           : null;
       const target = own ?? sameKind;

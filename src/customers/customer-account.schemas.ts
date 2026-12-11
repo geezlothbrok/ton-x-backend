@@ -83,7 +83,8 @@ export const placeBody = z.object({
   subtitle: z.string().trim().max(120).default(''),
   area: z.string().trim().max(60).optional(),
   coord,
-  kind: z.enum(['home', 'work', 'shop', 'saved']),
+  /** One home and one work; shops, warehouses and other saved places can be many. */
+  kind: z.enum(['home', 'work', 'shop', 'warehouse', 'saved']),
   note: z.string().trim().max(200).optional(),
 });
 export type PlaceBody = z.infer<typeof placeBody>;

@@ -12,7 +12,7 @@ export const placeIn = z.object({
   subtitle: z.string().trim().max(200),
   area: z.string().trim().max(80).optional(),
   coord: latLng,
-  kind: z.enum(['home', 'work', 'shop', 'saved', 'recent', 'search']).optional(),
+  kind: z.enum(['home', 'work', 'shop', 'warehouse', 'saved', 'recent', 'search']).optional(),
   /** Directions for the driver. */
   note: z.string().trim().max(200).optional(),
 });

@@ -3,6 +3,16 @@ export const RECENT_PLACES = 5;
 /** Two points closer than this are the same place. */
 export const SAME_PLACE_METRES = 30;
 
+/**
+ * Saved place kinds a customer has at most one of: saving another replaces it. Shops,
+ * warehouses and other saved places can be many (up to the limit).
+ */
+export const ONE_EACH = ['home', 'work'] as const;
+
+export function isOneEach(kind: string): kind is (typeof ONE_EACH)[number] {
+  return (ONE_EACH as readonly string[]).includes(kind);
+}
+
 interface Point {
   lat: number;
   lng: number;

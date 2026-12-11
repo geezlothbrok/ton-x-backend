@@ -134,12 +134,13 @@ model CustomerProfile {
   @@map("customer_profiles")
 }
 
-/// The customer's own places (CPlaces): home, work, shop and named ones such as "Warehouse".
+/// The customer's own places (CPlaces): home, work, shops, warehouses and other named ones.
 enum PlaceKind {
   home
   work
   shop
   saved
+  warehouse
 }
 
 /// One saved place. At most one home and one work per customer (kept by the service).

@@ -1967,6 +1967,7 @@
                           "home",
                           "work",
                           "shop",
+                          "warehouse",
                           "saved"
                         ]
                       },
@@ -2055,6 +2056,7 @@
                       "home",
                       "work",
                       "shop",
+                      "warehouse",
                       "saved"
                     ]
                   },
@@ -2125,6 +2127,7 @@
                         "home",
                         "work",
                         "shop",
+                        "warehouse",
                         "saved"
                       ]
                     },
@@ -11379,6 +11382,7 @@
                           "home",
                           "work",
                           "shop",
+                          "warehouse",
                           "saved",
                           "recent",
                           "search"
@@ -11441,6 +11445,7 @@
                           "home",
                           "work",
                           "shop",
+                          "warehouse",
                           "saved",
                           "recent",
                           "search"
@@ -11507,6 +11512,7 @@
                             "home",
                             "work",
                             "shop",
+                            "warehouse",
                             "saved",
                             "recent",
                             "search"
