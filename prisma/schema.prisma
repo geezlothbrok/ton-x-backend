@@ -1500,6 +1500,8 @@ model Notification {
   expiresAt  DateTime?         @map("expires_at") @db.Timestamptz(3)
   /// The trip it is about ("TX-20512"): a trip's pushes replace each other on the phone.
   tripRef    String?           @map("trip_ref")
+  /// When the person first tapped its app alert (campaign opens, D-075). Never estimated.
+  openedAt   DateTime?         @map("opened_at") @db.Timestamptz(3)
   createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)

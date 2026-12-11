@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { z } from 'zod';
 import { RequirePermission } from '../access/permission.guard.js';
@@ -50,6 +50,18 @@ export class CustomerNotificationsController {
     }));
   }
 
+  @Post('notifications/:id/opened')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'The person tapped this notification on the phone (counted as a campaign open)',
+    description: 'Only the first tap is kept; repeats are fine (D-075).',
+  })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @Returns(okResult)
+  opened(@CurrentApp() auth: AppAuthContext, @Param('id') id: string): Promise<Ok> {
+    return this.notifications.opened(auth.userId, 'customer', id);
+  }
+
   @Put('push-token')
   @ApiOperation({ summary: 'This phone can get push notifications (until signed out)' })
   @ApiBody({ schema: apiSchema(pushTokenBody) })
@@ -92,6 +104,18 @@ export class DriverNotificationsController {
       link: driverLinkOf(n.link),
       ...(driverLinkParamsOf(n.link) && { params: driverLinkParamsOf(n.link) }),
     }));
+  }
+
+  @Post('notifications/:id/opened')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'The person tapped this notification on the phone (counted as a campaign open)',
+    description: 'Only the first tap is kept; repeats are fine (D-075).',
+  })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @Returns(okResult)
+  opened(@CurrentApp() auth: AppAuthContext, @Param('id') id: string): Promise<Ok> {
+    return this.notifications.opened(auth.userId, 'driver', id);
   }
 
   @Put('push-token')

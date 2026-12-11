@@ -3,6 +3,7 @@ import {
   approvalReasons,
   canDo,
   isBirthday,
+  openedFigure,
   regionOf,
   wantsMarketing,
   windowProblem,
@@ -28,6 +29,19 @@ describe('campaign rules (Spec §24, D-062)', () => {
         promo: { kind: 'cedis', amount: 99 },
       }),
     ).toEqual([]);
+  });
+
+  it('sends chosen drivers through the driver app, without the "everyone" approval', () => {
+    expect(appOf('selected_drivers')).toBe('driver');
+    expect(appOf('selected_customers')).toBe('customer');
+    expect(approvalReasons({ audience: 'selected_drivers', eligible: 12 })).toEqual([]);
+    expect(approvalReasons({ audience: 'selected_drivers', eligible: 1001 })).toEqual(['large']);
+  });
+
+  it('reports opens only for campaigns with an app alert (D-075)', () => {
+    expect(openedFigure('app', 0)).toBe(0);
+    expect(openedFigure('both', 7)).toBe(7);
+    expect(openedFigure('sms', 7)).toBeNull();
   });
 
   it('allows only the status changes that make sense', () => {

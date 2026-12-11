@@ -23882,6 +23882,61 @@
         ]
       }
     },
+    "/api/v1/customers/me/notifications/{id}/opened": {
+      "post": {
+        "description": "Only the first tap is kept; repeats are fine (D-075).",
+        "operationId": "CustomerNotifications_opened",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The person tapped this notification on the phone (counted as a campaign open)",
+        "tags": [
+          "customer notifications"
+        ]
+      }
+    },
     "/api/v1/customers/me/push-token": {
       "put": {
         "operationId": "CustomerNotifications_saveToken",
@@ -24079,6 +24134,61 @@
           }
         ],
         "summary": "The newest 50 notifications of the last 90 days",
+        "tags": [
+          "driver notifications"
+        ]
+      }
+    },
+    "/api/v1/drivers/me/notifications/{id}/opened": {
+      "post": {
+        "description": "Only the first tap is kept; repeats are fine (D-075).",
+        "operationId": "DriverNotifications_opened",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The person tapped this notification on the phone (counted as a campaign open)",
         "tags": [
           "driver notifications"
         ]
@@ -33676,6 +33786,11 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
+                          "opened": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
                           "finishedAt": {
                             "nullable": true,
                             "type": "string",
@@ -33685,6 +33800,7 @@
                         },
                         "required": [
                           "given",
+                          "opened",
                           "finishedAt"
                         ],
                         "additionalProperties": false
@@ -34152,6 +34268,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -34161,6 +34282,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -34640,6 +34762,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -34649,6 +34776,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -35124,6 +35252,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -35133,6 +35266,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -35467,6 +35601,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -35476,6 +35615,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -35809,6 +35949,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -35818,6 +35963,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -36168,6 +36314,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -36177,6 +36328,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -36507,6 +36659,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -36516,6 +36673,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -36849,6 +37007,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -36858,6 +37021,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -37211,6 +37375,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "opened": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
                         "finishedAt": {
                           "nullable": true,
                           "type": "string",
@@ -37220,6 +37389,7 @@
                       },
                       "required": [
                         "given",
+                        "opened",
                         "finishedAt"
                       ],
                       "additionalProperties": false
@@ -37421,11 +37591,10 @@
                       "additionalProperties": false
                     },
                     "opened": {
-                      "type": "string",
                       "nullable": true,
-                      "enum": [
-                        null
-                      ]
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     },
                     "promo": {
                       "nullable": true,

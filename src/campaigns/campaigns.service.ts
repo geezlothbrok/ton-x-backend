@@ -14,6 +14,7 @@ import {
   appOf,
   approvalReasons,
   canDo,
+  openedFigure,
   windowProblem,
   type ApprovalReason,
   type CampaignAction,
@@ -343,9 +344,10 @@ export class CampaignsService {
   async results(id: string): Promise<z.infer<typeof resultsView>> {
     const c = await this.prisma.campaign.findUnique({ where: { id }, include: { promo: true } });
     if (!c) throw apiError(404, 'NOT_FOUND');
-    const [counts, given, groups] = await Promise.all([
+    const [counts, given, opened, groups] = await Promise.all([
       countAudience(this.prisma, specOf(c)),
       this.prisma.notification.count({ where: { campaignId: id } }),
+      this.prisma.notification.count({ where: { campaignId: id, openedAt: { not: null } } }),
       this.prisma.notificationDelivery.groupBy({
         by: ['channel', 'status'],
         where: { notification: { campaignId: id } },
@@ -395,7 +397,7 @@ export class CampaignsService {
       given,
       push: tally('push'),
       sms: tally('sms'),
-      opened: null,
+      opened: openedFigure(c.channel, opened),
       promo,
       launchedAt: c.launchedAt?.toISOString() ?? null,
       finishedAt: c.finishedAt?.toISOString() ?? null,
@@ -421,7 +423,7 @@ export class CampaignsService {
       ['Texts failed', r.sms.failed],
       ['Texts not sent', r.sms.skipped],
       ['Texts waiting', r.sms.queued],
-      ['Opened', 'Not measured'],
+      ['Opened (tapped the app alert)', r.opened ?? 'Not measured for texts'],
       ...(r.promo
         ? ([
             ['Promo code', r.promo.code],
@@ -620,19 +622,25 @@ export class CampaignsService {
 
   private async views(rows: Full[]): Promise<z.infer<typeof campaignView>[]> {
     const ids = rows.map((r) => r.id);
-    const [given, staff, pickNames] = await Promise.all([
+    const [given, opened, staff, pickNames] = await Promise.all([
       this.prisma.notification.groupBy({
         by: ['campaignId'],
         where: { campaignId: { in: ids } },
+        _count: { _all: true },
+      }),
+      this.prisma.notification.groupBy({
+        by: ['campaignId'],
+        where: { campaignId: { in: ids }, openedAt: { not: null } },
         _count: { _all: true },
       }),
       this.prisma.staff.findMany({
         where: { id: { in: rows.map((r) => r.submittedById).filter((x): x is string => !!x) } },
         select: { id: true, fullName: true },
       }),
-      this.names(rows.flatMap((r) => r.picks.map((p) => p.userId))),
+      this.names(rows),
     ]);
     const givenOf = new Map(given.map((g) => [g.campaignId, g._count._all]));
+    const openedOf = new Map(opened.map((g) => [g.campaignId, g._count._all]));
     const staffOf = new Map(staff.map((s) => [s.id, s.fullName]));
     const out: z.infer<typeof campaignView>[] = [];
     for (const c of rows) {
@@ -654,7 +662,7 @@ export class CampaignsService {
         truckCategories: c.truckCategories,
         picks: c.picks.map((p) => ({
           id: p.userId,
-          name: pickNames.get(p.userId) ?? 'Removed account',
+          name: pickNames.get(`${appOf(c.audience)}:${p.userId}`) ?? 'Removed account',
         })),
         channel: c.channel,
         title: c.title,
@@ -686,6 +694,7 @@ export class CampaignsService {
         },
         progress: {
           given: givenOf.get(c.id) ?? 0,
+          opened: openedOf.get(c.id) ?? 0,
           finishedAt: c.finishedAt?.toISOString() ?? null,
         },
         endReason: c.endReason,
@@ -698,22 +707,35 @@ export class CampaignsService {
     return out;
   }
 
-  /** Names of chosen people (driver name first, then customer). */
-  private async names(ids: string[]) {
+  /**
+   * Names of chosen people, by app and id: someone who is both a customer and a driver shows
+   * the name of the side the campaign is for.
+   */
+  private async names(rows: Full[]) {
     const out = new Map<string, string>();
-    if (!ids.length) return out;
+    const of = (app: 'customer' | 'driver') => [
+      ...new Set(
+        rows.filter((r) => appOf(r.audience) === app).flatMap((r) => r.picks.map((p) => p.userId)),
+      ),
+    ];
+    const drivers = of('driver');
+    const customers = of('customer');
     const [d, c] = await Promise.all([
-      this.prisma.driverProfile.findMany({
-        where: { userId: { in: ids } },
-        select: { userId: true, fullName: true },
-      }),
-      this.prisma.customerProfile.findMany({
-        where: { userId: { in: ids } },
-        select: { userId: true, fullName: true },
-      }),
+      drivers.length
+        ? this.prisma.driverProfile.findMany({
+            where: { userId: { in: drivers } },
+            select: { userId: true, fullName: true },
+          })
+        : [],
+      customers.length
+        ? this.prisma.customerProfile.findMany({
+            where: { userId: { in: customers } },
+            select: { userId: true, fullName: true },
+          })
+        : [],
     ]);
-    for (const x of c) out.set(x.userId, x.fullName ?? 'Customer');
-    for (const x of d) out.set(x.userId, x.fullName ?? 'Driver');
+    for (const x of c) out.set(`customer:${x.userId}`, x.fullName ?? 'Customer');
+    for (const x of d) out.set(`driver:${x.userId}`, x.fullName ?? 'Driver');
     return out;
   }
 }

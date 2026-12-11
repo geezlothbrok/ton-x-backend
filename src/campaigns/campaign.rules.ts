@@ -22,6 +22,14 @@ export type Channel = 'app' | 'sms' | 'both';
 export const appOf = (a: CampaignAudience): 'customer' | 'driver' =>
   a === 'all_drivers' || a === 'drivers_online' || a === 'selected_drivers' ? 'driver' : 'customer';
 
+/**
+ * The opens a campaign reports (D-075): people who tapped its app alert, as the apps tell
+ * the server. A text-only campaign has no app alert and a text cannot report being read,
+ * so it has no figure (null) rather than a guess.
+ */
+export const openedFigure = (channel: Channel, tapped: number): number | null =>
+  channel === 'sms' ? null : tapped;
+
 /** Over this many people, a campaign needs a second person's approval (for approval: D-062). */
 export const LARGE_AUDIENCE = 1_000;
 /** A discount this big or bigger needs approval: 30% off, or GH₵ 100 off. */
