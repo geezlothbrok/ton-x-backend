@@ -78,6 +78,9 @@ describe('admin reports (e2e)', () => {
     });
   });
   afterAll(async () => {
+    // A shown type without a price makes the pricing page refuse to save, which broke the
+    // pricing file whenever it ran after this one: hide it again.
+    await ctx.prisma.truckType.update({ where: { id: typeId }, data: { hidden: true } });
     await ctx.app.close();
   });
 

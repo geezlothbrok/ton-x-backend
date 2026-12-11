@@ -10135,6 +10135,9 @@
                     "estimate": {
                       "type": "boolean"
                     },
+                    "routePolyline": {
+                      "type": "string"
+                    },
                     "prices": {
                       "type": "object",
                       "additionalProperties": {

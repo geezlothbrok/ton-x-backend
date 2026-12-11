@@ -9,6 +9,11 @@ export interface Route {
    * stand-in). Production refuses the stand-in, so a real fare never uses an estimate.
    */
   estimate: boolean;
+  /**
+   * The road line of this route, Google's encoded polyline (precision 5), when the provider
+   * gave one in the same request (D-076): the price screen draws it. Absent for estimates.
+   */
+  polyline?: string;
 }
 
 /**
