@@ -83,6 +83,16 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   // Staff cancelled or closed a trip: like a driver cancelling, the person must know.
   trip_cancelled: 'essential',
   trip_closed: 'essential',
+  // A block decides whether the driver can work, and its end: an account message like the
+  // fee reminders (D-056), always sent. The block being lifted is as important.
+  driver_blocked: 'essential',
+  driver_unblocked: 'essential',
+  // Money the driver owes TON X, like the fee reminders (D-056).
+  fee_lowered: 'essential',
+  // Cash TON X pays back: nothing else in the app says it, and the customer must collect it.
+  cash_refund: 'essential',
+  // The customer owes money on a trip (D-070): like a cancellation, they must know.
+  trip_unpaid: 'essential',
 };
 
 /**
@@ -117,6 +127,8 @@ export const DRIVER_LINKS = [
   '/support/chat',
   // One of the driver's complaints; `params.id` says which.
   '/support/complaints/[id]',
+  // "You cannot take loads now" (EDriverBlocked): the block, until when and why.
+  '/blocked',
 ] as const;
 export type DriverLink = (typeof DRIVER_LINKS)[number];
 
@@ -147,6 +159,12 @@ export const shortDay = (d: Date) =>
 /** "8:00 AM" (Ghana time = UTC). */
 export const clockOf = (d: Date) =>
   d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+
+/** "+233241234567" → "024 123 4567" (as Ghanaians write it); other numbers stay as they are. */
+export const localPhone = (e164: string) => {
+  const m = /^\+233(\d{2})(\d{3})(\d{4})$/.exec(e164);
+  return m ? `0${m[1]} ${m[2]} ${m[3]}` : e164;
+};
 
 /** "GH₵ 14.70" or "GH₵ 15". */
 export const money = (cedis: number) => `GH₵ ${Number.isInteger(cedis) ? cedis : cedis.toFixed(2)}`;
@@ -377,6 +395,74 @@ export const tripClosed = (t: { trip: string; paid: boolean }): Draft => ({
   trip: t.trip,
 });
 
+// Small gaps after D-070, wording for approval.
+
+/**
+ * Staff blocked the driver (D-030). Says how long, never the reason staff wrote: the app's
+ * "You cannot take loads now" screen shows it, not the lock screen. A tap opens that screen.
+ */
+export const driverBlocked = (b: { until: Date | null; days: number | null }): Draft => ({
+  kind: 'driver_blocked',
+  title: 'You cannot take loads for now',
+  body:
+    b.until && b.days
+      ? `Our team blocked your account for ${b.days} days, until ${shortDay(b.until)}. Open TON X to see why or to ask for a review.`
+      : 'Our team blocked your account until they review it. Open TON X to see why or to ask for a review.',
+  icon: 'bell',
+  link: { pathname: '/blocked' },
+});
+
+/** Staff lifted the block (D-030): the driver goes online again themselves. */
+export const driverUnblocked = (): Draft => ({
+  kind: 'driver_unblocked',
+  title: 'You can take loads again',
+  body: 'Our team lifted the block on your account. Go online to get loads.',
+  icon: 'check',
+  link: { pathname: '/' },
+});
+
+/** "Lower driver fee" on a delivered trip (D-065): less to pay TON X. A tap opens Fees. */
+export const feeLowered = (f: { trip: string; amount: number }): Draft => ({
+  kind: 'fee_lowered',
+  title: `Lower fee on trip ${f.trip}`,
+  body: `Our team took ${money(f.amount)} off the TON X fee you owe for trip ${f.trip}. Your fees show the new amount.`,
+  icon: 'cash',
+  link: { pathname: '/fees' },
+  trip: f.trip,
+});
+
+/** "Cash refund at office" (D-065): the customer collects it at the office. Opens the trip. */
+export const cashRefund = (r: { trip: string; amount: number }): Draft => ({
+  kind: 'cash_refund',
+  title: `Cash refund of ${money(r.amount)}`,
+  body: `For trip ${r.trip}. You can collect it at the TON X office. Ask TON X support if you have questions.`,
+  icon: 'cash',
+  link: { pathname: '/trips/[id]', params: { id: r.trip } },
+  trip: r.trip,
+});
+
+/**
+ * Staff closed the customer's delivered trip as not paid (D-070). Calm, no blame (it may be
+ * a mistake): what is owed and how to sort it out, by the support phone from Settings when
+ * it is set, else the Help chat. A tap opens the Help chat.
+ */
+export const tripUnpaid = (t: {
+  trip: string;
+  amount: number;
+  supportPhone: string | null;
+}): Draft => ({
+  kind: 'trip_unpaid',
+  title: `Trip ${t.trip} is not paid yet`,
+  body: `Our records show ${money(t.amount)} still to pay for this trip. ${
+    t.supportPhone
+      ? `Please call TON X support on ${localPhone(t.supportPhone)}`
+      : 'Please message TON X support in Help'
+  } to pay it, or to tell us if this is a mistake.`,
+  icon: 'cash',
+  link: { pathname: '/help/chat' },
+  trip: t.trip,
+});
+
 // Complaints (D-060), wording for approval.
 
 /**
@@ -501,6 +587,13 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   road_rule: { sound: 'general_notification.wav', channel: 'account' },
   trip_cancelled: { sound: 'booking_cancelled.wav', channel: 'cancelled' },
   trip_closed: { sound: 'general_notification.wav', channel: 'account' },
+  // Driver app channels.
+  driver_blocked: { sound: 'general_notification.wav', channel: 'account' },
+  driver_unblocked: { sound: 'general_notification.wav', channel: 'account' },
+  fee_lowered: { sound: 'general_notification.wav', channel: 'account' },
+  // Customer app channels (the customer app has no "account" channel).
+  cash_refund: { sound: 'general_notification.wav', channel: 'messages' },
+  trip_unpaid: { sound: 'general_notification.wav', channel: 'trip_updates' },
 };
 
 /** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */
@@ -536,6 +629,8 @@ export const TRIP_SLOT_KINDS: readonly NotificationKind[] = [
   'trip_removed',
   'trip_cancelled',
   'trip_closed',
+  // The trip's last news for the customer: it replaces "Your goods arrived".
+  'trip_unpaid',
 ];
 
 /** A driver has one load offer at a time: a new one replaces the last on the phone. */

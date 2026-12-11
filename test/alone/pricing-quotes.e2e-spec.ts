@@ -27,9 +27,16 @@ type Pricing = {
 const ABOSSEY = { latitude: 5.5568, longitude: -0.2253 };
 const COMMUNITY_1 = { latitude: 5.6698, longitude: -0.0166 };
 
-/** Prices, the customer truck list, quotes and place search (Phase 4 step 1, D-049). */
+/**
+ * Prices, the customer truck list, quotes and place search (Phase 4 step 1, D-049). Runs
+ * alone (test/alone): saving prices changes our fee and the price version every quote and
+ * staff booking in other files depends on, so a booking there could meet PRICE_CHANGED
+ * whenever the two overlapped (more often on a busy machine). The starting prices are put
+ * back at the end.
+ */
 describe('pricing and quotes (e2e)', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
+  let start: Pricing;
   let finance: Admin;
   let looker: Admin;
   let customer: SignedInUser;
@@ -46,8 +53,15 @@ describe('pricing and quotes (e2e)', () => {
     );
     looker = await staffSignIn(ctx, IP, await createStaff(ctx, { permissions: ['pricing.view'] }));
     customer = await phoneSignIn(ctx, IP, 'customer');
+    start = await pricing();
   });
   afterAll(async () => {
+    // Put the starting prices back for the files after this one.
+    const now = await pricing();
+    await finance
+      .put('/admin/pricing')
+      .send({ ...bodyFrom(start), basedOn: now.updatedAt, confirmBig: true })
+      .expect(200);
     await ctx.app.close();
   });
 

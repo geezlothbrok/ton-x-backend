@@ -2,7 +2,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { FeesLedger } from '../../src/money/fees-ledger.service.js';
 import { feeP } from '../../src/money/ledger.rules.js';
+import { localPhone, money } from '../../src/notifications/notification.rules.js';
+import { SettingsService } from '../../src/settings/settings.service.js';
 import { createTestApp } from '../setup/app.js';
+import { eventually } from '../setup/wait.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { uniquePlate } from '../setup/drivers.js';
 
@@ -310,15 +313,17 @@ describe('staff trip tools and the tracking link (e2e)', () => {
         title: `Trip ${t.id} is closed`,
         body: 'Our team recorded the cash. You can take new loads.',
       });
+      // Closed as paid: nothing to tell the customer.
+      expect(await notes(t.customer.userId, 'trip_unpaid')).toEqual([]);
       await t.d.as
         .post('/drivers/me/location')
         .send({ points: [point(COMMUNITY_1)] })
         .expect(200);
       const other = await phoneSignIn(ctx, nextIp(), 'customer');
       await book(other, t.type);
-      const offer = await ctx.prisma.bookingOffer.findFirst({
-        where: { driverId: t.d.userId, status: 'pending' },
-      });
+      const offer = await eventually(() =>
+        ctx.prisma.bookingOffer.findFirst({ where: { driverId: t.d.userId, status: 'pending' } }),
+      );
       expect(offer).not.toBeNull();
 
       // Ledger: on the driver's open week, owing our fee less the promo discount (none).
@@ -378,6 +383,34 @@ describe('staff trip tools and the tracking link (e2e)', () => {
       expect((await t.d.as.get('/drivers/me/trip').expect(200)).text).toBe('');
       const [told] = await notes(t.d.userId, 'trip_closed');
       expect(told.body).toContain('not paid');
+
+      // The customer is told what they owe and how to sort it out, once; never the reason.
+      const owed = await notes(t.customer.userId, 'trip_unpaid');
+      expect(owed).toHaveLength(1);
+      const { supportPhone } = await ctx.app.get(SettingsService).current();
+      expect(owed[0]).toMatchObject({
+        app: 'customer',
+        topic: 'essential',
+        title: `Trip ${t.id} is not paid yet`,
+        body: `Our records show ${money(b.totalP / 100)} still to pay for this trip. ${
+          supportPhone
+            ? `Please call TON X support on ${localPhone(supportPhone)}`
+            : 'Please message TON X support in Help'
+        } to pay it, or to tell us if this is a mistake.`,
+        link: { pathname: '/help/chat' },
+        tripRef: t.id,
+      });
+      expect(owed[0].body).not.toContain('refuses');
+      const shown = (await t.customer.as.get('/customers/me/notifications').expect(200)).body as {
+        title: string;
+        link: unknown;
+      }[];
+      expect(shown).toContainEqual(
+        expect.objectContaining({
+          title: `Trip ${t.id} is not paid yet`,
+          link: { pathname: '/help/chat' },
+        }),
+      );
       await ctx.app.get(FeesLedger).sync(t.d.userId);
       expect((await row(t.id)).feeStatementId).toBeNull();
       const past = (await t.d.as.get('/drivers/me/trips').expect(200)).body as {

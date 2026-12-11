@@ -668,7 +668,12 @@ export class BookingsService {
     // Promos and staff discounts are paid by TON X: the driver's share is worked out on the
     // fare before them, and the discount comes off what the driver owes (D-050). A lower
     // driver fee from staff comes off too, and the driver keeps it.
-    const limits = limitsP(b, b.adjustments, await this.discounts.heldP(this.prisma, b.customerId));
+    const [heldP, s] = await Promise.all([
+      this.discounts.heldP(this.prisma, b.customerId),
+      this.settings.current(),
+    ]);
+    // "Most discount on one trip" from Settings, as the change itself checks it (D-037).
+    const limits = limitsP(b, b.adjustments, heldP, s.maxDiscountP);
     const waiting = adminStatus(b) === 'no_driver';
     return {
       id: tripNumber(b.number),
@@ -697,6 +702,7 @@ export class BookingsService {
           lower_fee: toCedis(limits.lower_fee),
           cash_refund: toCedis(limits.cash_refund),
         },
+        secondAdminOver: toCedis(s.secondAdminOverP),
       },
       events: b.events.map((e) => ({
         at: e.at.toISOString(),
@@ -1052,6 +1058,9 @@ function eventWords(
       return `${staff} approved: ${asker} ${ADJUSTMENT_DONE_WORDS[d.kind as AdjustmentKind] ?? 'changed money by'} ${cedisWords(Number(d.amountP))}`;
     }
     case 'adjustment_declined':
+      // A discount waiting for approval ends when the customer deletes their account.
+      if (d.reason === 'account_deleted')
+        return `The ${cedisWords(Number(d.amountP))} discount ended: the customer deleted their account; nothing changed`;
       return `${staff} declined the ${cedisWords(Number(d.amountP))} change; nothing changed`;
     default:
       return kind;

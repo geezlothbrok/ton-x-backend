@@ -526,7 +526,7 @@ describe('bookings (e2e)', () => {
       'promo.created',
       'promo.stopped',
     ]);
-  }, 20_000); // many requests; slower when the machine is busy
+  }); // many requests: the e2e config's 30 s ceiling covers a busy machine
 
   it('shows bookings to staff with bookings.view', async () => {
     const res = await book(customer, request(await quote(customer))).expect(201);

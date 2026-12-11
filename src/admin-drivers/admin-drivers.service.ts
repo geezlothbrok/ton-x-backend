@@ -17,11 +17,14 @@ import {
   type TruckCategory,
 } from '../generated/prisma/client.js';
 import { DriverMoneyService } from '../money/driver-money.service.js';
+import { driverBlocked, driverUnblocked } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { COUNTED_RATING_SQL } from '../money/score.rules.js';
 import { isoDay, PAPER_INFO } from '../registration/papers.js';
 import {
+  BLOCK_DAYS,
   blockEnd,
-  COMPLETED_TARGET_PCT,
   driverPaperState,
   driverStatus,
   latestComplaintLine,
@@ -87,6 +90,8 @@ export class AdminDriversService {
     private readonly dispatch: DispatchService,
     private readonly presence: PresenceService,
     private readonly money: DriverMoneyService,
+    private readonly settings: SettingsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** ADrivers: on a trip, online, offline, blocked, then most trips first (D-030). */
@@ -223,7 +228,8 @@ export class AdminDriversService {
       score: earnings.score.rating ?? 0,
       trips,
       completedPct: earnings.score.completedPct ?? 0,
-      completedTargetPct: COMPLETED_TARGET_PCT,
+      // Settings "Completed target for drivers" (D-064, D-066 follow-up).
+      completedTargetPct: (await this.settings.current()).completedTargetPct,
       earnedLast7Days: earnings.keep,
       complaints: {
         open: openComplaints,
@@ -299,15 +305,23 @@ export class AdminDriversService {
       if (await tx.accountBlock.findFirst({ where: { userId: id, ...activeDriverBlock(now) } })) {
         throw apiError(409, 'ALREADY_BLOCKED');
       }
-      await tx.accountBlock.create({
+      const until = blockEnd(length, now);
+      const saved = await tx.accountBlock.create({
         data: {
           userId: id,
           scope: 'driver',
           length: LENGTH[length],
           reason,
-          until: blockEnd(length, now),
+          until,
           createdById: staff.id,
         },
+      });
+      // The driver hears it at once, also with the app closed: how long, never the reason.
+      await this.notifications.notify(tx, {
+        userId: id,
+        app: 'driver',
+        draft: driverBlocked({ until, days: BLOCK_DAYS[length] }),
+        dedupeKey: `driver_blocked:${saved.id}`,
       });
       const running = await this.dispatch.currentTrip(tx, id);
       const name = found[0]?.full_name ?? undefined;
@@ -350,6 +364,7 @@ export class AdminDriversService {
       );
       return running;
     });
+    this.notifications.kick();
     // After the block is saved, so no new offer can reach the driver in between.
     if (trip) await this.dispatch.skipOpenOffer(id);
     else await this.presence.takeOffline(id);
@@ -359,12 +374,22 @@ export class AdminDriversService {
   /** "Unblock driver": the driver comes back offline and goes online in the app (D-030). */
   async unblock(staff: Staff, id: string, client: ClientInfo): Promise<Detail> {
     const before = await this.detail(id);
-    await this.prisma.$transaction(async (tx) => {
-      const lifted = await tx.accountBlock.updateMany({
+    const told = await this.prisma.$transaction(async (tx) => {
+      const active = await tx.accountBlock.findMany({
         where: { userId: id, ...activeDriverBlock() },
+        select: { id: true },
+      });
+      const lifted = await tx.accountBlock.updateMany({
+        where: { id: { in: active.map((b) => b.id) }, liftedAt: null },
         data: { liftedAt: new Date(), liftedById: staff.id },
       });
-      if (lifted.count === 0) return;
+      if (lifted.count === 0) return false;
+      await this.notifications.notify(tx, {
+        userId: id,
+        app: 'driver',
+        draft: driverUnblocked(),
+        dedupeKey: `driver_unblocked:${active[0].id}`,
+      });
       await this.audit.write(
         {
           actor: staffActor(staff),
@@ -380,7 +405,9 @@ export class AdminDriversService {
         },
         tx,
       );
+      return true;
     });
+    if (told) this.notifications.kick();
     return this.detail(id);
   }
 }

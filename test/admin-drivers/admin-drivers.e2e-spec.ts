@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createTestApp } from '../setup/app.js';
+import { eventually } from '../setup/wait.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { inDays, registeredDriver, uniquePlate } from '../setup/drivers.js';
 import { DispatchService } from '../../src/dispatch/dispatch.service.js';
@@ -165,7 +166,8 @@ describe('admin drivers (e2e)', () => {
     onTrip = await driver('Kwame');
     await online(onTrip);
     tripId = await book();
-    const offer = await offerOf(onTrip);
+    // Dispatch may retry its first step a few seconds later on a busy database.
+    const offer = await eventually(() => offerOf(onTrip));
     await onTrip.as.post(`/offers/${offer!.id}/accept`).expect(200);
     free = await driver('Ibrahim');
     await online(free, near(2));
@@ -421,6 +423,30 @@ describe('admin drivers (e2e)', () => {
       .expect(409);
     expect(again.body.code).toBe('ALREADY_BLOCKED');
 
+    // The driver is told at once, always (essential): how long, never the reason.
+    const told = await ctx.prisma.notification.findMany({
+      where: { userId: free.userId, app: 'driver', kind: 'driver_blocked' },
+      include: { deliveries: true },
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({
+      topic: 'essential',
+      title: 'You cannot take loads for now',
+      link: { pathname: '/blocked' },
+    });
+    expect(told[0].body).toMatch(
+      /^Our team blocked your account for 7 days, until \w{3} \d{1,2} \w{3}\. Open TON X/,
+    );
+    expect(told[0].body).not.toContain('rude');
+    expect(told[0].deliveries.map((d) => d.channel)).toEqual(['push']);
+    const list = (await free.as.get('/drivers/me/notifications').expect(200)).body as {
+      title: string;
+      link: string | null;
+    }[];
+    expect(list).toContainEqual(
+      expect.objectContaining({ title: 'You cannot take loads for now', link: '/blocked' }),
+    );
+
     const goOnline = await free.as
       .post('/drivers/me/online')
       .send({ position: point(near(2)) })
@@ -469,6 +495,12 @@ describe('admin drivers (e2e)', () => {
       tripId,
       block: { length: 'review', until: null },
     });
+    const told = await ctx.prisma.notification.findFirstOrThrow({
+      where: { userId: onTrip.userId, kind: 'driver_blocked' },
+    });
+    expect(told.body).toBe(
+      'Our team blocked your account until they review it. Open TON X to see why or to ask for a review.',
+    );
     const b = await ctx.prisma.booking.findUniqueOrThrow({
       where: { number: Number(tripId.slice(3)) },
     });
@@ -513,8 +545,18 @@ describe('admin drivers (e2e)', () => {
       where: { userId: free.userId },
     });
     expect(block.liftedAt).not.toBeNull();
-    // Again is harmless.
+    // Again is harmless, and tells the driver once.
     await support.delete(`/admin/drivers/${free.userId}/block`).expect(200);
+    const told = await ctx.prisma.notification.findMany({
+      where: { userId: free.userId, kind: 'driver_unblocked' },
+    });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({
+      topic: 'essential',
+      title: 'You can take loads again',
+      body: 'Our team lifted the block on your account. Go online to get loads.',
+      link: { pathname: '/' },
+    });
 
     await free.as.post('/drivers/me/offline').expect(200);
     await online(free, near(2));

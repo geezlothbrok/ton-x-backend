@@ -16,6 +16,9 @@ const good = (): SettingsInput => ({
   feesDueDay: 1,
   maxDiscount: 500,
   supportPhone: null,
+  completedTargetPct: 90,
+  pickupTargetMin: 15,
+  secondAdminOver: 500,
 });
 
 describe('settings rules (D-037)', () => {
@@ -50,6 +53,30 @@ describe('settings rules (D-037)', () => {
       field: 'supportPhone',
     });
     expect(bad({ supportPhone: '+233241234567' })).toBeNull();
+  });
+
+  it('checks the targets and the second-admin limit (D-066 follow-up)', () => {
+    const bad = (patch: Partial<SettingsInput>) => settingsProblem({ ...good(), ...patch });
+    expect(bad({ completedTargetPct: 49 })).toEqual({
+      code: 'INVALID',
+      field: 'completedTargetPct',
+    });
+    expect(bad({ completedTargetPct: 101 })).toEqual({
+      code: 'INVALID',
+      field: 'completedTargetPct',
+    });
+    expect(bad({ completedTargetPct: 92.5 })).toEqual({
+      code: 'INVALID',
+      field: 'completedTargetPct',
+    });
+    expect(bad({ completedTargetPct: 100 })).toBeNull();
+    expect(bad({ pickupTargetMin: 4 })).toEqual({ code: 'INVALID', field: 'pickupTargetMin' });
+    expect(bad({ pickupTargetMin: 61 })).toEqual({ code: 'INVALID', field: 'pickupTargetMin' });
+    expect(bad({ pickupTargetMin: 5 })).toBeNull();
+    expect(bad({ secondAdminOver: -1 })).toEqual({ code: 'INVALID', field: 'secondAdminOver' });
+    expect(bad({ secondAdminOver: 5001 })).toEqual({ code: 'INVALID', field: 'secondAdminOver' });
+    expect(bad({ secondAdminOver: 0 })).toBeNull();
+    expect(valuesOf({ ...good(), secondAdminOver: 1200 }).secondAdminOverP).toBe(120_000);
   });
 
   it('needs every region once and at least one on', () => {
@@ -97,6 +124,28 @@ describe('settings rules (D-037)', () => {
         after: 'GH₵ 200',
       },
       { field: 'supportPhone', label: 'Support phone', before: 'Not set', after: '+233241234567' },
+    ]);
+    expect(
+      settingsChanges(DEFAULT_SETTINGS, {
+        ...DEFAULT_SETTINGS,
+        completedTargetPct: 85,
+        pickupTargetMin: 20,
+        secondAdminOverP: 100_000,
+      }),
+    ).toEqual([
+      {
+        field: 'completedTargetPct',
+        label: 'Completed target for drivers',
+        before: '90%',
+        after: '85%',
+      },
+      { field: 'pickupTargetMin', label: 'Pickup wait target', before: '15 min', after: '20 min' },
+      {
+        field: 'secondAdminOver',
+        label: 'Second admin needed over',
+        before: 'GH₵ 500',
+        after: 'GH₵ 1000',
+      },
     ]);
     expect(settingsChanges(DEFAULT_SETTINGS, { ...DEFAULT_SETTINGS })).toEqual([]);
   });

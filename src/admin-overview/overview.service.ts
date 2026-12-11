@@ -9,13 +9,8 @@ import { LATER_CURRENT_MINUTES, minutesFor, roadKm } from '../dispatch/rules.js'
 import { Prisma, type BookingStatus, type ComplaintStatus } from '../generated/prisma/client.js';
 import { addDays, startOfDay, ymd } from '../money/ledger.rules.js';
 import { PaymentsService } from '../money/payments.service.js';
-import {
-  averageMinutes,
-  byHour,
-  daysSince,
-  minutesSince,
-  PICKUP_TARGET_MIN,
-} from './overview.rules.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { averageMinutes, byHour, daysSince, minutesSince } from './overview.rules.js';
 import type { deskCounts, overview } from './overview.views.js';
 
 type Overview = z.infer<typeof overview>;
@@ -42,6 +37,7 @@ export class OverviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** The sidebar badges: only the desks this person may see are counted. */
@@ -132,7 +128,8 @@ export class OverviewService {
         averageMin: averageMinutes(
           waits.map((b) => b.arrivedPickupAt!.getTime() - b.createdAt.getTime()),
         ),
-        targetMin: PICKUP_TARGET_MIN,
+        // Settings "Pickup wait target" (D-064, D-066 follow-up).
+        targetMin: (await this.settings.current()).pickupTargetMin,
       },
       byHour: byHour(new Map(hours.map((h) => [h.hour, Number(h.n)]))),
       needs: {

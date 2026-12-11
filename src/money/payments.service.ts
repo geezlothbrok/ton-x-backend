@@ -10,8 +10,9 @@ import type { ClientInfo } from '../common/client-info.js';
 import { csvText } from '../common/csv.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Booking, Prisma, Staff } from '../generated/prisma/client.js';
-import { tripClosed } from '../notifications/notification.rules.js';
+import { tripClosed, tripUnpaid } from '../notifications/notification.rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { toCedis } from '../pricing/money.js';
 import { addDays, netOwedP, paymentStatusOf, type PaymentStatus } from './ledger.rules.js';
 import type {
@@ -88,6 +89,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly settings: SettingsService,
   ) {}
 
   async list(q: PaymentsQuery): Promise<z.infer<typeof paymentListView>> {
@@ -230,7 +232,8 @@ export class PaymentsService {
    *   on the driver's week.
    *
    * Either way the trip leaves the driver's phone at once (it no longer holds the driver,
-   * D-006), the driver hears it, and it is audited. The booking row is locked, the change is
+   * D-006), the driver hears it, and it is audited. Closed as not paid, the customer hears
+   * what is owed and how to reach support (D-070 follow-up). The booking row is locked, the change is
    * made only from the state read under the lock, and the same request again changes
    * nothing.
    */
@@ -255,7 +258,7 @@ export class PaymentsService {
           where: { id: b.id },
           data: { status: 'disputed', driverClosedAt: b.driverClosedAt ?? now },
         });
-        await tx.bookingEvent.create({
+        const event = await tx.bookingEvent.create({
           data: {
             bookingId: b.id,
             kind: 'closed_unpaid',
@@ -263,6 +266,17 @@ export class PaymentsService {
             actorId: staff.id,
             data: { reason, owedP: b.totalP },
           },
+        });
+        // The customer is told what is owed and how to sort it out (the reason stays inside).
+        await this.notifications.notify(tx, {
+          userId: b.customerId,
+          app: 'customer',
+          draft: tripUnpaid({
+            trip: tripNumber(b.number),
+            amount: toCedis(b.totalP),
+            supportPhone: (await this.settings.current()).supportPhone,
+          }),
+          dedupeKey: `trip_unpaid:${event.id}`,
         });
       }
       if (b.driverId)
@@ -305,6 +319,7 @@ export class PaymentsService {
         tx,
       );
     });
+    this.notifications.kick();
   }
 
   /**

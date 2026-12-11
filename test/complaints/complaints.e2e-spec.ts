@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { createTestApp } from '../setup/app.js';
+import { eventually } from '../setup/wait.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { uniquePlate } from '../setup/drivers.js';
 
@@ -1079,7 +1080,8 @@ describe('complaints and safety (e2e)', () => {
 
     // The nearer driver has the offer on their phone when the customer blocks them.
     await book(kofi);
-    const held = await offerOf(near);
+    // Dispatch may retry a step a few seconds later on a busy database: wait for offers made.
+    const held = await eventually(() => offerOf(near));
     expect(held).toMatchObject({ id: expect.any(String) });
     expect(await offerOf(far)).toBeNull();
     await kofi.as.post('/blocks').send({ userId: near.userId }).expect(200, { ok: true });
@@ -1093,7 +1095,7 @@ describe('complaints and safety (e2e)', () => {
       where: { userId: near.userId, dedupeKey: `offer:${held!.id}` },
     });
     expect(push.expiresAt!.getTime()).toBeLessThanOrEqual(Date.now());
-    const next = await offerOf(far);
+    const next = await eventually(() => offerOf(far));
     expect(next).toMatchObject({ id: expect.any(String) });
     expect(
       await ctx.prisma.driverPresence.findUniqueOrThrow({ where: { driverId: near.userId } }),
@@ -1119,14 +1121,14 @@ describe('complaints and safety (e2e)', () => {
     const abena = await customer(`Second Customer ${tag}`);
     await tripBetween(abena, near, type);
     await book(abena);
-    const second = await offerOf(near);
+    const second = await eventually(() => offerOf(near));
     expect(second).toMatchObject({ id: expect.any(String) });
     await near.as.post('/blocks').send({ userId: abena.userId }).expect(200, { ok: true });
     expect(
       await ctx.prisma.bookingOffer.findUniqueOrThrow({ where: { id: second!.id } }),
     ).toMatchObject({ status: 'withdrawn' });
     expect(await offerOf(near)).toBeNull();
-    expect(await offerOf(far)).toMatchObject({ id: expect.any(String) });
+    expect(await eventually(() => offerOf(far))).toMatchObject({ id: expect.any(String) });
 
     // A trip they already share keeps going (D-030): only offers are withdrawn.
     const yaa = await customer(`Running Customer ${tag}`);

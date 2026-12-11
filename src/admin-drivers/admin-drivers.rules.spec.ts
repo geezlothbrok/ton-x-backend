@@ -1,4 +1,5 @@
 import {
+  BLOCK_DAYS,
   blockEnd,
   DRIVER_STATUSES,
   driverPaperState,
@@ -56,6 +57,8 @@ describe('admin drivers rules (D-030)', () => {
     expect(blockEnd('7d', NOW)).toEqual(new Date('2026-12-18T09:30:00Z'));
     expect(blockEnd('30d', NOW)).toEqual(new Date('2027-01-10T09:30:00Z'));
     expect(blockEnd('review', NOW)).toBeNull();
+    // The driver's notification says the same length (D-030 follow-up).
+    expect(BLOCK_DAYS).toEqual({ '7d': 7, '30d': 30, review: null });
   });
 
   it('rounds the score to one decimal and leaves it empty before any rating', () => {

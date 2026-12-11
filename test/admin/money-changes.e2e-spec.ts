@@ -40,6 +40,7 @@ interface TripMoney {
   driverKeeps: number;
   adjustments: Adjustment[];
   limits: { discount: number; lower_fee: number; cash_refund: number };
+  secondAdminOver: number;
 }
 
 /**
@@ -483,6 +484,8 @@ describe('discounts and money changes (e2e)', () => {
         feeDriverOwes: 67.5,
         driverKeeps: 382.5,
         limits: { discount: 450, lower_fee: 67.5, cash_refund: 450 },
+        // Settings "Second admin needed over" (starting value).
+        secondAdminOver: 500,
       });
 
       const res = await adjust(kojo, id, {
@@ -516,6 +519,24 @@ describe('discounts and money changes (e2e)', () => {
 
       const page = (await kojo.get(`/admin/bookings/${id}`).expect(200)).body;
       expect(texts(page)).toContain('Kojo Appiah lowered the driver fee by GH₵ 20');
+
+      // The driver is told (essential), once, and the tap opens Fees.
+      const told = await ctx.prisma.notification.findMany({
+        where: { userId: driver.userId, kind: 'fee_lowered', dedupeKey: `fee_lowered:${a.id}` },
+      });
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({
+        topic: 'essential',
+        title: `Lower fee on trip ${id}`,
+        body: `Our team took GH₵ 20 off the TON X fee you owe for trip ${id}. Your fees show the new amount.`,
+        link: { pathname: '/fees' },
+        tripRef: id,
+      });
+      expect(
+        (await driver.as.get('/drivers/me/notifications').expect(200)).body as { link: string }[],
+      ).toContainEqual(
+        expect.objectContaining({ title: `Lower fee on trip ${id}`, link: '/fees' }),
+      );
       const audit = await ctx.prisma.auditEvent.findFirst({
         where: { action: 'booking.adjusted', bookingId: b.id },
       });
@@ -678,6 +699,11 @@ describe('discounts and money changes (e2e)', () => {
       expect(await toApprove(kojo)).toBe(kojoBefore);
       expect(await toApprove(esi)).toBe(esiBefore + 1);
 
+      // Nobody is told about a change that is only waiting.
+      expect(
+        await ctx.prisma.notification.count({ where: { dedupeKey: `fee_lowered:${a.id}` } }),
+      ).toBe(0);
+
       // The person who asked cannot approve or decline it.
       const self = await kojo.post(`/admin/bookings/${id}/adjustments/${a.id}/approve`).expect(403);
       expect(self.body).toEqual({ code: 'SAME_PERSON' });
@@ -695,6 +721,12 @@ describe('discounts and money changes (e2e)', () => {
         ]),
       );
       expect(await toApprove(esi)).toBe(esiBefore);
+      // Once approved, the driver hears it, once.
+      expect(
+        await ctx.prisma.notification.count({
+          where: { userId: driver.userId, dedupeKey: `fee_lowered:${a.id}` },
+        }),
+      ).toBe(1);
 
       // Deciding again: 409, whichever way.
       expect(
@@ -727,6 +759,34 @@ describe('discounts and money changes (e2e)', () => {
       expect(records[1]).toMatchObject({ staffId: kojoId, actorId: esiId, category: 'payment' });
     });
 
+    it('tells the customer about a cash refund, once, and opens the trip', async () => {
+      const c = await newCustomer();
+      const id = await trip(c.id);
+      const res = await adjust(kojo, id, {
+        kind: 'cash_refund',
+        amount: 50,
+        reason: 'One box arrived broken',
+      }).expect(200);
+      expect(res.body).toMatchObject({ status: 'done' });
+      const told = await ctx.prisma.notification.findMany({
+        where: { userId: c.id, app: 'customer' },
+        include: { deliveries: true },
+      });
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({
+        kind: 'cash_refund',
+        topic: 'essential',
+        title: 'Cash refund of GH₵ 50',
+        body: `For trip ${id}. You can collect it at the TON X office. Ask TON X support if you have questions.`,
+        link: { pathname: '/trips/[id]', params: { id } },
+        dedupeKey: `cash_refund:${res.body.id}`,
+      });
+      // The reason staff wrote stays inside.
+      expect(told[0].body).not.toContain('broken');
+      expect(told[0].deliveries.map((d) => d.channel)).toEqual(['push']);
+      expect(told[0].deliveries[0].lastError).not.toBe('turned_off');
+    });
+
     it('changes nothing when declined', async () => {
       const c = await newCustomer();
       const id = await trip(c.id, { fareP: 90_000 });
@@ -746,6 +806,8 @@ describe('discounts and money changes (e2e)', () => {
       ]);
       expect(res.body.money.limits.cash_refund).toBe(900);
       expect(texts(res.body)).toContain('Esi Nyarko declined the GH₵ 650 change; nothing changed');
+      // A declined refund is never announced.
+      expect(await ctx.prisma.notification.count({ where: { userId: c.id } })).toBe(0);
       const record = await ctx.prisma.auditEvent.findFirst({
         where: { action: 'booking.adjustment_declined', correlationId: asked.id },
       });
@@ -754,6 +816,149 @@ describe('discounts and money changes (e2e)', () => {
         staffId: kojoId,
         reason: 'Customer charged twice',
       });
+    });
+  });
+
+  // ——— The admin customer page's figures (D-065 follow-up) ———
+
+  describe('the customer page figures', () => {
+    it('counts completed trips, what was paid on them, and the drivers’ rating', async () => {
+      const c = await newCustomer(`Abena ${tag()}`);
+      const first = await trip(c.id, { fareP: 30_000 });
+      const second = await trip(c.id, { fareP: 45_050 });
+      const waiting = await trip(c.id, { status: 'delivered' });
+      const gone = await trip(c.id, { status: 'cancelled' });
+      const numberOf = (id: string) => Number(id.slice(3));
+      const ids = await ctx.prisma.booking.findMany({
+        where: { number: { in: [first, second, waiting].map(numberOf) } },
+        orderBy: { number: 'asc' },
+        select: { id: true },
+      });
+      const rate = (bookingId: string, stars: number, review: 'none' | 'hidden' = 'none') =>
+        ctx.prisma.rating.create({
+          data: {
+            bookingId,
+            direction: 'driver_to_customer',
+            reviewerId: driver.userId,
+            revieweeId: c.id,
+            stars,
+            review,
+            // A written review has text; a rating without one has none (database rule).
+            comment: review === 'none' ? '' : 'Shouted at the driver',
+          },
+        });
+      await rate(ids[0].id, 5);
+      await rate(ids[1].id, 4);
+      // A review a moderator hid leaves the score (D-060).
+      await rate(ids[2].id, 1, 'hidden');
+      // A rating the customer gave the driver is not theirs.
+      await ctx.prisma.rating.create({
+        data: {
+          bookingId: ids[0].id,
+          direction: 'customer_to_driver',
+          reviewerId: c.id,
+          revieweeId: driver.userId,
+          stars: 1,
+        },
+      });
+
+      const page = (await looker.get(`/admin/customers/${c.id}`).expect(200)).body;
+      expect(page).toMatchObject({
+        spent: 750.5,
+        rating: { score: 4.5, count: 2 },
+        firstTripAt: expect.any(String),
+        trips: { total: 4, cancelled: 1, completed: 2 },
+      });
+      const rows = page.trips.rows as { id: string; fare: number; cancelled: boolean }[];
+      expect(rows.map((r) => r.id)).toEqual([gone, waiting, second, first]);
+      expect(rows[0]).toMatchObject({ fare: 0, cancelled: true });
+      expect(rows[3]).toEqual({
+        id: first,
+        route: 'Abossey Okai to Community 1',
+        truck: expect.stringContaining('Test money changes'),
+        createdAt: expect.any(String),
+        fare: 300,
+        cancelled: false,
+      });
+      // "Show more": the page asks for more rows.
+      const two = (await looker.get(`/admin/customers/${c.id}?tripLimit=2`).expect(200)).body;
+      expect(two.trips.rows).toHaveLength(2);
+      expect(two.trips.total).toBe(4);
+      await looker.get(`/admin/customers/${c.id}?tripLimit=0`).expect(400);
+
+      // The list agrees with the page.
+      const name = encodeURIComponent(page.name as string);
+      const list = (await looker.get(`/admin/customers?q=${name}`).expect(200)).body as {
+        rows: { id: string; trips: number; spent: number; lastTripAt?: string }[];
+      };
+      expect(list.rows.find((r) => r.id === c.id)).toMatchObject({
+        trips: 2,
+        spent: 750.5,
+        lastTripAt: expect.any(String),
+      });
+    });
+  });
+
+  // ——— Deleting the account (D-065 follow-up) ———
+
+  describe('deleting the customer account', () => {
+    it('closes the customer’s open discounts; used ones stay with their trips', async () => {
+      const me = await phoneSignIn(ctx, nextIp(), 'customer');
+      await support
+        .post(`/admin/customers/${me.userId}/discounts`)
+        .send({ amount: 40, label: 'Welcome discount' })
+        .expect(200);
+      const { givenById: staffId } = await ctx.prisma.customerDiscount.findFirstOrThrow({
+        where: { customerId: me.userId },
+      });
+      // One used on a booking not picked up yet (cancelled by the deletion), one on a past trip.
+      const soon = await trip(me.userId, { status: 'accepted' });
+      const past = await trip(me.userId);
+      const bookingOf = async (id: string) =>
+        (await ctx.prisma.booking.findFirstOrThrow({ where: { number: Number(id.slice(3)) } })).id;
+      const onSoon = await ctx.prisma.customerDiscount.create({
+        data: {
+          customerId: me.userId,
+          amountP: 1000,
+          label: 'On the next booking',
+          givenById: staffId,
+          usedOnId: await bookingOf(soon),
+          usedAt: new Date(),
+        },
+      });
+      const onPast = await ctx.prisma.customerDiscount.create({
+        data: {
+          customerId: me.userId,
+          amountP: 500,
+          label: 'Used',
+          givenById: staffId,
+          usedOnId: await bookingOf(past),
+          usedAt: new Date(),
+        },
+      });
+
+      await me.as.delete('/customers/me').expect(200);
+
+      const after = await ctx.prisma.customerDiscount.findMany({
+        where: { customerId: me.userId },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(after).toHaveLength(3);
+      const open = after.find((d) => d.label === 'Welcome discount')!;
+      expect(open.removedAt).not.toBeNull();
+      expect(open.removedById).toBeNull();
+      const soonNow = after.find((d) => d.id === onSoon.id)!;
+      expect(soonNow).toMatchObject({ usedOnId: null, removedById: null });
+      expect(soonNow.removedAt).not.toBeNull();
+      expect(after.find((d) => d.id === onPast.id)).toMatchObject({
+        usedOnId: onPast.usedOnId,
+        removedAt: null,
+      });
+      expect(
+        await ctx.prisma.customerDiscount.count({
+          where: { customerId: me.userId, usedOnId: null, removedAt: null },
+        }),
+      ).toBe(0);
     });
   });
 });

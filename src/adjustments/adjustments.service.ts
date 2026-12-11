@@ -14,6 +14,8 @@ import type {
   Prisma,
   Staff,
 } from '../generated/prisma/client.js';
+import { cashRefund, feeLowered } from '../notifications/notification.rules.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { toCedis } from '../pricing/money.js';
 import {
   ADJUSTMENT_LABEL,
@@ -68,7 +70,9 @@ const WITH_NAMES = {
  *   statement counts it when the driver's fees are next added up (D-055);
  * - **Cash refund at office** records cash TON X pays back to the customer; it changes neither
  *   the trip's cash nor the driver's fee.
- * Over GH₵ 500 a change waits, changing nothing, until a different staff member approves it.
+ * Over the Settings limit (GH₵ 500 to start) a change waits, changing nothing, until a
+ * different staff member approves it. The driver hears of a lower fee and the customer of a
+ * cash refund once it is made.
  * Every change, approval and decline holds the trip's row, so each is decided once.
  */
 @Injectable()
@@ -78,6 +82,7 @@ export class AdjustmentsService {
     private readonly audit: AuditService,
     private readonly discounts: DiscountsService,
     private readonly settings: SettingsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** The most each kind can be now (pesewas), for the trip page and the checks. */
@@ -104,6 +109,8 @@ export class AdjustmentsService {
     if (p === null) throw apiError(422, 'AMOUNT_INVALID');
     const reason = body.reason.trim();
     if (!reason) throw apiError(422, 'REASON_NEEDED');
+    // Settings "Second admin needed over" (D-032, D-066 follow-up).
+    const { secondAdminOverP } = await this.settings.current();
 
     const saved = await this.prisma.$transaction(async (tx) => {
       const b = await this.lockedTrip(tx, tripId);
@@ -113,7 +120,7 @@ export class AdjustmentsService {
       const max = (await this.limits(tx, b))[body.kind];
       if (p > max) throw apiError(422, 'TOO_MUCH', { max: toCedis(max) });
 
-      const waits = needsSecondAdmin(p);
+      const waits = needsSecondAdmin(p, secondAdminOverP);
       const now = new Date();
       const a = await tx.bookingAdjustment.create({
         data: {
@@ -167,6 +174,7 @@ export class AdjustmentsService {
       );
       return a;
     });
+    if (saved.status === 'done') this.notifications.kick();
     return adjustmentView(saved);
   }
 
@@ -262,6 +270,7 @@ export class AdjustmentsService {
         tx,
       );
     });
+    if (approve) this.notifications.kick();
   }
 
   /** Makes the change (the caller holds the trip's row and set the status to done). */
@@ -286,9 +295,23 @@ export class AdjustmentsService {
           where: { id: b.id },
           data: { feeReliefP: { increment: a.amountP } },
         });
+        // Lower fees are only on delivered trips, which always have a driver.
+        if (b.driverId)
+          await this.notifications.notify(tx, {
+            userId: b.driverId,
+            app: 'driver',
+            draft: feeLowered({ trip: tripNumber(b.number), amount: toCedis(a.amountP) }),
+            dedupeKey: `fee_lowered:${a.id}`,
+          });
         return;
       case 'cash_refund':
         // Paid by TON X at the office: the driver's cash and fee stay as they were.
+        await this.notifications.notify(tx, {
+          userId: b.customerId,
+          app: 'customer',
+          draft: cashRefund({ trip: tripNumber(b.number), amount: toCedis(a.amountP) }),
+          dedupeKey: `cash_refund:${a.id}`,
+        });
         return;
     }
   }

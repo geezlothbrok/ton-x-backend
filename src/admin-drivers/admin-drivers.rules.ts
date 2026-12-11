@@ -74,17 +74,18 @@ export const LENGTH_WORDS: Record<BlockLengthName, string> = {
   review: 'until reviewed',
 };
 
+/** How many days a block lasts; null for "until reviewed". */
+export const BLOCK_DAYS: Record<BlockLengthName, number | null> = {
+  '7d': 7,
+  '30d': 30,
+  review: null,
+};
+
 /** When a block ends by itself: 7 or 30 days from now; never for "until reviewed". */
 export function blockEnd(length: BlockLengthName, now = new Date()): Date | null {
-  const days = length === '7d' ? 7 : length === '30d' ? 30 : 0;
+  const days = BLOCK_DAYS[length];
   return days ? new Date(now.getTime() + days * 86_400_000) : null;
 }
-
-/**
- * The completed share every driver should reach (ADriver "Target is 90%"). The figure is
- * the design's; there is no setting for it yet. For approval.
- */
-export const COMPLETED_TARGET_PCT = 90;
 
 /** Average stars to one decimal, the same rule as the driver app (money/score.rules). */
 export { scoreOf } from '../money/score.rules.js';

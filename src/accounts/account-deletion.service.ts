@@ -14,7 +14,7 @@ import { customerActor, driverActor } from './views.js';
 /**
  * "Delete account" in either app (CDelete, DDelete; D-042). One person can be a customer and
  * a driver on the same number, so deleting in one app removes only that side: its profile,
- * settings and saved places, and that app's sessions. When no side is left, the person's
+ * settings and saved places, open staff discounts, and that app's sessions. When no side is left, the person's
  * phone number and linked Google or Apple accounts are erased too and every session ends.
  * The `users` row stays (without personal details) so past trips and payments still add up;
  * the number can sign up again as a new account. Accepted policy versions are kept as the
@@ -72,6 +72,11 @@ export class AccountDeletionService {
             })),
           });
         }
+        await this.closeDiscounts(
+          tx,
+          userId,
+          open.map((b) => b.id),
+        );
         await tx.customerProfile.deleteMany({ where: { userId } });
       } else {
         // TON X fees must be paid first (D-055); the ones reported paid can wait for staff.
@@ -123,6 +128,52 @@ export class AccountDeletionService {
     });
     // Only after the deletion is saved; a leftover file is logged, never kept on purpose.
     await this.storage.removeQuietly(photos);
+  }
+
+  /**
+   * Staff discounts end with the customer account (D-033, D-065 follow-up), like the rest of
+   * its personal data: open ones (and ones used on the bookings just cancelled, which would
+   * otherwise come back) are closed as removed, with no staff member, and a trip's "Discount
+   * on next trip" still waiting for a second admin is declined, so nobody can approve money
+   * for an account that no longer exists. Used discounts stay with their trips.
+   */
+  private async closeDiscounts(
+    tx: Prisma.TransactionClient,
+    customerId: string,
+    cancelledIds: string[],
+  ) {
+    const now = new Date();
+    await tx.customerDiscount.updateMany({
+      where: {
+        customerId,
+        removedAt: null,
+        OR: [{ usedOnId: null }, { usedOnId: { in: cancelledIds } }],
+      },
+      data: { usedOnId: null, usedAt: null, removedAt: now, removedById: null },
+    });
+    const waiting = await tx.bookingAdjustment.findMany({
+      where: { kind: 'discount', status: 'waiting_approval', booking: { customerId } },
+      select: { id: true, bookingId: true, amountP: true, requestedById: true },
+    });
+    if (!waiting.length) return;
+    await tx.bookingAdjustment.updateMany({
+      where: { id: { in: waiting.map((a) => a.id) }, status: 'waiting_approval' },
+      data: { status: 'declined', decidedAt: now },
+    });
+    await tx.bookingEvent.createMany({
+      data: waiting.map((a) => ({
+        bookingId: a.bookingId,
+        kind: 'adjustment_declined' as const,
+        actorType: 'system' as const,
+        data: {
+          adjustmentId: a.id,
+          kind: 'discount',
+          amountP: a.amountP,
+          requestedById: a.requestedById,
+          reason: 'account_deleted',
+        },
+      })),
+    });
   }
 
   /**

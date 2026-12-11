@@ -1424,6 +1424,16 @@ enum NotificationKind {
   trip_cancelled
   /// Staff closed the driver's delivered trip (paid or not paid): the driver is free.
   trip_closed
+  /// Staff blocked the driver, or lifted the block (D-030). The block's length, never its reason.
+  driver_blocked
+  driver_unblocked
+  /// Staff lowered the TON X fee the driver owes on a trip (D-065 "Lower driver fee").
+  fee_lowered
+  /// Staff recorded a cash refund at the office for the customer (D-065).
+  cash_refund
+  /// Staff closed the customer's delivered trip as not paid (D-070): what is owed and how
+  /// to sort it out.
+  trip_unpaid
 }
 
 /// Which notification switch it follows (D-039). `essential` cannot be turned off.
@@ -2239,21 +2249,27 @@ model RoadRuleRead {
 /// The owner's settings (ASettings): one row. Read through SettingsService, which keeps a
 /// copy for a few seconds.
 model AppSettings {
-  id             Int      @id @default(1)
+  id                 Int      @id @default(1)
   /// Regions turned off (ids from settings.rules.ts); every other region is on.
-  regionsOff     String[] @default([]) @map("regions_off")
-  firstSearchKm  Int      @map("first_search_km")
-  acceptSeconds  Int      @map("accept_seconds")
-  widestSearchKm Int      @map("widest_search_km")
+  regionsOff         String[] @default([]) @map("regions_off")
+  firstSearchKm      Int      @map("first_search_km")
+  acceptSeconds      Int      @map("accept_seconds")
+  widestSearchKm     Int      @map("widest_search_km")
   /// 0 Sunday … 6 Saturday.
-  feesDueDay     Int      @map("fees_due_day")
+  feesDueDay         Int      @map("fees_due_day")
   /// Most off one trip for one customer, all staff discounts together (D-033), pesewas.
-  maxDiscountP   Int      @map("max_discount_p")
+  maxDiscountP       Int      @map("max_discount_p")
   /// E.164; empty means the apps use their built-in number.
-  supportPhone   String?  @map("support_phone")
-  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
-  updatedById    String?  @map("updated_by_id") @db.Uuid
-  updatedByName  String?  @map("updated_by_name")
+  supportPhone       String?  @map("support_phone")
+  /// ADriver "Target is 90%": the completed share every driver should reach (D-064).
+  completedTargetPct Int      @default(90) @map("completed_target_pct")
+  /// AOverview "Target is 15 min": the average pickup wait the team aims for (D-064).
+  pickupTargetMin    Int      @default(15) @map("pickup_target_min")
+  /// Trip money changes over this wait for a second admin (D-032), pesewas.
+  secondAdminOverP   Int      @default(50000) @map("second_admin_over_p")
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById        String?  @map("updated_by_id") @db.Uuid
+  updatedByName      String?  @map("updated_by_name")
 
   @@map("app_settings")
 }

@@ -125,6 +125,8 @@ export const adminBooking = z.object({
      * waiting: 0 when it cannot be made (D-029).
      */
     limits: z.object({ discount: z.number(), lower_fee: z.number(), cash_refund: z.number() }),
+    /** Changes over this (cedis) wait for a second admin: Settings (D-032, D-066 follow-up). */
+    secondAdminOver: z.number(),
   }),
   events: z.array(
     z.object({

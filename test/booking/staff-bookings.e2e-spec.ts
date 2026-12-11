@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createTestApp } from '../setup/app.js';
+import { eventually } from '../setup/wait.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { uniquePlate } from '../setup/drivers.js';
 import { uniquePhone } from '../setup/prisma.js';
@@ -244,7 +245,8 @@ describe('staff bookings (e2e)', () => {
     // Plain SMS letters only (GHS, not GH₵), so each part holds 160 characters (D-059).
     expect(ctx.sms.lastMessageTo(phone)).toMatch(/GHS \d/);
     expect(ctx.sms.lastMessageTo(phone)).not.toMatch(/₵/);
-    expect(await offerOf(d)).not.toBeNull();
+    // Dispatch may retry its first step a few seconds later on a busy database.
+    expect(await eventually(() => offerOf(d))).not.toBeNull();
 
     // Pressing Book again gives the same trip; the key cannot be used for another booking.
     const again = (

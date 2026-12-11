@@ -7,14 +7,20 @@ export const customerRow = z.object({
   name: z.string(),
   type: customerType,
   phone: z.string(),
+  /** Completed trips. */
   trips: z.number().int(),
+  /** Cedis paid on completed trips. */
   spent: z.number(),
+  /** Booking time of the newest completed trip. */
   lastTripAt: z.iso.datetime().optional(),
   blocked: z.boolean(),
 });
 export const customerList = z.object({ rows: z.array(customerRow), total: z.number().int() });
 
-/** Trips, money and rating are zero and empty here for now; discounts are real (D-033). */
+/**
+ * ACustomer. Trips: every booking, newest first (`tripLimit` at a time); "Trips" counts the
+ * completed ones. Spent: the totals of completed trips. Rating: the drivers' stars.
+ */
 export const customerDetail = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -31,8 +37,11 @@ export const customerDetail = z.object({
         cancelled: z.boolean(),
       }),
     ),
+    /** Every booking, for "Showing 20 of …". */
     total: z.number().int(),
     cancelled: z.number().int(),
+    /** Completed trips: the "Trips" figure, as the customer list counts them. */
+    completed: z.number().int(),
   }),
   spent: z.number(),
   firstTripAt: z.iso.datetime().optional(),

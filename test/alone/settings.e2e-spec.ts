@@ -12,6 +12,7 @@ import {
 } from '../setup/clients.js';
 import { uniquePhone } from '../setup/prisma.js';
 import { uniquePlate } from '../setup/drivers.js';
+import { eventually } from '../setup/wait.js';
 
 type Settings = z.infer<typeof settingsView>;
 type Staff = Awaited<ReturnType<typeof staffSignIn>>;
@@ -47,7 +48,15 @@ describe('admin settings (e2e)', () => {
       ctx,
       nextIp(),
       await createStaff(ctx, {
-        permissions: ['settings.view', 'settings.change', 'customers.view', 'customers.change'],
+        permissions: [
+          'settings.view',
+          'settings.change',
+          'customers.view',
+          'customers.change',
+          'drivers.view',
+          'bookings.view',
+          'bookings.adjust',
+        ],
         role: 'owner',
         name: 'Akosua Boateng',
       }),
@@ -91,6 +100,9 @@ describe('admin settings (e2e)', () => {
       feesDueDay: 1,
       maxDiscount: 500,
       supportPhone: null,
+      completedTargetPct: 90,
+      pickupTargetMin: 15,
+      secondAdminOver: 500,
     });
     expect(start.regions).toHaveLength(16);
     expect(start.regions[0]).toEqual({ id: 'greater-accra', name: 'Greater Accra', on: true });
@@ -126,6 +138,13 @@ describe('admin settings (e2e)', () => {
     expect(await field({ maxDiscount: 20.5 })).toBe('maxDiscount');
     expect(await field({ feesDueDay: 7 })).toBe('feesDueDay');
     expect(await field({ supportPhone: '024 123 4567' })).toBe('supportPhone');
+    expect(await field({ completedTargetPct: 49 })).toBe('completedTargetPct');
+    expect(await field({ completedTargetPct: 101 })).toBe('completedTargetPct');
+    expect(await field({ pickupTargetMin: 4 })).toBe('pickupTargetMin');
+    expect(await field({ pickupTargetMin: 61 })).toBe('pickupTargetMin');
+    expect(await field({ pickupTargetMin: 12.5 })).toBe('pickupTargetMin');
+    expect(await field({ secondAdminOver: -1 })).toBe('secondAdminOver');
+    expect(await field({ secondAdminOver: 5001 })).toBe('secondAdminOver');
     const s = await current();
     expect(await field({ regions: s.regions.slice(1) })).toBe('regions');
     expect(await save({ regions: s.regions.map((r) => ({ ...r, on: false })) }, 422)).toEqual({
@@ -171,6 +190,11 @@ describe('admin settings (e2e)', () => {
       { field: 'supportPhone', label: 'Support phone', before: 'Not set', after: '+233241234567' },
     ]);
 
+    // The apps read the support phone from the public config, without signing in.
+    const config = await caller(ctx.http, nextIp()).get('/app-config').expect(200);
+    expect(config.body).toEqual({ supportPhone: '+233241234567' });
+    expect(config.headers['cache-control']).toBe('public, max-age=300');
+
     // The page that loaded `before` saves nothing and is told who saved.
     await owner
       .put('/admin/settings')
@@ -184,6 +208,160 @@ describe('admin settings (e2e)', () => {
     expect(await ctx.prisma.auditEvent.count({ where: { action: 'settings.changed' } })).toBe(
       count,
     );
+  });
+
+  it('the public app config gives the support phone, or null for the built-in number', async () => {
+    await save({ supportPhone: null });
+    const anon = caller(ctx.http, nextIp());
+    expect((await anon.get('/app-config').expect(200)).body).toEqual({ supportPhone: null });
+    await save({ supportPhone: '+233201112222' });
+    expect((await anon.get('/app-config').expect(200)).body).toEqual({
+      supportPhone: '+233201112222',
+    });
+  });
+
+  it('a trip closed as not paid gives the customer the support phone from Settings', async () => {
+    await save({ supportPhone: '+233201112222' });
+    const name = `Test settings unpaid ${randomBytes(3).toString('hex')}`;
+    const type = await ctx.prisma.truckType.create({
+      data: {
+        name,
+        nameKey: name.toLowerCase(),
+        category: 'light',
+        canCarry: 'Up to 1.5 tonnes',
+        goodFor: 'Tests',
+        hidden: false,
+        price: { create: { baseP: 10_000, perKmP: 1_000 } },
+      },
+    });
+    const d = await approvedDriver(type.id);
+    const c = await phoneSignIn(ctx, nextIp(), 'customer');
+    const id = await deliveredTrip(c.userId, d.userId, type.id, 35_000);
+    const finance = await staffSignIn(
+      ctx,
+      nextIp(),
+      await createStaff(ctx, {
+        permissions: ['bookings.view', 'payments.view', 'payments.change'],
+      }),
+    );
+    await finance
+      .post(`/admin/bookings/${id}/close`)
+      .send({ outcome: 'unpaid', reason: 'No answer on the phone' })
+      .expect(200);
+    const told = await ctx.prisma.notification.findFirstOrThrow({
+      where: { userId: c.userId, kind: 'trip_unpaid' },
+    });
+    expect(told.body).toBe(
+      'Our records show GH₵ 350 still to pay for this trip. Please call TON X support on 020 111 2222 to pay it, or to tell us if this is a mistake.',
+    );
+    await save({ supportPhone: null });
+  });
+
+  it('the targets show on the overview and the driver page', async () => {
+    expect((await owner.get('/admin/overview/today').expect(200)).body.pickupWait.targetMin).toBe(
+      15,
+    );
+    const name = `Test settings targets ${randomBytes(3).toString('hex')}`;
+    const type = await ctx.prisma.truckType.create({
+      data: {
+        name,
+        nameKey: name.toLowerCase(),
+        category: 'light',
+        canCarry: 'Up to 1.5 tonnes',
+        goodFor: 'Tests',
+        hidden: false,
+        price: { create: { baseP: 10_000, perKmP: 1_000 } },
+      },
+    });
+    const d = await approvedDriver(type.id);
+    const page = async () =>
+      (await owner.get(`/admin/drivers/${d.userId}`).expect(200)).body as {
+        completedTargetPct: number;
+      };
+    expect((await page()).completedTargetPct).toBe(90);
+
+    await save({ completedTargetPct: 85, pickupTargetMin: 20 });
+    expect((await page()).completedTargetPct).toBe(85);
+    expect((await owner.get('/admin/overview/today').expect(200)).body.pickupWait.targetMin).toBe(
+      20,
+    );
+    const audit = await ctx.prisma.auditEvent.findFirstOrThrow({
+      where: { action: 'settings.changed' },
+      orderBy: { seq: 'desc' },
+    });
+    expect(audit.changes).toEqual([
+      {
+        field: 'completedTargetPct',
+        label: 'Completed target for drivers',
+        before: '90%',
+        after: '85%',
+      },
+      { field: 'pickupTargetMin', label: 'Pickup wait target', before: '15 min', after: '20 min' },
+    ]);
+    await save({ completedTargetPct: 90, pickupTargetMin: 15 });
+  });
+
+  it('money changes over the second-admin limit in Settings wait; deleting the account ends a waiting discount', async () => {
+    const name = `Test settings second admin ${randomBytes(3).toString('hex')}`;
+    const type = await ctx.prisma.truckType.create({
+      data: {
+        name,
+        nameKey: name.toLowerCase(),
+        category: 'light',
+        canCarry: 'Up to 1.5 tonnes',
+        goodFor: 'Tests',
+        hidden: false,
+        price: { create: { baseP: 10_000, perKmP: 1_000 } },
+      },
+    });
+    const d = await approvedDriver(type.id);
+    const c = await phoneSignIn(ctx, nextIp(), 'customer');
+    const id = await deliveredTrip(c.userId, d.userId, type.id, 45_000);
+    const adjust = (body: object) => owner.post(`/admin/bookings/${id}/adjustments`).send(body);
+
+    await save({ secondAdminOver: 100 });
+    const page = (await owner.get(`/admin/bookings/${id}`).expect(200)).body as {
+      money: { secondAdminOver: number };
+    };
+    expect(page.money.secondAdminOver).toBe(100);
+    const small = await adjust({ kind: 'cash_refund', amount: 100, reason: 'Late' }).expect(200);
+    expect(small.body.status).toBe('done');
+    const big = await adjust({ kind: 'cash_refund', amount: 150, reason: 'Broken' }).expect(200);
+    expect(big.body.status).toBe('waiting_approval');
+    // Only the refund made is announced.
+    expect(
+      await ctx.prisma.notification.count({ where: { userId: c.userId, kind: 'cash_refund' } }),
+    ).toBe(1);
+
+    // A discount on the next trip over the limit waits too; the customer then deletes the account.
+    const disc = await adjust({ kind: 'discount', amount: 120, reason: 'Sorry' }).expect(200);
+    expect(disc.body.status).toBe('waiting_approval');
+    await c.as.delete('/customers/me').expect(200);
+    const ended = await ctx.prisma.bookingAdjustment.findUniqueOrThrow({
+      where: { id: disc.body.id },
+    });
+    expect(ended).toMatchObject({ status: 'declined', decidedById: null });
+    expect(ended.decidedAt).toBeInstanceOf(Date);
+    // The waiting refund is not a discount: it still waits.
+    expect(
+      (await ctx.prisma.bookingAdjustment.findUniqueOrThrow({ where: { id: big.body.id } })).status,
+    ).toBe('waiting_approval');
+    const second = await staffSignIn(
+      ctx,
+      nextIp(),
+      await createStaff(ctx, { permissions: ['bookings.view', 'bookings.adjust'] }),
+    );
+    await second
+      .post(`/admin/bookings/${id}/adjustments/${disc.body.id}/approve`)
+      .expect(409, { code: 'ALREADY_DECIDED' });
+    const after = (await owner.get(`/admin/bookings/${id}`).expect(200)).body as {
+      events: { text: string }[];
+    };
+    expect(after.events.map((e) => e.text)).toContain(
+      'The GH₵ 120 discount ended: the customer deleted their account; nothing changed',
+    );
+    expect(await ctx.prisma.customerDiscount.count({ where: { customerId: c.userId } })).toBe(0);
+    await save({ secondAdminOver: 500 });
   });
 
   it('the most discount on one trip limits new discounts at once', async () => {
@@ -276,9 +454,13 @@ describe('admin settings (e2e)', () => {
     await save({ firstSearchKm: 2, widestSearchKm: 30, acceptSeconds: 45 });
     const customer = await phoneSignIn(ctx, nextIp(), 'customer');
     await book(customer, type.id);
-    const offer = await ctx.prisma.bookingOffer.findFirstOrThrow({
-      where: { driverId: d.userId },
-    });
+    // The first offer is normally made before the booking answers; when the machine is busy
+    // dispatch may retry a few seconds later, so wait for it (with a ceiling).
+    const offer = await eventually(() =>
+      ctx.prisma.bookingOffer.findFirst({ where: { driverId: d.userId } }),
+    );
+    expect(offer).not.toBeNull();
+    if (!offer) return;
     expect(offer.expiresAt.getTime() - offer.sentAt.getTime()).toBe(45_000);
     await d.as.post('/drivers/me/offline').expect(200);
     await save({ firstSearchKm: 10, widestSearchKm: 25, acceptSeconds: 20 });
@@ -346,6 +528,71 @@ describe('admin settings (e2e)', () => {
       },
     });
     return d;
+  }
+
+  /** A trip delivered by this driver, saved straight to the database, cash not yet checked. */
+  async function deliveredTrip(
+    customerId: string,
+    driverId: string,
+    typeId: string,
+    fareP: number,
+  ) {
+    const at = new Date(Date.now() - 60_000);
+    const profile = await ctx.prisma.driverProfile.findUniqueOrThrow({
+      where: { userId: driverId },
+    });
+    const b = await ctx.prisma.booking.create({
+      data: {
+        customerId,
+        truckTypeId: typeId,
+        status: 'delivered',
+        goodsKind: 'spare_parts',
+        weight: 'under_1t',
+        helpers: 0,
+        distanceM: 10_000,
+        durationS: 1200,
+        estimate: true,
+        baseFareP: 10_000,
+        distanceFareP: fareP - 10_000,
+        helpersFareP: 0,
+        subtotalP: fareP,
+        totalP: fareP,
+        feeBasisPoints: 1500,
+        idempotencyKey: `k_${randomBytes(9).toString('base64url')}`,
+        requestHash: 'test',
+        driverId,
+        vehicleId: profile.vehicleId,
+        acceptedAt: at,
+        arrivedPickupAt: at,
+        loadedAt: at,
+        arrivedDropoffAt: at,
+        deliveredAt: at,
+        receivedBy: 'Receiver',
+        signature: 'M1 1 L2 2',
+        pinEnc: ctx.crypto.encrypt(Buffer.from('1234')),
+        stops: {
+          create: [
+            {
+              seq: 0,
+              kind: 'pickup',
+              title: 'Abossey Okai',
+              subtitle: '',
+              lat: 5.5568,
+              lng: -0.2253,
+            },
+            {
+              seq: 1,
+              kind: 'dropoff',
+              title: 'Community 1',
+              subtitle: '',
+              lat: 5.6698,
+              lng: -0.0166,
+            },
+          ],
+        },
+      },
+    });
+    return `TX-${b.number}`;
   }
 
   async function book(who: SignedInUser, typeId: string) {

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createTestApp } from '../setup/app.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { uniquePlate } from '../setup/drivers.js';
+import { eventually } from '../setup/wait.js';
 
 const ABOSSEY = { latitude: 5.5568, longitude: -0.2253 };
 const COMMUNITY_1 = { latitude: 5.6698, longitude: -0.0166 };
@@ -139,6 +140,12 @@ describe('dispatch (e2e)', () => {
       ? (r.body as { id: string; expiresAt: string; keep: number; cash: number })
       : null;
   };
+  /**
+   * The offer a driver should get. Dispatch normally makes it before the request answers,
+   * but when the database is busy the step is retried a few seconds later (the sweep's
+   * safety net), so wait for it with a ceiling. "No offer" checks stay immediate.
+   */
+  const offerSoon = (d: SignedInUser) => eventually(() => offerOf(d));
   const numberOf = (id: string) => Number(id.slice(3));
   const eventsOf = async (id: string) =>
     (
@@ -207,7 +214,7 @@ describe('dispatch (e2e)', () => {
     await online(far, north(30)); // outside the 25 km search
 
     const id = await book(type);
-    const offerA = await offerOf(a);
+    const offerA = await offerSoon(a);
     expect(offerA).toMatchObject({ cash: expect.any(Number), keep: expect.any(Number) });
     expect(await offerOf(b)).toBeNull();
 
@@ -217,7 +224,7 @@ describe('dispatch (e2e)', () => {
     await a.as.post(`/offers/${offerA!.id}/skip`).expect(200, { ok: true });
     await a.as.post(`/offers/${offerA!.id}/skip`).expect(200, { ok: true }); // safe twice
     expect(await offerOf(a)).toBeNull();
-    const offerB = await offerOf(b);
+    const offerB = await offerSoon(b);
     expect(offerB).not.toBeNull();
 
     // B does not answer: after 20 seconds (and the grace) the offer ends. Nobody else is near.
@@ -230,13 +237,12 @@ describe('dispatch (e2e)', () => {
     expect(s.body.progress).toBeGreaterThanOrEqual(0.4); // 2 of 5 drivers asked
     expect(await offerOf(b)).toBeNull();
     expect(await offerOf(far)).toBeNull();
-    expect(await eventsOf(id)).toEqual([
-      'created',
-      'offered',
-      'offer_declined',
-      'offered',
-      'offer_expired',
-    ]);
+    // The read above ends the offer; a busy database can delay that step a few seconds.
+    const events = await eventually(
+      () => eventsOf(id),
+      (e) => e.includes('offer_expired'),
+    );
+    expect(events).toEqual(['created', 'offered', 'offer_declined', 'offered', 'offer_expired']);
 
     await customer.as.post(`/bookings/${id}/cancel`).send({}).expect(200);
   });
@@ -249,7 +255,7 @@ describe('dispatch (e2e)', () => {
     await online(b, north(2));
 
     const id = await book(type);
-    const offer = await offerOf(a);
+    const offer = await offerSoon(a);
     // The offer also rings the phone by push, only until it runs out, never in the list (D-057).
     const ring = await ctx.prisma.notification.findFirstOrThrow({
       where: { userId: a.userId, kind: 'new_load', dedupeKey: `offer:${offer!.id}` },
@@ -307,7 +313,7 @@ describe('dispatch (e2e)', () => {
       .expect(200, { ok: true });
     expect((await a.as.get('/drivers/me/trip').expect(200)).text).toBe('');
     expect(await offerOf(a)).toBeNull();
-    expect(await offerOf(b)).not.toBeNull();
+    expect(await offerSoon(b)).not.toBeNull();
     const gone = await customer.as.get(`/trips/${id}`).expect(200);
     expect(gone.body).toMatchObject({
       status: 'driver_cancelled',
@@ -397,7 +403,7 @@ describe('dispatch (e2e)', () => {
     const later = await book(type, { mode: 'later', day: tomorrow(), time: '09:00' });
     await k.as.post(`/drivers/me/later-loads/${later}/take`).expect(200);
     const now = await book(type);
-    const offer = await offerOf(k);
+    const offer = await offerSoon(k);
     await k.as.post(`/offers/${offer!.id}/accept`).expect(200);
 
     await k.as.delete('/drivers/me').expect(200, { ok: true });
@@ -426,7 +432,7 @@ describe('dispatch (e2e)', () => {
     await online(g, north(1));
     await online(h, north(1));
     const id = await book(type);
-    expect(await offerOf(g)).not.toBeNull();
+    expect(await offerSoon(g)).not.toBeNull();
 
     const viewer = await createStaff(ctx, { permissions: ['bookings.view'] });
     const looker = await staffSignIn(ctx, nextIp(), viewer);

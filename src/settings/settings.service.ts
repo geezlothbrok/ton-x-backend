@@ -37,12 +37,16 @@ const pick = (r: AppSettings): CurrentSettings => ({
   feesDueDay: r.feesDueDay,
   maxDiscountP: r.maxDiscountP,
   supportPhone: r.supportPhone,
+  completedTargetPct: r.completedTargetPct,
+  pickupTargetMin: r.pickupTargetMin,
+  secondAdminOverP: r.secondAdminOverP,
   updatedAt: r.updatedAt,
   updatedByName: r.updatedByName,
 });
 
 /**
- * The owner's settings (ASettings, D-037). Dispatch, staff discounts and driver fees read
+ * The owner's settings (ASettings, D-037). Dispatch, staff discounts, money changes, driver
+ * fees, the admin targets and the apps' public config read
  * them through `current()`, which keeps a copy for a few seconds so it costs nothing per
  * request. Every save is in the audit log with the values before and after.
  */
@@ -153,6 +157,9 @@ function viewOf(s: CurrentSettings): z.infer<typeof settingsView> {
     feesDueDay: s.feesDueDay,
     maxDiscount: Math.round(s.maxDiscountP / 100),
     supportPhone: s.supportPhone,
+    completedTargetPct: s.completedTargetPct,
+    pickupTargetMin: s.pickupTargetMin,
+    secondAdminOver: Math.round(s.secondAdminOverP / 100),
     updatedAt: s.updatedAt.toISOString(),
     ...(s.updatedByName && { updatedBy: s.updatedByName }),
   };

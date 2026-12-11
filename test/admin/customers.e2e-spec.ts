@@ -85,7 +85,7 @@ describe('admin customers (e2e)', () => {
       name: `Kofi ${tag}`,
       type: 'person',
       phone: kofi.phone,
-      trips: { rows: [], total: 0, cancelled: 0 },
+      trips: { rows: [], total: 0, cancelled: 0, completed: 0 },
       spent: 0,
       discounts: [],
       rating: { score: 0, count: 0 },

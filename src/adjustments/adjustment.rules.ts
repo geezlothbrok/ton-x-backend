@@ -8,7 +8,10 @@ import { owedP } from '../money/ledger.rules.js';
 
 export const ADJUSTMENT_KINDS = ['discount', 'lower_fee', 'cash_refund'] as const;
 
-/** Changes over GH₵ 500 wait for a second staff member (ARefund, D-032). */
+/**
+ * Changes over GH₵ 500 wait for a second staff member (ARefund, D-032). This is the starting
+ * value; the server uses the saved Settings value (D-066 follow-up).
+ */
 export const SECOND_ADMIN_OVER_P = 50_000;
 
 /**
@@ -85,8 +88,11 @@ export function limitsP(
   };
 }
 
-/** Over GH₵ 500 it waits for a second staff member and changes nothing until then. */
-export const needsSecondAdmin = (amountP: number) => amountP > SECOND_ADMIN_OVER_P;
+/**
+ * Over the Settings limit (GH₵ 500 to start) it waits for a second staff member and changes
+ * nothing until then. With a limit of 0 every change waits.
+ */
+export const needsSecondAdmin = (amountP: number, overP = SECOND_ADMIN_OVER_P) => amountP > overP;
 
 /** A cedi amount above zero with at most 2 decimals, as pesewas; null when it is not one. */
 export function amountP(cedis: number): number | null {

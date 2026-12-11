@@ -17,6 +17,9 @@ const listQuery = z.object({
   q: z.string().max(80).default(''),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+const detailQuery = z.object({
+  tripLimit: z.coerce.number().int().min(1).max(200).default(20),
+});
 const blockBody = z.object({
   length: z.enum(['7d', '30d', 'review']),
   reason: z.string().max(500),
@@ -65,11 +68,20 @@ export class AdminCustomersController {
 
   @Get(':id')
   @RequirePermission('customers.view')
-  @ApiOperation({ summary: 'One customer' })
+  @ApiOperation({
+    summary: 'One customer, with their trips, money spent and the drivers’ rating',
+    description:
+      'Trips: every booking, newest first, `tripLimit` at a time (20 unless asked). "Trips" ' +
+      'and "Spent" count completed trips; the rating leaves out hidden reviews.',
+  })
+  @ApiQuery({ name: 'tripLimit', required: false })
   @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
   @Returns(customerDetail)
-  detail(@Param('id', idParam) id: string): Promise<z.infer<typeof customerDetail>> {
-    return this.customers.detail(id);
+  detail(
+    @Param('id', idParam) id: string,
+    @Query(new ZodPipe(detailQuery)) q: z.infer<typeof detailQuery>,
+  ): Promise<z.infer<typeof customerDetail>> {
+    return this.customers.detail(id, q.tripLimit);
   }
 
   @Post(':id/block')

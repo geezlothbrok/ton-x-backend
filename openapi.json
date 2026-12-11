@@ -3097,6 +3097,7 @@
     },
     "/api/v1/admin/customers/{id}": {
       "get": {
+        "description": "Trips: every booking, newest first, `tripLimit` at a time (20 unless asked). \"Trips\" and \"Spent\" count completed trips; the rating leaves out hidden reviews.",
         "operationId": "AdminCustomers_detail",
         "parameters": [
           {
@@ -3106,6 +3107,12 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "tripLimit",
+            "required": false,
+            "in": "query",
+            "schema": {}
           }
         ],
         "responses": {
@@ -3183,12 +3190,18 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "rows",
                         "total",
-                        "cancelled"
+                        "cancelled",
+                        "completed"
                       ],
                       "additionalProperties": false
                     },
@@ -3314,7 +3327,7 @@
             "tonx_admin": []
           }
         ],
-        "summary": "One customer",
+        "summary": "One customer, with their trips, money spent and the drivers’ rating",
         "tags": [
           "admin customers"
         ]
@@ -3436,12 +3449,18 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "rows",
                         "total",
-                        "cancelled"
+                        "cancelled",
+                        "completed"
                       ],
                       "additionalProperties": false
                     },
@@ -3662,12 +3681,18 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "rows",
                         "total",
-                        "cancelled"
+                        "cancelled",
+                        "completed"
                       ],
                       "additionalProperties": false
                     },
@@ -3908,12 +3933,18 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "rows",
                         "total",
-                        "cancelled"
+                        "cancelled",
+                        "completed"
                       ],
                       "additionalProperties": false
                     },
@@ -4145,12 +4176,18 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "rows",
                         "total",
-                        "cancelled"
+                        "cancelled",
+                        "completed"
                       ],
                       "additionalProperties": false
                     },
@@ -13220,6 +13257,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -13230,7 +13270,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -13934,6 +13975,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -13944,7 +13988,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -14479,6 +14524,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -14489,7 +14537,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -14926,6 +14975,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -14936,7 +14988,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -15402,6 +15455,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -15412,7 +15468,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -15878,6 +15935,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -15888,7 +15948,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -23977,7 +24038,8 @@
                           "/trip",
                           "/trip/chat",
                           "/support/chat",
-                          "/support/complaints/[id]"
+                          "/support/complaints/[id]",
+                          "/blocked"
                         ]
                       },
                       "params": {
@@ -40601,6 +40663,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -40611,7 +40676,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -41056,6 +41122,9 @@
                             "cash_refund"
                           ],
                           "additionalProperties": false
+                        },
+                        "secondAdminOver": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -41066,7 +41135,8 @@
                         "driverKeeps",
                         "waitingFee",
                         "adjustments",
-                        "limits"
+                        "limits",
+                        "secondAdminOver"
                       ],
                       "additionalProperties": false
                     },
@@ -42219,6 +42289,21 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "completedTargetPct": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "pickupTargetMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "secondAdminOver": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time",
@@ -42236,6 +42321,9 @@
                     "feesDueDay",
                     "maxDiscount",
                     "supportPhone",
+                    "completedTargetPct",
+                    "pickupTargetMin",
+                    "secondAdminOver",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -42255,13 +42343,13 @@
             "tonx_admin": []
           }
         ],
-        "summary": "Regions, finding a driver, driver fees, discounts, support phone",
+        "summary": "Regions, finding a driver, driver fees, discounts, support phone, targets",
         "tags": [
           "admin settings"
         ]
       },
       "put": {
-        "description": "Send every value and `basedOn` (the `updatedAt` the page started from). Ranges: first search 1–20 km, seconds to accept 10–60, widest search 5–100 km and more than the first, most discount GH₵ 10–500 (whole numbers), fees due 0 (Sunday) to 6, support phone +233 and 9 digits or null, every region listed and at least one on. Dispatch, staff discounts and new weekly fee statements use the new values within a few seconds. Every change is in the audit log with the values before and after.",
+        "description": "Send every value and `basedOn` (the `updatedAt` the page started from). Ranges: first search 1–20 km, seconds to accept 10–60, widest search 5–100 km and more than the first, most discount GH₵ 10–500 (whole numbers), fees due 0 (Sunday) to 6, support phone +233 and 9 digits or null, completed target 50–100 %, pickup wait target 5–60 min, second admin needed over GH₵ 0–5,000 (whole numbers), every region listed and at least one on. Dispatch, staff discounts, money changes, the targets, the apps’ support phone and new weekly fee statements use the new values within a few seconds. Every change is in the audit log with the values before and after.",
         "operationId": "AdminSettings_save",
         "parameters": [],
         "requestBody": {
@@ -42315,6 +42403,15 @@
                     "type": "string",
                     "maxLength": 20
                   },
+                  "completedTargetPct": {
+                    "type": "number"
+                  },
+                  "pickupTargetMin": {
+                    "type": "number"
+                  },
+                  "secondAdminOver": {
+                    "type": "number"
+                  },
                   "basedOn": {
                     "type": "string",
                     "format": "date-time",
@@ -42329,6 +42426,9 @@
                   "feesDueDay",
                   "maxDiscount",
                   "supportPhone",
+                  "completedTargetPct",
+                  "pickupTargetMin",
+                  "secondAdminOver",
                   "basedOn"
                 ]
               }
@@ -42395,6 +42495,21 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "completedTargetPct": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "pickupTargetMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "secondAdminOver": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time",
@@ -42412,6 +42527,9 @@
                     "feesDueDay",
                     "maxDiscount",
                     "supportPhone",
+                    "completedTargetPct",
+                    "pickupTargetMin",
+                    "secondAdminOver",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -42440,6 +42558,39 @@
         "summary": "Save the settings",
         "tags": [
           "admin settings"
+        ]
+      }
+    },
+    "/api/v1/app-config": {
+      "get": {
+        "description": "The support phone from Settings (E.164), or null when it is not set: the app then uses its built-in number. Cacheable for 5 minutes.",
+        "operationId": "AppConfig_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "supportPhone": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "supportPhone"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public values the apps use (no sign-in): the support phone",
+        "tags": [
+          "app config"
         ]
       }
     }

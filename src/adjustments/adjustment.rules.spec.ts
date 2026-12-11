@@ -94,6 +94,10 @@ describe('money change rules (ARefund, D-029, D-032, D-033)', () => {
   it('needs a second admin only over GH₵ 500', () => {
     expect(needsSecondAdmin(50_000)).toBe(false);
     expect(needsSecondAdmin(50_001)).toBe(true);
+    // The Settings limit (D-066 follow-up); 0 sends every change to a second admin.
+    expect(needsSecondAdmin(100_000, 100_000)).toBe(false);
+    expect(needsSecondAdmin(100_001, 100_000)).toBe(true);
+    expect(needsSecondAdmin(1, 0)).toBe(true);
   });
 
   it('reads cedi amounts with at most 2 decimals', () => {

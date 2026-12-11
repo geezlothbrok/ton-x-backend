@@ -8,12 +8,6 @@ export const FIRST_HOUR = 6;
 /** … and runs at least to 5 PM, or to the last hour with bookings (D-028). */
 export const LAST_HOUR_AT_LEAST = 17;
 
-/**
- * The pickup wait the team aims for (AOverview "Target is 15 min"). The figure is the
- * design's; there is no setting for it yet. For approval.
- */
-export const PICKUP_TARGET_MIN = 15;
-
 /** Bookings per hour from 6 AM; bookings made before 6 AM count in the day's total only. */
 export function byHour(counts: ReadonlyMap<number, number>) {
   let last = LAST_HOUR_AT_LEAST;

@@ -7,7 +7,17 @@ import { PrismaService } from '../database/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { DiscountsService } from '../discounts/discounts.service.js';
 import { toCedis } from '../pricing/money.js';
+import { tripNumber } from '../bookings/trip-number.js';
 import type { AccountBlock, BlockLength, Prisma, Staff } from '../generated/prisma/client.js';
+import { COUNTED_RATING } from '../money/score.rules.js';
+import {
+  CANCELLED_TRIP,
+  COUNTED_TRIP,
+  customerRating,
+  isCancelledTrip,
+  rowFare,
+  TRIP_ROWS,
+} from './admin-customers.rules.js';
 
 export type CustomerFilter = 'all' | 'person' | 'business' | 'blocked';
 export type BlockLengthName = '7d' | '30d' | 'review';
@@ -42,8 +52,9 @@ function phoneDigits(q: string): string | null {
 }
 
 /**
- * The admin Customers pages (ACustomers, ACustomer). Discounts are real (D-033); trip
- * counts, money spent and ratings are still zero and empty here.
+ * The admin Customers pages (ACustomers, ACustomer). Discounts are real (D-033); trips,
+ * money spent and the drivers' rating come from the customer's bookings and ratings, with
+ * the definitions in admin-customers.rules.ts.
  */
 @Injectable()
 export class AdminCustomersService {
@@ -83,17 +94,32 @@ export class AdminCustomersService {
         },
       }),
     ]);
+    const figures = new Map(
+      (
+        await this.prisma.booking.groupBy({
+          by: ['customerId'],
+          where: { customerId: { in: rows.map((c) => c.userId) }, status: COUNTED_TRIP },
+          _count: { _all: true },
+          _sum: { totalP: true },
+          _max: { createdAt: true },
+        })
+      ).map((f) => [f.customerId, f]),
+    );
     return {
       total,
-      rows: rows.map((c) => ({
-        id: c.userId,
-        name: c.fullName ?? 'No name yet',
-        type: c.bookingFor === 'business' ? ('business' as const) : ('person' as const),
-        phone: c.user.phone ?? '',
-        trips: 0,
-        spent: 0,
-        blocked: c.user.blocks.length > 0,
-      })),
+      rows: rows.map((c) => {
+        const f = figures.get(c.userId);
+        return {
+          id: c.userId,
+          name: c.fullName ?? 'No name yet',
+          type: c.bookingFor === 'business' ? ('business' as const) : ('person' as const),
+          phone: c.user.phone ?? '',
+          trips: f?._count._all ?? 0,
+          spent: toCedis(f?._sum.totalP ?? 0),
+          ...(f?._max.createdAt && { lastTripAt: f._max.createdAt.toISOString() }),
+          blocked: c.user.blocks.length > 0,
+        };
+      }),
     };
   }
 
@@ -127,7 +153,7 @@ export class AdminCustomersService {
     };
   }
 
-  async detail(id: string) {
+  async detail(id: string, tripLimit = TRIP_ROWS) {
     const c = await this.prisma.customerProfile.findFirst({
       where: { userId: id, user: { deletedAt: null } },
       include: {
@@ -147,15 +173,55 @@ export class AdminCustomersService {
     if (!c) throw apiError(404, 'NOT_FOUND');
     const block = c.user.blocks[0] as
       (AccountBlock & { createdBy: Pick<Staff, 'fullName'> }) | undefined;
+    const mine = { customerId: id };
+    const [rows, total, cancelled, done, rated] = await Promise.all([
+      this.prisma.booking.findMany({
+        where: mine,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: tripLimit,
+        include: { stops: { orderBy: { seq: 'asc' } }, truckType: { select: { name: true } } },
+      }),
+      this.prisma.booking.count({ where: mine }),
+      this.prisma.booking.count({ where: { ...mine, status: { in: [...CANCELLED_TRIP] } } }),
+      this.prisma.booking.aggregate({
+        where: { ...mine, status: COUNTED_TRIP },
+        _count: { _all: true },
+        _sum: { totalP: true },
+        _min: { createdAt: true },
+      }),
+      this.prisma.rating.aggregate({
+        where: { revieweeId: id, direction: 'driver_to_customer', ...COUNTED_RATING },
+        _avg: { stars: true },
+        _count: { _all: true },
+      }),
+    ]);
     return {
       id: c.userId,
       name: c.fullName ?? 'No name yet',
       type: c.bookingFor === 'business' ? ('business' as const) : ('person' as const),
       phone: c.user.phone ?? '',
-      trips: { rows: [], total: 0, cancelled: 0 },
-      spent: 0,
+      trips: {
+        rows: rows.map((b) => {
+          const first = b.stops[0];
+          const last = b.stops[b.stops.length - 1];
+          const area = (s: typeof first | undefined) => s?.area ?? s?.title ?? '';
+          return {
+            id: tripNumber(b.number),
+            route: `${area(first)} to ${area(last)}`,
+            truck: b.truckType.name,
+            createdAt: b.createdAt.toISOString(),
+            fare: rowFare(b.status, b.totalP),
+            cancelled: isCancelledTrip(b.status),
+          };
+        }),
+        total,
+        cancelled,
+        completed: done._count._all,
+      },
+      spent: toCedis(done._sum.totalP ?? 0),
+      ...(done._min.createdAt && { firstTripAt: done._min.createdAt.toISOString() }),
       discounts: await this.discounts.forCustomer(c.userId),
-      rating: { score: 0, count: 0 },
+      rating: customerRating(rated._avg.stars, rated._count._all),
       // "Most discount on one trip" (D-033), from Settings.
       maxDiscount: toCedis((await this.settings.current()).maxDiscountP),
       ...(block && {
