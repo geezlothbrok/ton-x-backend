@@ -9,6 +9,7 @@ import type {
   AuditSource,
   Prisma,
 } from '../generated/prisma/client.js';
+import { auditWriteFailures } from '../metrics/metrics.js';
 
 export interface AuditActor {
   type: ActorType;
@@ -61,6 +62,15 @@ export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   async write(input: AuditInput, db: Db = this.prisma): Promise<void> {
+    try {
+      await this.create(input, db);
+    } catch (e) {
+      auditWriteFailures.inc();
+      throw e;
+    }
+  }
+
+  private async create(input: AuditInput, db: Db) {
     await db.auditEvent.create({
       data: {
         id: randomUUID(),

@@ -6,6 +6,8 @@ import helmet from 'helmet';
 import { appGateMiddleware } from './gate/app-gate.middleware.js';
 import { requestIdMiddleware } from './common/client-info.js';
 import { requestLogMiddleware } from './common/request-log.js';
+import { httpMetricsMiddleware, metricsEndpoint } from './metrics/metrics.js';
+import { MetricsService } from './metrics/metrics.service.js';
 import type { Env } from './config/env.js';
 import { apiResponse } from './common/api-schema.js';
 import { LIVE_PATH, liveEvents } from './live/live.events.js';
@@ -81,8 +83,12 @@ export function configureApp(app: INestApplication): void {
     'trust proxy',
     config.get('TRUST_PROXY', { infer: true }),
   );
+  // Prometheus (D-115): answered first, so reading it is neither logged nor timed.
+  const metrics = app.get(MetricsService);
+  app.use(metricsEndpoint(config.get('METRICS_TOKEN', { infer: true }), () => metrics.refresh()));
   app.use(requestIdMiddleware);
   if (config.get('REQUEST_LOG', { infer: true }) === 'on') app.use(requestLogMiddleware());
+  app.use(httpMetricsMiddleware());
   app.use(helmet());
   // Maintenance and "update needed" for the phone apps (D-094); CORS is for the admin.
   app.use(appGateMiddleware(config));

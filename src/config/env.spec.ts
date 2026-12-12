@@ -148,6 +148,26 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...base, MAPS_PROVIDER: 'mapbox' })).toThrow(/MAPS_PROVIDER/);
   });
 
+  it('needs a long metrics token in production; an empty one counts as unset', () => {
+    const prod = { ...base, NODE_ENV: 'production' };
+    const issues = (env: Record<string, string>) => {
+      try {
+        validateEnv(env);
+        return '';
+      } catch (e) {
+        return String(e);
+      }
+    };
+    expect(validateEnv({ ...base, METRICS_TOKEN: '' }).METRICS_TOKEN).toBeUndefined();
+    expect(() => validateEnv({ ...base, METRICS_TOKEN: 'short' })).toThrow(/METRICS_TOKEN/);
+    expect(validateEnv({ ...base, METRICS_TOKEN: 'm'.repeat(32) }).METRICS_TOKEN).toBe(
+      'm'.repeat(32),
+    );
+    expect(issues(prod)).toMatch(/METRICS_TOKEN/);
+    expect(issues({ ...prod, METRICS_TOKEN: '' })).toMatch(/METRICS_TOKEN/);
+    expect(issues({ ...prod, METRICS_TOKEN: 'm'.repeat(32) })).not.toMatch(/METRICS_TOKEN/);
+  });
+
   it('refuses an insecure staff cookie in production', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production', COOKIE_SECURE: 'false' })).toThrow(
       /COOKIE_SECURE/,

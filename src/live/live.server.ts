@@ -22,6 +22,7 @@ import {
   type LiveType,
 } from './live.events.js';
 import { staffRooms, type Delivery } from './live.routes.js';
+import { liveEventsSent } from '../metrics/metrics.js';
 
 /** Sockets one session may hold (a phone reconnecting leaves a stale one for a moment). */
 export const MAX_SOCKETS_PER_SESSION = 3;
@@ -102,6 +103,7 @@ export class LiveServer implements OnApplicationBootstrap, BeforeApplicationShut
     if (!this.io) return;
     const envelope = { v: LIVE_PROTOCOL, id: d.id, at: new Date().toISOString(), data: d.data };
     this.io.local.to(d.rooms).emit(d.type, envelope);
+    liveEventsSent.inc({ type: d.type });
   }
 
   /** A session was revoked (sign-out, block, deletion): close its connections at once. */

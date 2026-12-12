@@ -10,6 +10,7 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
 import { RetentionService } from './retention.service.js';
+import { jobFailures } from '../metrics/metrics.js';
 
 /** How often the deletion sweep runs. Each run is small and safe to repeat. */
 const SWEEP_MS = 60 * 60_000;
@@ -55,9 +56,10 @@ export class RetentionRunner
         },
         { connection: connect(), concurrency: 1 },
       );
-      this.worker.on('failed', (_job, err) =>
-        this.logger.warn(`Deletion sweep failed: ${err.message}`),
-      );
+      this.worker.on('failed', (_job, err) => {
+        jobFailures.inc({ queue: 'retention' });
+        this.logger.warn(`Deletion sweep failed: ${err.message}`);
+      });
     }
     await this.queue.upsertJobScheduler('sweep', { every: SWEEP_MS }, { name: 'sweep' });
   }

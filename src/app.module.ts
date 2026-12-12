@@ -32,6 +32,7 @@ import { BookingsModule } from './bookings/bookings.module.js';
 import { DispatchModule } from './dispatch/dispatch.module.js';
 import { TripsModule } from './trips/trips.module.js';
 import { LiveModule } from './live/live.module.js';
+import { MetricsModule } from './metrics/metrics.service.js';
 import { MoneyModule } from './money/money.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { TrucksModule } from './trucks/trucks.module.js';
@@ -94,6 +95,7 @@ import { TrackingModule } from './tracking/tracking.module.js';
     DispatchModule,
     TripsModule,
     LiveModule,
+    MetricsModule,
     MoneyModule,
     NotificationsModule,
     ComplaintsModule,

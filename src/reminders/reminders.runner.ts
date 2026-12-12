@@ -13,6 +13,7 @@ import { AdminFeesService } from '../money/admin-fees.service.js';
 import { AUTO_REMIND_HOUR } from '../money/ledger.rules.js';
 import { RenewalsService } from '../renewals/renewals.service.js';
 import { PickupReminders } from './pickup-reminders.js';
+import { jobFailures } from '../metrics/metrics.js';
 
 /** How often the reminder sweep looks for fees and papers whose day it is. */
 const SWEEP_MS = 15 * 60_000;
@@ -61,9 +62,10 @@ export class RemindersRunner
         },
         { connection: connect(), concurrency: 1 },
       );
-      this.worker.on('failed', (_job, err) =>
-        this.logger.warn(`Reminder sweep failed: ${err.message}`),
-      );
+      this.worker.on('failed', (_job, err) => {
+        jobFailures.inc({ queue: 'reminders' });
+        this.logger.warn(`Reminder sweep failed: ${err.message}`);
+      });
     }
     await this.queue.upsertJobScheduler('sweep', { every: SWEEP_MS }, { name: 'sweep' });
   }

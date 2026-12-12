@@ -2,6 +2,9 @@
 #   docker compose up -d        start PostgreSQL+PostGIS, Redis and file storage
 #   docker compose down         stop (data is kept in named volumes)
 #   docker compose down -v      stop AND delete all local data
+#   docker compose --profile monitoring up -d
+#                               also start Prometheus (127.0.0.1:9090) and Grafana
+#                               (127.0.0.1:3002), which read the API's /metrics (D-115)
 # Credentials here are for local development only. Never reuse them anywhere else.
 name: tonx
 
@@ -63,7 +66,50 @@ services:
       timeout: 3s
       retries: 20
 
+  # Monitoring (D-115), only with --profile monitoring. Prometheus reads GET /metrics from the
+  # API running on this computer every 15 s and checks the alert rules; Grafana shows them.
+  prometheus:
+    image: prom/prometheus:v3.13.7-busybox
+    profiles: ['monitoring']
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=15d'
+    ports:
+      - '127.0.0.1:9090:9090'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      - ./docker/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    profiles: ['monitoring']
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Local development only. Production: a real password from the secret store.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-tonx_local_dev}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      # Read-only viewing without signing in, on this computer only (port bound to 127.0.0.1).
+      # Never in production.
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/tonx-api.json
+    ports:
+      - '127.0.0.1:3002:3000'
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
 volumes:
   postgres-data:
   redis-data:
   storage-data:
+  prometheus-data:
+  grafana-data:

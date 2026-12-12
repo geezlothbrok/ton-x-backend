@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
+import { jobFailures } from '../metrics/metrics.js';
 
 type Handler = (data: { bookingId?: string }) => Promise<void>;
 
@@ -64,9 +65,10 @@ export class DispatchQueue
         },
         { connection: connect(), concurrency: 8 },
       );
-      this.worker.on('failed', (job, err) =>
-        this.logger.warn(`Dispatch job ${job?.name ?? '?'} failed: ${err.message}`),
-      );
+      this.worker.on('failed', (job, err) => {
+        jobFailures.inc({ queue: 'dispatch' });
+        this.logger.warn(`Dispatch job ${job?.name ?? '?'} failed: ${err.message}`);
+      });
     }
     await this.queue.upsertJobScheduler('sweep', { every: SWEEP_MS }, { name: 'sweep' });
   }

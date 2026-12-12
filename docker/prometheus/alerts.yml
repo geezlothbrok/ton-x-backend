@@ -1,0 +1,96 @@
+# Alerts for the TON X API (Spec §23 K, D-115). Thresholds are starting points, to be tuned
+# on the production server after load tests. Shown in Prometheus (Alerts) and Grafana;
+# sending them by email or chat needs Alertmanager (not set up yet).
+groups:
+  - name: tonx-api
+    rules:
+      - alert: ApiDown
+        expr: up{job="tonx-api"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: 'An API copy is not answering Prometheus'
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(tonx_http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(tonx_http_request_duration_seconds_count[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: 'More than 5% of requests fail with a server error'
+
+      - alert: SlowResponses
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(tonx_http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '1 in 20 requests takes longer than a second'
+
+      - alert: DatabaseDown
+        expr: max(tonx_db_up) == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: 'The API cannot reach the database'
+
+      - alert: SlowQueries
+        expr: max(tonx_db_slow_queries) > 5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'More than 5 database queries have been running over a second'
+
+      - alert: RedisDown
+        expr: max(tonx_redis_up) == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: 'The API cannot reach Redis (live map, queues, rate limits)'
+
+      - alert: QueueBacklog
+        expr: max by (queue) (tonx_queue_jobs{state="waiting"}) > 100
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Background jobs are piling up in {{ $labels.queue }}'
+
+      - alert: JobsFailing
+        expr: sum by (queue) (increase(tonx_job_failures_total[15m])) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: 'Background jobs in {{ $labels.queue }} keep failing'
+
+      - alert: SendingBacklog
+        expr: max by (outbox) (tonx_outbox_waiting) > 200
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Many {{ $labels.outbox }} messages are waiting to be sent'
+
+      - alert: SendingFailures
+        expr: max by (outbox) (tonx_outbox_failed_last_hour) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: 'More than 10 {{ $labels.outbox }} messages gave up in the last hour'
+
+      - alert: AuditWriteFailures
+        expr: sum(increase(tonx_audit_write_failures_total[10m])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: 'Audit records could not be written (the changes failed with them)'
+
+      - alert: HighMemory
+        expr: max(process_resident_memory_bytes{job="tonx-api"}) > 1.5e9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'An API copy uses more than 1.5 GB of memory'
+
+      - alert: EventLoopLag
+        expr: max(nodejs_eventloop_lag_p99_seconds{job="tonx-api"}) > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The API is busy: its event loop is running half a second behind'

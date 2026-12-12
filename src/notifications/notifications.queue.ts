@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
+import { jobFailures } from '../metrics/metrics.js';
 
 /** How often waiting deliveries are looked for (new ones, and retries that are due). */
 const SWEEP_MS = 5_000;
@@ -60,9 +61,10 @@ export class NotificationsQueue
         },
         { connection: connect(), concurrency: 1 },
       );
-      this.worker.on('failed', (_job, err) =>
-        this.logger.warn(`Sending notifications failed: ${err.message}`),
-      );
+      this.worker.on('failed', (_job, err) => {
+        jobFailures.inc({ queue: 'notifications' });
+        this.logger.warn(`Sending notifications failed: ${err.message}`);
+      });
     }
     await this.queue.upsertJobScheduler('send', { every: SWEEP_MS }, { name: 'send' });
   }

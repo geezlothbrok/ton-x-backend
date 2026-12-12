@@ -342,6 +342,16 @@ export const envSchema = z
      */
     REQUEST_LOG: z.enum(['on', 'off']).default('on'),
     /**
+     * Bearer token Prometheus sends to read GET /metrics (D-115). Required in production;
+     * without it (development) /metrics is open to whoever can reach the port.
+     */
+    METRICS_TOKEN: z
+      .string()
+      .trim()
+      .optional()
+      .transform((v) => v || undefined)
+      .pipe(z.string().min(32, 'Use at least 32 characters (openssl rand -hex 32)').optional()),
+    /**
      * The deletion job (D-088): finished complaints 21 days on (unless held) and audit
      * records after 90 days. `off` in the e2e tests, which call the sweep themselves.
      */
@@ -470,6 +480,13 @@ export const envSchema = z
         message: 'MAPS_PROVIDER "google" needs GOOGLE_MAPS_API_KEY',
       });
     if (env.NODE_ENV !== 'production') return;
+    if (!env.METRICS_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['METRICS_TOKEN'],
+        message: 'production needs a token (32+ characters) so only Prometheus reads /metrics',
+      });
+    }
     if (env.SMS_PROVIDER === 'log') {
       ctx.addIssue({
         code: 'custom',

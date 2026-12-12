@@ -20,6 +20,8 @@ export const TEST_ENV = {
   // Made-up Google client IDs: tokens are signed by the tests' own key (test/setup/google.ts).
   GOOGLE_CLIENT_IDS:
     'test-web-client.apps.googleusercontent.com,test-ios-client.apps.googleusercontent.com',
+  // Test-only token for GET /metrics (D-115).
+  METRICS_TOKEN: 'test-metrics-token-0123456789abcdefghij',
   SMS_PROVIDER: 'log',
   EMAIL_PROVIDER: 'log',
   // Pushes never leave the machine in tests, even when the dev .env sends real ones.

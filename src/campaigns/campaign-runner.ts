@@ -18,6 +18,7 @@ import { promoStatus } from '../promos/promos.service.js';
 import { nextBatch } from './audience.js';
 import { appOf, isBirthday } from './campaign.rules.js';
 import { specOf } from './campaigns.service.js';
+import { jobFailures } from '../metrics/metrics.js';
 
 /** How often due campaigns are started and sending ones moved on. */
 const SWEEP_MS = 15_000;
@@ -78,9 +79,10 @@ export class CampaignRunner
         // One sweep at a time per copy; the row locks below keep copies apart.
         { connection: connect(), concurrency: 1 },
       );
-      this.worker.on('failed', (_job, err) =>
-        this.logger.warn(`Campaign sweep failed: ${err.message}`),
-      );
+      this.worker.on('failed', (_job, err) => {
+        jobFailures.inc({ queue: 'campaigns' });
+        this.logger.warn(`Campaign sweep failed: ${err.message}`);
+      });
     }
     await this.queue.upsertJobScheduler('sweep', { every: SWEEP_MS }, { name: 'sweep' });
   }

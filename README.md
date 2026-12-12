@@ -49,6 +49,14 @@ The phone numbers, and where the Dev Tester's test password and authenticator ke
 | http://localhost:3000/api/v1/docs         | Swagger UI (disabled in production)                                      |
 | http://localhost:3000/api/v1/docs-json    | OpenAPI spec (the same as the committed `openapi.json`)                  |
 
+### Monitoring (Prometheus and Grafana, D-115)
+
+```bash
+docker compose --profile monitoring up -d   # Prometheus on :9090, Grafana on :3002
+```
+
+The API serves its numbers at `GET http://localhost:3000/metrics` (outside `/api/v1`): response times by route pattern, server errors, memory, CPU and event-loop delay, database connections and slow queries, Redis, the job queues, push/text/email outboxes, live-channel connections and audit write failures. Labels never hold ids, phone numbers or addresses. Prometheus reads it every 15 seconds and checks the alert rules in `docker/prometheus/alerts.yml`; open http://localhost:3002 for the "TON X API" dashboard (viewing needs no sign-in on this computer). With `METRICS_TOKEN` set, `/metrics` answers only `Authorization: Bearer <token>`; production refuses to start without one. Alerts are not delivered anywhere yet (Alertmanager to be chosen).
+
 Redis uses host port **6380** rather than 6379, so it does not clash with a Redis server already installed on the machine.
 
 File storage is SeaweedFS, which speaks the Amazon S3 protocol, so the same code works with the production provider (not chosen yet). MinIO was planned (D-041) but stopped publishing community images in October 2025 (D-045). Nothing in the bucket is public: the API checks and stores photos, and staff open them through links that expire after 5 minutes.
