@@ -173,6 +173,21 @@ describe('receipt PDF (e2e)', () => {
     return { customer, d, id };
   }
 
+  it("shows the customer's photo to their driver once they have the trip (D-107)", async () => {
+    const { customer, d } = await onTrip();
+    const trip = async () =>
+      (await d.as.get('/drivers/me/trip').expect(200)).body as {
+        customer: { photoUrl?: string };
+      };
+    expect((await trip()).customer).not.toHaveProperty('photoUrl');
+    await customer.as
+      .put('/customers/me/photo')
+      .set('Content-Type', 'image/jpeg')
+      .send(fakeJpeg(2052))
+      .expect(200);
+    expect((await trip()).customer.photoUrl).toEqual(expect.any(String));
+  });
+
   it('makes a PDF for a paid trip, only for its customer, through a link that ends', async () => {
     const { customer, d, id } = await paid();
 

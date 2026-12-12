@@ -120,4 +120,6 @@ export const customerUser = z.object({
   email: z.string().optional(),
   bookingFor: z.enum(['personal', 'business']).optional(),
   businessName: z.string().optional(),
+  /** The profile photo (D-107): a short-lived link, absent when there is none. */
+  photoUrl: z.string().optional(),
 });

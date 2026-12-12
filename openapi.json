@@ -1523,6 +1523,9 @@
                     },
                     "businessName": {
                       "type": "string"
+                    },
+                    "photoUrl": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -1664,6 +1667,9 @@
                     },
                     "businessName": {
                       "type": "string"
+                    },
+                    "photoUrl": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -1694,6 +1700,162 @@
           }
         ],
         "summary": "Save name, email and who the customer books for (set-up, CEditProfile)",
+        "tags": [
+          "customer account"
+        ]
+      }
+    },
+    "/api/v1/customers/me/photo": {
+      "put": {
+        "description": "The body is the photo itself (JPEG or PNG, at most 10 MB), checked by its bytes; its location and phone details are removed (D-101). Replaces the last photo. Answers the customer with a short-lived `photoUrl`.",
+        "operationId": "CustomerAccount_setPhoto",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "fullName": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "bookingFor": {
+                      "type": "string",
+                      "enum": [
+                        "personal",
+                        "business"
+                      ]
+                    },
+                    "businessName": {
+                      "type": "string"
+                    },
+                    "photoUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "phone"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "413": {
+            "description": "`PHOTO_TOO_LARGE`"
+          },
+          "415": {
+            "description": "`PHOTO_TYPE`"
+          },
+          "422": {
+            "description": "`NOT_A_PHOTO`"
+          },
+          "429": {
+            "description": "`TOO_MANY_UPLOADS`: 10 an hour"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change photo (CEditProfile): the photo drivers see when they come",
+        "tags": [
+          "customer account"
+        ]
+      },
+      "delete": {
+        "operationId": "CustomerAccount_removePhoto",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "fullName": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "bookingFor": {
+                      "type": "string",
+                      "enum": [
+                        "personal",
+                        "business"
+                      ]
+                    },
+                    "businessName": {
+                      "type": "string"
+                    },
+                    "photoUrl": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "phone"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove photo: drivers see the initials again",
         "tags": [
           "customer account"
         ]
@@ -18090,6 +18252,9 @@
                         },
                         "rating": {
                           "type": "number"
+                        },
+                        "photoUrl": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -18627,6 +18792,9 @@
                         },
                         "rating": {
                           "type": "number"
+                        },
+                        "photoUrl": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -20437,6 +20605,9 @@
                         },
                         "rating": {
                           "type": "number"
+                        },
+                        "photoUrl": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -21022,6 +21193,9 @@
                         },
                         "rating": {
                           "type": "number"
+                        },
+                        "photoUrl": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -21613,6 +21787,9 @@
                         },
                         "rating": {
                           "type": "number"
+                        },
+                        "photoUrl": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -22150,6 +22327,9 @@
                         },
                         "rating": {
                           "type": "number"
+                        },
+                        "photoUrl": {
+                          "type": "string"
                         }
                       },
                       "required": [

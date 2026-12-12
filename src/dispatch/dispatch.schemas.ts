@@ -144,7 +144,11 @@ export const driverTripView = z.object({
     'done',
     'cancelled',
   ]),
-  customer: person.extend({ rating: z.number() }),
+  customer: person.extend({
+    rating: z.number(),
+    /** The customer's profile photo (D-107): a short-lived link, absent when there is none. */
+    photoUrl: z.string().optional(),
+  }),
   receiver: person,
   pickup: drivePlace,
   dropoff: drivePlace,

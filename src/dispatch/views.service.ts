@@ -329,6 +329,10 @@ export class DispatchViews {
       customer: {
         ...customer,
         rating: await this.ratingOf(b.customerId, 'driver_to_customer'),
+        // "Drivers see this photo when they come to you" (D-107).
+        ...(b.customer.customer?.photoKey && {
+          photoUrl: await this.storage.link(b.customer.customer.photoKey),
+        }),
       },
       // Someone else receives the goods when the customer shared the trip (CShare).
       receiver: b.receiverName ? person(b.receiverName, b.receiverPhone ?? '') : customer,

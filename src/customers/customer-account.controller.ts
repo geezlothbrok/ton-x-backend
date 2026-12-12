@@ -1,5 +1,17 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Req,
+} from '@nestjs/common';
+import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { z } from 'zod';
 import { AccountDeletionService } from '../accounts/account-deletion.service.js';
 import { AppAuth, CurrentApp } from '../auth/app-auth.guard.js';
@@ -7,6 +19,7 @@ import type { AppAuthContext } from '../auth/auth.types.js';
 import { apiSchema, Returns } from '../common/api-schema.js';
 import { Client, type ClientInfo } from '../common/client-info.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { MAX_PHOTO_BYTES, readPhoto } from '../storage/photo.js';
 import {
   agreementsBody,
   customerSettings,
@@ -66,6 +79,37 @@ export class CustomerAccountController {
     @Client() client: ClientInfo,
   ): Promise<z.infer<typeof customerUser>> {
     return this.account.saveProfile(auth.userId, body, client);
+  }
+
+  @Put('photo')
+  @ApiOperation({
+    summary: 'Change photo (CEditProfile): the photo drivers see when they come',
+    description: `The body is the photo itself (JPEG or PNG, at most ${MAX_PHOTO_BYTES / 1024 / 1024} MB), checked by its bytes; its location and phone details are removed (D-101). Replaces the last photo. Answers the customer with a short-lived \`photoUrl\`.`,
+  })
+  @ApiConsumes('image/jpeg', 'image/png')
+  @ApiBody({ schema: { type: 'string', format: 'binary' } })
+  @ApiResponse({ status: 413, description: '`PHOTO_TOO_LARGE`' })
+  @ApiResponse({ status: 415, description: '`PHOTO_TYPE`' })
+  @ApiResponse({ status: 422, description: '`NOT_A_PHOTO`' })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_UPLOADS`: 10 an hour' })
+  @Returns(customerUser)
+  async setPhoto(
+    @CurrentApp() auth: AppAuthContext,
+    @Req() req: Request,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof customerUser>> {
+    await this.account.beforePhoto(auth.userId);
+    return this.account.setPhoto(auth.userId, await readPhoto(req), client);
+  }
+
+  @Delete('photo')
+  @ApiOperation({ summary: 'Remove photo: drivers see the initials again' })
+  @Returns(customerUser)
+  removePhoto(
+    @CurrentApp() auth: AppAuthContext,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof customerUser>> {
+    return this.account.removePhoto(auth.userId, client);
   }
 
   @Get('settings')

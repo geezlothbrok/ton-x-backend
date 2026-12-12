@@ -21,7 +21,7 @@ export const AUDIT_PER_SWEEP = 20_000;
 export const LEFTOVER_MIN_AGE_HOURS = 24;
 export const LEFTOVERS_PER_SWEEP = 500;
 /** Where the app writes files; nothing outside these is ever touched. */
-export const STORED_PREFIXES = ['drivers/', 'trips/', 'complaints/'] as const;
+export const STORED_PREFIXES = ['drivers/', 'trips/', 'complaints/', 'customers/'] as const;
 /** The hour (Ghana time = UTC) of the day's sweep that also looks for leftover files. */
 export const LEFTOVER_HOUR = 2;
 

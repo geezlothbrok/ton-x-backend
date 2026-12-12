@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { customerActor, customerView, type CustomerUserView } from '../accounts/views.js';
 import { AuditService, type AuditChange } from '../audit/audit.service.js';
@@ -6,6 +7,8 @@ import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { BookingStop, CustomerPlace, CustomerProfile } from '../generated/prisma/client.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
+import type { CheckedPhoto } from '../storage/photo.js';
+import { StorageService } from '../storage/storage.service.js';
 import {
   POLICY_IDS,
   type CustomerSettings,
@@ -18,6 +21,8 @@ import { isUniqueClash, ReferralsService } from './referrals.service.js';
 export const MAX_PLACES = 20;
 /** Saving or removing places, per customer per hour. */
 const PLACE_WRITES_PER_HOUR = 60;
+/** Profile photos sent in an hour (D-107). */
+const PHOTOS_PER_HOUR = 10;
 /** Recent places come from this many of the customer's newest bookings. */
 const RECENT_FROM_BOOKINGS = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -65,7 +70,84 @@ export class CustomerAccountService {
     private readonly audit: AuditService,
     private readonly limits: RateLimitService,
     private readonly referrals: ReferralsService,
+    private readonly storage: StorageService,
   ) {}
+
+  /** The customer as the app sees them, with a link to their photo when they have one. */
+  private async view(userId: string, phone: string, profile: CustomerProfile) {
+    const v = customerView(userId, phone, profile);
+    return profile.photoKey ? { ...v, photoUrl: await this.storage.link(profile.photoKey) } : v;
+  }
+
+  /**
+   * "Change photo" (CEditProfile, D-107): the photo drivers see when they come. Replaces the
+   * last one; the old file is removed after the row points to the new one.
+   */
+  async setPhoto(userId: string, photo: CheckedPhoto, client: ClientInfo) {
+    const { phone, profile: before } = await this.load(userId);
+    const ext = photo.type === 'image/png' ? 'png' : 'jpg';
+    const key = `customers/${userId}/photo/${randomUUID()}.${ext}`;
+    await this.storage.put(key, photo.bytes, photo.type);
+    let profile: CustomerProfile;
+    try {
+      profile = await this.savePhoto(userId, before, key, client);
+    } catch (e) {
+      await this.storage.removeQuietly([key]);
+      throw e;
+    }
+    if (before.photoKey) await this.storage.removeQuietly([before.photoKey]);
+    return this.view(userId, phone, profile);
+  }
+
+  /** "Remove photo": drivers see the initials again. */
+  async removePhoto(userId: string, client: ClientInfo) {
+    const { phone, profile: before } = await this.load(userId);
+    if (!before.photoKey) return this.view(userId, phone, before);
+    const profile = await this.savePhoto(userId, before, null, client);
+    await this.storage.removeQuietly([before.photoKey]);
+    return this.view(userId, phone, profile);
+  }
+
+  /** At most this many photo uploads an hour, per customer. */
+  async beforePhoto(userId: string) {
+    const hit = await this.limits.hit(`upload:customer-photo:${userId}`, PHOTOS_PER_HOUR, 3600);
+    if (!hit.allowed) throw apiError(429, 'TOO_MANY_UPLOADS', { retryAfter: hit.retryAfterSec });
+    await this.load(userId);
+  }
+
+  private savePhoto(
+    userId: string,
+    before: CustomerProfile,
+    photoKey: string | null,
+    client: ClientInfo,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const next = await tx.customerProfile.update({ where: { userId }, data: { photoKey } });
+      await this.audit.write(
+        {
+          actor: customerActor(userId, before.fullName),
+          action: 'customer.profile_changed',
+          category: 'account',
+          resource: { type: 'customer', id: userId, name: before.fullName ?? undefined },
+          outcome: 'success',
+          source: 'customer_app',
+          changes: [
+            {
+              field: 'photo',
+              label: 'Photo',
+              before: before.photoKey ? 'A photo' : 'None',
+              after: photoKey ? (before.photoKey ? 'A new photo' : 'A photo') : 'None',
+              personal: true,
+            },
+          ],
+          client,
+          related: { customerId: userId },
+        },
+        tx,
+      );
+      return next;
+    });
+  }
 
   private async limitPlaceWrites(userId: string) {
     const hit = await this.limits.hit(`places-write:${userId}`, PLACE_WRITES_PER_HOUR, 3600);
@@ -84,7 +166,7 @@ export class CustomerAccountService {
 
   async me(userId: string): Promise<CustomerUserView> {
     const { phone, profile } = await this.load(userId);
-    return customerView(userId, phone, profile);
+    return this.view(userId, phone, profile);
   }
 
   async saveProfile(userId: string, body: SaveProfileBody, client: ClientInfo) {
@@ -152,7 +234,7 @@ export class CustomerAccountService {
       }
       return next;
     });
-    return customerView(userId, phone, profile);
+    return this.view(userId, phone, profile);
   }
 
   async settings(userId: string): Promise<CustomerSettings> {
