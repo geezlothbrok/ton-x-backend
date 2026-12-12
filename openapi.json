@@ -17345,6 +17345,12 @@
                         "until"
                       ],
                       "additionalProperties": false
+                    },
+                    "clockAhead": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
                     }
                   },
                   "required": [
@@ -17532,6 +17538,12 @@
                         "until"
                       ],
                       "additionalProperties": false
+                    },
+                    "clockAhead": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
                     }
                   },
                   "required": [
@@ -17672,6 +17684,12 @@
                         "until"
                       ],
                       "additionalProperties": false
+                    },
+                    "clockAhead": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
                     }
                   },
                   "required": [

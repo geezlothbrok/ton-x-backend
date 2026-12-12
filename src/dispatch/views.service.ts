@@ -729,6 +729,8 @@ export class DispatchViews {
         AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.driver_id = p.driver_id
           AND x.status IN ('accepted', 'arrived_pickup', 'in_transit', 'arrived_dropoff', 'delivered')
           AND (x.pickup_at IS NULL OR x.pickup_at < now() + make_interval(mins => ${LATER_CURRENT_MINUTES})))
+      -- The nearest 20, not any 20 within 10 km.
+      ORDER BY p.location <-> ST_SetSRID(ST_MakePoint(${at.longitude}, ${at.latitude}), 4326)::geography
       LIMIT 20`;
     // About 100 m of blur: customers see that trucks are near, not where a driver is.
     const blur = (x: number) => Math.round(x * 1000) / 1000;

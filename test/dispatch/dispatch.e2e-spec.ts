@@ -194,6 +194,31 @@ describe('dispatch (e2e)', () => {
     const p = await ctx.prisma.driverPresence.findUniqueOrThrow({ where: { driverId: d.userId } });
     expect(p.lat).toBeCloseTo(north(0.2).latitude, 5);
     expect(p.refusedPoints).toBe(2);
+    // Accepted in the same send as the future point: the clock is not the problem.
+    expect((await d.as.get('/drivers/me/status').expect(200)).body).not.toHaveProperty(
+      'clockAhead',
+    );
+
+    // A phone whose clock is 5 minutes ahead: everything it sends is refused, and the app
+    // is told why (D-103) until a point is accepted again.
+    await d.as
+      .post('/drivers/me/location')
+      .send({ points: [point(north(0.3), -300), point(north(0.3), -290)] })
+      .expect(200, { accepted: 0, refused: 2, onTrip: false });
+    expect((await d.as.get('/drivers/me/status').expect(200)).body).toMatchObject({
+      clockAhead: true,
+    });
+    await d.as
+      .post('/drivers/me/location')
+      .send({ points: [point(north(0.3), 0)] })
+      .expect(200, { accepted: 1, refused: 0, onTrip: false });
+    expect((await d.as.get('/drivers/me/status').expect(200)).body).not.toHaveProperty(
+      'clockAhead',
+    );
+    await d.as
+      .post('/drivers/me/online')
+      .send({ position: point(north(0.3), -300) })
+      .expect(422, { code: 'POSITION_NEEDED', why: 'future' });
 
     const off = await d.as.post('/drivers/me/offline').expect(200);
     expect(off.body.online).toBe(false);

@@ -24,6 +24,9 @@ import {
   type Refusal,
 } from './rules.js';
 
+/** How long a "future" refusal keeps "Your phone's time is wrong" up with nothing newer (D-103). */
+const CLOCK_AHEAD_WINDOW_S = 120;
+
 /** Papers a driver cannot drive without once they end. */
 const DATED_PAPERS = ['licence', 'roadworthy', 'insurance'] as const;
 /** Location reports per driver per minute (the app sends about one a minute, more on a trip). */
@@ -115,7 +118,7 @@ export class PresenceService {
       VALUES (${driverId}::uuid, true, now(), ${point.latitude}, ${point.longitude},
         ST_SetSRID(ST_MakePoint(${point.longitude}, ${point.latitude}), 4326)::geography,
         ${Math.round(point.accuracy)}, ${heading}, ${kmhOf(point.speed)},
-        ${at}, now(), 0, now())
+        ${at}, ${now}, 0, now())
       ON CONFLICT (driver_id) DO UPDATE SET
         online = true,
         online_since = CASE WHEN driver_presence.online THEN driver_presence.online_since ELSE now() END,
@@ -123,7 +126,7 @@ export class PresenceService {
         lat = EXCLUDED.lat, lng = EXCLUDED.lng, location = EXCLUDED.location,
         accuracy_m = EXCLUDED.accuracy_m, heading = EXCLUDED.heading,
         speed_kmh = EXCLUDED.speed_kmh, located_at = EXCLUDED.located_at,
-        received_at = now(), updated_at = now()`;
+        received_at = ${now}, updated_at = now()`;
     return this.status(driverId);
   }
 
@@ -218,7 +221,8 @@ export class PresenceService {
           location = ST_SetSRID(ST_MakePoint(${newest.longitude}, ${newest.latitude}), 4326)::geography,
           accuracy_m = ${Math.round(newest.accuracy)}, heading = ${heading},
           speed_kmh = ${kmhOf(newest.speed)}, located_at = ${new Date(newest.at)},
-          received_at = now(), updated_at = now()
+          -- The app's clock, as last_refused_at: the two are compared (clockAhead).
+          received_at = ${now}, updated_at = now()
         WHERE driver_id = ${driverId}::uuid AND online`;
       if (headingFrom)
         await this.redis
@@ -277,6 +281,13 @@ export class PresenceService {
     const at = p?.lat != null && p.lng != null ? { latitude: p.lat, longitude: p.lng } : null;
     const place = at ? await this.places.reverse(at) : null;
     const [block] = blocks;
+    // Refused as "future" in the last two minutes and nothing accepted since (D-103).
+    const clockAhead =
+      p?.online &&
+      p.lastRefusedWhy === 'future' &&
+      p.lastRefusedAt &&
+      p.lastRefusedAt.getTime() > now.getTime() - CLOCK_AHEAD_WINDOW_S * 1000 &&
+      (!p.receivedAt || p.receivedAt < p.lastRefusedAt);
     return {
       online: Boolean(p?.online),
       todayKeep: Math.round(today / 100),
@@ -289,6 +300,7 @@ export class PresenceService {
           until: (block.until ?? new Date(now.getTime() + 365 * 86_400_000)).toISOString(),
         },
       }),
+      ...(clockAhead && { clockAhead: true as const }),
     };
   }
 

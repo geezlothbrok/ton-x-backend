@@ -74,6 +74,12 @@ export const driverStatusView = z.object({
   position: z.object({ coord, heading: z.number() }).optional(),
   busyAreas: z.array(z.object({ name: z.string(), coord, strong: z.boolean().optional() })),
   blocked: z.object({ reason: z.string(), until: z.string() }).optional(),
+  /**
+   * Online, and the phone's last positions were refused as dated in the future, with none
+   * accepted since: its clock is ahead, so no loads can be matched ("Your phone's time is
+   * wrong").
+   */
+  clockAhead: z.literal(true).optional(),
 });
 
 export const locationResult = z.object({
