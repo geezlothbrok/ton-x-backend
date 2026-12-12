@@ -290,6 +290,36 @@ describe('retention and legal hold (e2e)', () => {
       SELECT count(*)::int AS n FROM audit_chain_breaks(0, 100000)`;
     expect(n).toBe(0);
   });
+  it('deletes finished email records 30 days after they were made', async () => {
+    const old = new Date(Date.now() - 31 * DAY);
+    const made = (status: 'sent' | 'failed' | 'skipped' | 'queued', createdAt: Date) =>
+      ctx.prisma.emailOutbox.create({
+        data: { kind: 'staff_reset', to: 'retention@example.test', status, createdAt },
+        select: { id: true },
+      });
+    const oldSent = await made('sent', old);
+    const oldFailed = await made('failed', old);
+    const oldSkipped = await made('skipped', old);
+    const oldQueued = await made('queued', old);
+    const newSent = await made('sent', new Date(Date.now() - 29 * DAY));
+
+    expect(await retention.oldEmails()).toBeGreaterThanOrEqual(3);
+    const left = await ctx.prisma.emailOutbox.findMany({
+      where: { id: { in: [oldSent, oldFailed, oldSkipped, oldQueued, newSent].map((r) => r.id) } },
+      select: { id: true },
+    });
+    // Still waiting to be sent, or not 30 days old yet: kept.
+    expect(left.map((r) => r.id).sort()).toEqual([oldQueued.id, newSent.id].sort());
+    const record = await ctx.prisma.auditEvent.findFirst({
+      where: { action: 'email.records_deleted' },
+      orderBy: { occurredAt: 'desc' },
+    });
+    expect(record).toMatchObject({ actorRole: 'Retention', category: 'system' });
+    // Nothing more to delete: no record.
+    expect(await retention.oldEmails()).toBe(0);
+    await ctx.prisma.emailOutbox.deleteMany({ where: { id: { in: left.map((r) => r.id) } } });
+  });
+
   it('removes stored files no record points to, after a day, and only in its own folders', async () => {
     const storage = ctx.app.get(StorageService);
     // A driver's papers: stored files with rows.

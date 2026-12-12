@@ -25,6 +25,13 @@ export const STORED_PREFIXES = ['drivers/', 'trips/', 'complaints/'] as const;
 /** The hour (Ghana time = UTC) of the day's sweep that also looks for leftover files. */
 export const LEFTOVER_HOUR = 2;
 
+/**
+ * Finished email outbox rows (sent, failed or skipped): days after they were made (owner,
+ * 2026-12-12, D-100). They hold a staff address or a trip id and why a send failed.
+ */
+export const EMAIL_KEEP_DAYS = 30;
+export const EMAILS_PER_SWEEP = 5_000;
+
 const DAY = 86_400_000;
 
 export const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * DAY);

@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { oneRunAtATime } from '../common/one-run.js';
 import { tripNumber } from '../bookings/trip-number.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -23,7 +24,7 @@ type Outcome =
 @Injectable()
 export class EmailDeliveryService implements OnModuleInit {
   private readonly logger = new Logger('Email');
-  private running?: Promise<number>;
+  private readonly runner = oneRunAtATime(() => this.drain());
 
   constructor(
     private readonly prisma: PrismaService,
@@ -39,10 +40,12 @@ export class EmailDeliveryService implements OnModuleInit {
     });
   }
 
-  /** Sends everything due now; answers how many were handled. One run at a time per copy. */
+  /**
+   * Sends everything due now; answers how many were handled. One run at a time per copy; a
+   * call during a run gets one more run after it.
+   */
   run(): Promise<number> {
-    this.running ??= this.drain().finally(() => (this.running = undefined));
-    return this.running;
+    return this.runner();
   }
 
   private async drain() {
@@ -66,7 +69,9 @@ export class EmailDeliveryService implements OnModuleInit {
              attempts = attempts + 1, updated_at = now()
        WHERE id IN (
          SELECT id FROM email_outbox
-          WHERE (status = 'queued' AND next_attempt_at <= now())
+          -- The app's clock, which wrote next_attempt_at: the database's may be a little
+          -- behind and would leave a row made just now for the next sweep.
+          WHERE (status = 'queued' AND next_attempt_at <= ${new Date()})
              OR (status = 'sending' AND locked_until < now())
           ORDER BY next_attempt_at
           LIMIT ${BATCH}

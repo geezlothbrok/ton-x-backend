@@ -9,6 +9,8 @@ import {
   COMPLAINT_KEEP_DAYS,
   COMPLAINTS_PER_SWEEP,
   daysBefore,
+  EMAIL_KEEP_DAYS,
+  EMAILS_PER_SWEEP,
   LEFTOVER_HOUR,
   LEFTOVER_MIN_AGE_HOURS,
   LEFTOVERS_PER_SWEEP,
@@ -26,8 +28,9 @@ export const RETENTION_ACTOR: AuditActor = {
 /**
  * Deletes what the owner decided is not kept (D-035, D-036, D-088): finished complaints
  * with their messages, notes, photos and notifications 21 days after they were last
- * touched, unless an owner placed a legal hold; audit records older than 90 days; and,
- * once a day, stored files no record points to (D-102). Every deletion is itself an audit
+ * touched, unless an owner placed a legal hold; audit records older than 90 days; finished
+ * email outbox rows after 30 days (D-100); and, once a day, stored files no record points
+ * to (D-102). Every deletion is itself an audit
  * record.
  */
 @Injectable()
@@ -43,13 +46,46 @@ export class RetentionService {
   async sweep(now = new Date()) {
     const complaints = await this.complaints(now);
     const audit = await this.auditRecords(now);
+    const emails = await this.oldEmails(now);
     // Listing the whole store is the heavy part: once a day is enough (D-102).
     const files = now.getUTCHours() === LEFTOVER_HOUR ? await this.leftoverFiles(now) : 0;
-    if (complaints || audit || files)
+    if (complaints || audit || emails || files)
       this.logger.log(
-        `Deleted ${complaints} complaint(s), ${audit} audit record(s) and ${files} leftover file(s)`,
+        `Deleted ${complaints} complaint(s), ${audit} audit record(s), ${emails} email record(s) and ${files} leftover file(s)`,
       );
-    return { complaints, audit, files };
+    return { complaints, audit, emails, files };
+  }
+
+  /**
+   * Email outbox rows that are finished (sent, failed or skipped) and were made over 30 days
+   * ago (D-100). Rows still queued or being sent stay. The deletion and its record are saved
+   * together.
+   */
+  async oldEmails(now = new Date()): Promise<number> {
+    const cutoff = daysBefore(now, EMAIL_KEEP_DAYS);
+    return this.prisma.$transaction(async (tx) => {
+      const n = await tx.$executeRaw`
+        DELETE FROM email_outbox WHERE id IN (
+          SELECT id FROM email_outbox
+          WHERE status IN ('sent', 'failed', 'skipped') AND created_at < ${cutoff}
+          ORDER BY created_at LIMIT ${EMAILS_PER_SWEEP}
+        )`;
+      if (!n) return 0;
+      await this.audit.write(
+        {
+          actor: RETENTION_ACTOR,
+          action: 'email.records_deleted',
+          category: 'system',
+          resource: { type: 'email_outbox', id: 'email_outbox', name: 'Sent emails' },
+          outcome: 'success',
+          reason: `Kept ${EMAIL_KEEP_DAYS} days (D-100)`,
+          changes: [{ field: 'count', label: 'Email records deleted', after: String(n) }],
+          source: 'background_job',
+        },
+        tx,
+      );
+      return n;
+    });
   }
 
   /**
