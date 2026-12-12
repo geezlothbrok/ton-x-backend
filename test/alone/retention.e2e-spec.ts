@@ -5,6 +5,7 @@ import { RetentionService } from '../../src/retention/retention.service.js';
 import { StorageService } from '../../src/storage/storage.service.js';
 import { createTestApp } from '../setup/app.js';
 import { fakeJpeg, registeredDriver } from '../setup/drivers.js';
+import { testPrisma } from '../setup/prisma.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 
 let ipCount = 0;
@@ -238,17 +239,22 @@ describe('retention and legal hold (e2e)', () => {
     await support.get('/admin/complaints').expect(200);
     const [{ last }] = await ctx.prisma.$queryRaw<{ last: bigint }[]>`
       SELECT max(seq) AS last FROM audit_events`;
-    await ctx.prisma.$transaction([
+    // As the owner: the API's own user can never switch the guard off (D-104).
+    const owner = testPrisma();
+    await owner.$transaction([
+      owner.$executeRawUnsafe('ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_change'),
+      owner.$executeRaw`
+        UPDATE audit_events SET occurred_at = occurred_at - interval '100 days'
+        WHERE seq <= ${last}`,
+      owner.$executeRawUnsafe('ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_change'),
+    ]);
+    await owner.$disconnect();
+    // The API's user cannot.
+    await expect(
       ctx.prisma.$executeRawUnsafe(
         'ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_change',
       ),
-      ctx.prisma.$executeRaw`
-        UPDATE audit_events SET occurred_at = occurred_at - interval '100 days'
-        WHERE seq <= ${last}`,
-      ctx.prisma.$executeRawUnsafe(
-        'ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_change',
-      ),
-    ]);
+    ).rejects.toThrow(/must be owner/);
     // A record made now stays.
     await ctx.app.get(AuditService).write({
       actor: { type: 'system', role: 'Tests', name: 'Retention test' },

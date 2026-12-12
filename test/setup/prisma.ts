@@ -3,9 +3,14 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../src/generated/prisma/client.js';
 import { TEST_ENV } from './test-env.js';
 
-/** A Prisma client on the test database, for tests that check the schema directly. */
+/**
+ * A Prisma client on the test database as its owner, for tests that check the schema
+ * directly or need rights the API's own user does not have (D-104).
+ */
 export function testPrisma(): PrismaClient {
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString: TEST_ENV.DATABASE_URL }) });
+  return new PrismaClient({
+    adapter: new PrismaPg({ connectionString: TEST_ENV.MIGRATE_DATABASE_URL }),
+  });
 }
 
 /**

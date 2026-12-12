@@ -30,6 +30,7 @@
     "db:down": "docker compose down",
     "db:migrate": "prisma migrate dev && prisma generate",
     "db:deploy": "prisma migrate deploy",
+    "db:grants": "nest build && node dist/cli/db-grants.js",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
     "staff:create-owner": "nest build && node dist/cli/create-owner.js",

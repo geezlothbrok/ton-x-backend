@@ -7,7 +7,11 @@ export const TEST_ENV = {
   APP_VERSION: '9.9.9-test',
   CORS_ORIGINS: 'http://localhost:5173',
   SWAGGER_ENABLED: 'true',
-  DATABASE_URL: 'postgresql://tonx:tonx_local_dev@localhost:5432/tonx_test',
+  // The API connects as its own restricted user, as in production (D-104); setup, migrations
+  // and tests that check the schema directly use the owner.
+  DATABASE_URL: 'postgresql://tonx_app_test:tonx_app_test_only@localhost:5432/tonx_test',
+  MIGRATE_DATABASE_URL: 'postgresql://tonx:tonx_local_dev@localhost:5432/tonx_test',
+  APP_DB_USER: 'tonx_app_test',
   REDIS_URL: 'redis://localhost:6380/1',
   // Test-only values; never used anywhere else.
   AUTH_ACCESS_SECRET: 'test-access-secret-0123456789abcdefghijklmnop',

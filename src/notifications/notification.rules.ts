@@ -308,6 +308,21 @@ export const driverPickupReminder = (t: {
   trip: t.trip,
 });
 
+/** D-105: the evening before a later trip, for its driver ("the evening before", D-024). */
+export const driverEveningReminder = (t: {
+  trip: string;
+  pickup: string;
+  dropoff: string;
+  pickupAt: Date;
+}): Draft => ({
+  kind: 'pickup_reminder',
+  title: `Pickup tomorrow at ${clockOf(t.pickupAt)}`,
+  body: `${t.pickup} to ${t.dropoff}, trip ${t.trip}. Plan to be there in time.`,
+  icon: 'box',
+  link: { pathname: '/trips', params: { tab: 'ahead' } },
+  trip: t.trip,
+});
+
 /** D-098: a later trip is picked up within the hour. */
 export const pickupReminder = (t: {
   trip: string;

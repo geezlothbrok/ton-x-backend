@@ -227,8 +227,27 @@ describe('texts to callers (e2e)', () => {
     );
 
     const reminders = ctx.app.get(PickupReminders);
-    // Not yet two hours before, then once within the hour.
     const at = new Date(pickupAt).getTime();
+    // The evening before (D-105): the driver, once, from 18:00 until before 22:00.
+    const dayBefore = (h: number) => new Date(at - 10 * 3_600_000 - 24 * 3_600_000 + h * 3_600_000);
+    expect(await reminders.eveningBefore(dayBefore(17))).toBe(0);
+    expect(await reminders.eveningBefore(dayBefore(19))).toBeGreaterThanOrEqual(1);
+    const eveningCount = () =>
+      ctx.prisma.notification.count({
+        where: { userId: d.userId, title: 'Pickup tomorrow at 10:00 AM' },
+      });
+    expect(await eveningCount()).toBe(1);
+    await reminders.eveningBefore(dayBefore(21));
+    await reminders.eveningBefore(dayBefore(23));
+    expect(await eveningCount()).toBe(1);
+    // Not the customer.
+    expect(
+      await ctx.prisma.notification.count({
+        where: { userId: later.customer.id, title: { startsWith: 'Pickup tomorrow' } },
+      }),
+    ).toBe(0);
+
+    // Not yet two hours before, then once within the hour.
     expect(await reminders.remind(new Date(at - 2 * 3_600_000))).toBe(0);
     expect(await reminders.remind(new Date(at - 45 * 60_000))).toBeGreaterThanOrEqual(1);
     await reminders.remind(new Date(at - 30 * 60_000));
@@ -244,7 +263,7 @@ describe('texts to callers (e2e)', () => {
     ).toBe(1);
     // The driver is reminded too, in the driver app (opens the loads booked ahead).
     const forDriver = await ctx.prisma.notification.findMany({
-      where: { userId: d.userId, kind: 'pickup_reminder' },
+      where: { userId: d.userId, kind: 'pickup_reminder', title: { startsWith: 'Pickup at' } },
     });
     expect(forDriver).toHaveLength(1);
     expect(forDriver[0]).toMatchObject({

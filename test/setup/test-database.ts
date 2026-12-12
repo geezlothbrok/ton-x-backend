@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { Redis } from 'ioredis';
 import pg from 'pg';
+import { grantAppUser } from '../../src/database/app-user.js';
 import { TEST_ENV } from './test-env.js';
 
 /**
@@ -9,7 +10,7 @@ import { TEST_ENV } from './test-env.js';
  * migration applied, using the same `prisma migrate deploy` that production runs.
  */
 export default async function setup(): Promise<void> {
-  const url = new URL(TEST_ENV.DATABASE_URL);
+  const url = new URL(TEST_ENV.MIGRATE_DATABASE_URL);
   const name = url.pathname.slice(1);
   // Safety net: never run test setup against a database that isn't clearly a test one.
   if (!/^[a-z0-9_]+_test$/.test(name)) {
@@ -29,7 +30,11 @@ export default async function setup(): Promise<void> {
   }
 
   execFileSync(resolve('node_modules/.bin/prisma'), ['migrate', 'deploy'], {
-    env: { ...process.env, DATABASE_URL: TEST_ENV.DATABASE_URL },
+    env: {
+      ...process.env,
+      DATABASE_URL: TEST_ENV.MIGRATE_DATABASE_URL,
+      MIGRATE_DATABASE_URL: TEST_ENV.MIGRATE_DATABASE_URL,
+    },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
 
@@ -50,8 +55,27 @@ export default async function setup(): Promise<void> {
       ('flat body trailer', 780, 33)) AS p(name_key, base, per_km) ON p.name_key = t.name_key
     ON CONFLICT (truck_type_id) DO UPDATE SET base_p = EXCLUDED.base_p, per_km_p = EXCLUDED.per_km_p;`;
 
+  // The API's own restricted user, as in production (D-104): made once, given its rights
+  // after the migrations on every run (new tables need them too).
+  const appUrl = new URL(TEST_ENV.DATABASE_URL);
+  const owner = new pg.Client({ connectionString: TEST_ENV.MIGRATE_DATABASE_URL });
+  await owner.connect();
+  try {
+    const role = TEST_ENV.APP_DB_USER;
+    const password = decodeURIComponent(appUrl.password);
+    const exists = await owner.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role]);
+    // The role and password are test-only values (test-env.ts); CREATE ROLE takes no bind
+    // parameters, and both are fixed strings checked by grantAppUser's name rule.
+    await owner.query(
+      `${exists.rowCount ? 'ALTER' : 'CREATE'} ROLE ${owner.escapeIdentifier(role)} LOGIN PASSWORD ${owner.escapeLiteral(password)}`,
+    );
+    await grantAppUser(owner, role);
+  } finally {
+    await owner.end();
+  }
+
   // Start every run with empty tables (allowed only in a *_test database; see above).
-  const db = new pg.Client({ connectionString: TEST_ENV.DATABASE_URL });
+  const db = new pg.Client({ connectionString: TEST_ENV.MIGRATE_DATABASE_URL });
   await db.connect();
   try {
     await db.query(

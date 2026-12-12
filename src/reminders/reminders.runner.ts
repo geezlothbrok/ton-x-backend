@@ -72,12 +72,14 @@ export class RemindersRunner
   async sweep(now = new Date()) {
     // Later pickups start at 6:00 (D-098), before the drivers' reminders begin.
     const pickups = await this.pickups.remind(now);
-    if (pickups) this.logger.log(`Reminded ${pickups} pickup(s)`);
-    if (now.getUTCHours() < AUTO_REMIND_HOUR) return { fees: 0, papers: 0, pickups };
+    const evening = await this.pickups.eveningBefore(now);
+    if (pickups || evening)
+      this.logger.log(`Reminded ${pickups} pickup(s), ${evening} driver(s) for tomorrow`);
+    if (now.getUTCHours() < AUTO_REMIND_HOUR) return { fees: 0, papers: 0, pickups, evening };
     const fees = (await this.fees.autoRemind(now)).reminded;
     const papers = (await this.papers.autoRemind(now)).reminded;
     if (fees || papers) this.logger.log(`Reminded ${fees} fee(s) and ${papers} paper(s)`);
-    return { fees, papers, pickups };
+    return { fees, papers, pickups, evening };
   }
 
   async beforeApplicationShutdown() {
