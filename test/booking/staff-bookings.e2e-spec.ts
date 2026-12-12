@@ -328,6 +328,10 @@ describe('staff bookings (e2e)', () => {
     const type = await truckType('Test staff manual');
     const d = await onlineDriver(type, 'Efua Manual');
     const q = await quote(type);
+    // Only this file keeps loads for staff, so the count moves by exactly this load.
+    const kept = async () =>
+      ((await staff.get('/admin/overview/desk').expect(200)).body as { bookings: number }).bookings;
+    const keptBefore = await kept();
 
     const manual = (
       await staff
@@ -338,6 +342,15 @@ describe('staff bookings (e2e)', () => {
     ).body as Booking;
     expect(manual.status).toBe('no_driver');
     expect(await offerOf(d)).toBeNull();
+    // Staff are reminded of it: the Bookings badge and its own overview line (D-099).
+    expect(await kept()).toBe(keptBefore + 1);
+    const needs = (
+      (await staff.get('/admin/overview/today').expect(200)).body as {
+        needs: { keptForStaff: number; keptWaitMin: number; keptOldest: string | null };
+      }
+    ).needs;
+    expect(needs.keptForStaff).toBe(keptBefore + 1);
+    expect(needs.keptOldest).toMatch(/^TX-\d+$/);
     const given = (
       await staff
         .post(`/admin/bookings/${manual.id}/assign`)
@@ -345,6 +358,7 @@ describe('staff bookings (e2e)', () => {
         .expect(200)
     ).body as Booking;
     expect(given.status).toBe('to_pickup');
+    expect(await kept()).toBe(keptBefore);
 
     for (const pickupAt of [
       tomorrowAt('10:15'), // not on the half hour

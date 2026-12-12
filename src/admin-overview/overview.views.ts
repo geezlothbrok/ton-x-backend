@@ -19,9 +19,20 @@ export const overview = z.object({
   needs: z.object({
     toApprove: count,
     oldestWaitingDays: count,
-    /** Today's loads with no driver (Bookings "No driver yet"), and the longest wait. */
+    /**
+     * Today's loads with no driver (Bookings "No driver yet"), and the longest wait. Loads
+     * kept for staff are not in it: they have their own line (`keptForStaff`).
+     */
     noDriver: count,
     noDriverWaitMin: count,
+    /**
+     * Loads for now booked with "I will choose the driver" that nobody was given yet, from
+     * any day (D-099): no search runs for them. The longest wait since booking, and the
+     * oldest one's trip number.
+     */
+    keptForStaff: count,
+    keptWaitMin: count,
+    keptOldest: z.string().nullable(),
     openComplaints: count,
     urgentComplaints: count,
     /** Papers of approved drivers ending in the next 7 days (Trucks). */
@@ -43,7 +54,8 @@ export const overview = z.object({
 });
 
 /**
- * The counts on the sidebar's Support and Complaints items: what is waiting for a person.
+ * The counts on the sidebar's Support, Complaints and Bookings items: what is waiting for a
+ * person.
  * Each is null for staff who may not see that desk.
  */
 export const deskCounts = z.object({
@@ -53,4 +65,9 @@ export const deskCounts = z.object({
   support: count
     .nullable()
     .describe('Support requests waiting for a reply ("Open"); needs support.view'),
+  bookings: count
+    .nullable()
+    .describe(
+      'Loads for now booked with "I will choose the driver" that nobody was given yet (D-099); needs bookings.assign',
+    ),
 });

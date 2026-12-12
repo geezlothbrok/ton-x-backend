@@ -1006,6 +1006,16 @@ function adminStatus(b: Booking) {
   }
 }
 
+/**
+ * A load for now booked by staff with "I will choose the driver" that nobody was given yet:
+ * no search runs, so it waits until staff give it to a driver (D-052, D-099).
+ */
+export const KEPT_FOR_STAFF = {
+  status: 'requested',
+  pickupAt: null,
+  searchEndsAt: null,
+} as const satisfies Prisma.BookingWhereInput;
+
 export function adminStatusWhere(f: AdminBookingsQuery['status']): Prisma.BookingWhereInput {
   switch (f) {
     case 'all':

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
-import { adminStatusWhere } from '../bookings/bookings.service.js';
+import { adminStatusWhere, KEPT_FOR_STAFF } from '../bookings/bookings.service.js';
 import { staffDriverName } from '../accounts/views.js';
 import { tripNumber } from '../bookings/trip-number.js';
 import { COMPLAINT_STATUSES, isOpenStatus } from '../complaints/complaints.rules.js';
@@ -43,15 +43,18 @@ export class OverviewService {
 
   /** The sidebar badges: only the desks this person may see are counted. */
   async desk(permissions: readonly string[]): Promise<z.infer<typeof deskCounts>> {
-    const [complaints, support] = await Promise.all([
+    const [complaints, support, bookings] = await Promise.all([
       permissions.includes('complaints.view')
         ? this.prisma.complaint.count({ where: { status: { notIn: FINISHED }, assigneeId: null } })
         : null,
       permissions.includes('support.view')
         ? this.prisma.supportRequest.count({ where: { status: 'open' } })
         : null,
+      permissions.includes('bookings.assign')
+        ? this.prisma.booking.count({ where: KEPT_FOR_STAFF })
+        : null,
     ]);
-    return { complaints, support };
+    return { complaints, support, bookings };
   }
 
   /** `staffId`: the viewer, whose own money changes are left out of "to approve" (D-032). */
@@ -71,6 +74,7 @@ export class OverviewService {
       toApprove,
       oldest,
       noDriver,
+      kept,
       openComplaints,
       urgentComplaints,
       papersEnding,
@@ -96,10 +100,16 @@ export class OverviewService {
         orderBy: { submittedAt: 'asc' },
         select: { submittedAt: true },
       }),
+      // Loads kept for staff are counted on their own line below, from any day.
       this.prisma.booking.findMany({
-        where: { ...today, ...adminStatusWhere('no_driver') },
+        where: { ...today, ...adminStatusWhere('no_driver'), NOT: KEPT_FOR_STAFF },
         select: { searchStartedAt: true },
         orderBy: { searchStartedAt: 'asc' },
+      }),
+      this.prisma.booking.findMany({
+        where: KEPT_FOR_STAFF,
+        select: { number: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
       }),
       this.prisma.complaint.count({ where: { status: { notIn: FINISHED } } }),
       this.prisma.complaint.count({ where: { status: { notIn: FINISHED }, urgent: true } }),
@@ -138,6 +148,9 @@ export class OverviewService {
         oldestWaitingDays: daysSince(oldest?.submittedAt ?? null, now),
         noDriver: noDriver.length,
         noDriverWaitMin: minutesSince(noDriver[0]?.searchStartedAt ?? null, now),
+        keptForStaff: kept.length,
+        keptWaitMin: minutesSince(kept[0]?.createdAt ?? null, now),
+        keptOldest: kept[0] ? tripNumber(kept[0].number) : null,
         openComplaints,
         urgentComplaints,
         papersEndingThisWeek: papersEnding,

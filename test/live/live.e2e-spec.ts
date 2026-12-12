@@ -304,14 +304,18 @@ describe('live channel (e2e)', () => {
       string,
       unknown
     >;
-    expect(counts).toEqual({ complaints: expect.any(Number), support: null });
+    expect(counts).toEqual({ complaints: expect.any(Number), support: null, bookings: null });
     expect(counts.complaints).toBeGreaterThanOrEqual(1);
     const supportCounts = (await supportDesk.get('/admin/overview/desk').expect(200))
       .body as Record<string, unknown>;
-    expect(supportCounts).toEqual({ complaints: null, support: expect.any(Number) });
+    expect(supportCounts).toEqual({
+      complaints: null,
+      support: expect.any(Number),
+      bookings: null,
+    });
     expect(
       (await bookingsDesk.get('/admin/overview/desk').expect(200)).body as Record<string, unknown>,
-    ).toEqual({ complaints: null, support: null });
+    ).toEqual({ complaints: null, support: null, bookings: null });
 
     await new Promise((r) => setTimeout(r, 300));
     // Other test files run at the same time: look at this complaint and this request only.

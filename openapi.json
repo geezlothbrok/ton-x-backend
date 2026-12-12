@@ -44118,6 +44118,20 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "keptForStaff": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "keptWaitMin": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "keptOldest": {
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "openComplaints": {
                           "type": "integer",
                           "minimum": -9007199254740991,
@@ -44144,6 +44158,9 @@
                         "oldestWaitingDays",
                         "noDriver",
                         "noDriverWaitMin",
+                        "keptForStaff",
+                        "keptWaitMin",
+                        "keptOldest",
                         "openComplaints",
                         "urgentComplaints",
                         "papersEndingThisWeek",
@@ -44227,7 +44244,7 @@
     },
     "/api/v1/admin/overview/desk": {
       "get": {
-        "description": "Open to all staff; a desk the viewer may not see is `null`. The dashboard asks again when the live channel says a complaint or support message came in, and polls slowly as a fallback.",
+        "description": "Open to all staff; a desk the viewer may not see is `null`. The dashboard asks again when the live channel says a complaint or support message came in or a trip changed, and polls slowly as a fallback.",
         "operationId": "AdminOverview_desk",
         "parameters": [],
         "responses": {
@@ -44251,11 +44268,19 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "bookings": {
+                      "nullable": true,
+                      "description": "Loads for now booked with \"I will choose the driver\" that nobody was given yet (D-099); needs bookings.assign",
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
                     "complaints",
-                    "support"
+                    "support",
+                    "bookings"
                   ],
                   "additionalProperties": false
                 }
@@ -44271,7 +44296,7 @@
             "tonx_admin": []
           }
         ],
-        "summary": "The counts on the Support and Complaints sidebar items",
+        "summary": "The counts on the Support, Complaints and Bookings sidebar items",
         "tags": [
           "admin overview"
         ]

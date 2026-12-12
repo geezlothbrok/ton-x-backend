@@ -28,9 +28,9 @@ export class AdminOverviewController {
   @Get('desk')
   @StaffAuth()
   @ApiOperation({
-    summary: 'The counts on the Support and Complaints sidebar items',
+    summary: 'The counts on the Support, Complaints and Bookings sidebar items',
     description:
-      'Open to all staff; a desk the viewer may not see is `null`. The dashboard asks again when the live channel says a complaint or support message came in, and polls slowly as a fallback.',
+      'Open to all staff; a desk the viewer may not see is `null`. The dashboard asks again when the live channel says a complaint or support message came in or a trip changed, and polls slowly as a fallback.',
   })
   @Returns(deskCounts)
   desk(@CurrentStaff() auth: StaffWithSession): Promise<z.infer<typeof deskCounts>> {
