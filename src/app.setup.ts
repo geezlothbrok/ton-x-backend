@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swag
 import helmet from 'helmet';
 import { appGateMiddleware } from './gate/app-gate.middleware.js';
 import { requestIdMiddleware } from './common/client-info.js';
+import { requestLogMiddleware } from './common/request-log.js';
 import type { Env } from './config/env.js';
 import { apiResponse } from './common/api-schema.js';
 import { LIVE_PATH, liveEvents } from './live/live.events.js';
@@ -81,6 +82,7 @@ export function configureApp(app: INestApplication): void {
     config.get('TRUST_PROXY', { infer: true }),
   );
   app.use(requestIdMiddleware);
+  if (config.get('REQUEST_LOG', { infer: true }) === 'on') app.use(requestLogMiddleware());
   app.use(helmet());
   // Maintenance and "update needed" for the phone apps (D-094); CORS is for the admin.
   app.use(appGateMiddleware(config));

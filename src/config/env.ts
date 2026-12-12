@@ -337,6 +337,11 @@ export const envSchema = z
      */
     REMINDERS: z.enum(['on', 'off']).default('on'),
     /**
+     * One log line per request: method, route pattern, status, time and request id (no
+     * addresses, query strings, bodies, phone numbers or tokens). `off` in the e2e tests.
+     */
+    REQUEST_LOG: z.enum(['on', 'off']).default('on'),
+    /**
      * The deletion job (D-088): finished complaints 21 days on (unless held) and audit
      * records after 90 days. `off` in the e2e tests, which call the sweep themselves.
      */
