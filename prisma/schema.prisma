@@ -130,6 +130,8 @@ model CustomerProfile {
   birthdayGreetings Boolean @default(false) @map("birthday_greetings")
   sound             Boolean @default(true)
   vibration         Boolean @default(true)
+  /// D-100: the receipt by email after each completed trip (needs an email on the profile).
+  emailReceipts     Boolean @default(true) @map("email_receipts")
   language          String  @default("en")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2386,4 +2388,43 @@ model LateCancelFee {
   @@index([chargedBookingId])
   @@index([creditStatementId])
   @@map("late_cancel_fees")
+}
+
+/// What an email in the outbox is (D-100).
+enum EmailKind {
+  /// Team "Invite": the link to set a password (7 days).
+  staff_invite
+  /// "Forgot password": the link to choose a new one (1 hour).
+  staff_reset
+  /// The receipt with its PDF after a completed trip, to the customer's profile email.
+  receipt
+}
+
+/// The email outbox (D-100): saved in the same transaction as what it is about, then sent by
+/// the notifications worker with retries, so an email is never lost or sent for something
+/// that was not saved. Staff emails carry one-time links: their text is encrypted and wiped
+/// once sent or given up. A receipt is made when it is sent, from the trip.
+model EmailOutbox {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  kind          EmailKind
+  /// The staff member's address; empty for a receipt (the profile's email when sent).
+  to            String?
+  subject       String?
+  /// The text (AES-256-GCM); emptied once sent, failed or skipped.
+  textEnc       Bytes?         @map("text_enc")
+  /// A receipt's trip; one receipt email per trip.
+  bookingId     String?        @map("booking_id") @db.Uuid
+  status        DeliveryStatus @default(queued)
+  attempts      Int            @default(0)
+  nextAttemptAt DateTime       @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil   DateTime?      @map("locked_until") @db.Timestamptz(3)
+  sentAt        DateTime?      @map("sent_at") @db.Timestamptz(3)
+  /// Why it failed or was skipped (no personal details).
+  lastError     String?        @map("last_error")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([kind, bookingId])
+  @@index([status, nextAttemptAt])
+  @@map("email_outbox")
 }

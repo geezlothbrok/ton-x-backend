@@ -232,8 +232,43 @@ export const envSchema = z
      */
     FCM_SERVICE_ACCOUNT_FILE: optionalText(500),
 
-    /** How email is sent (staff invites, password resets). `log`: development only. */
-    EMAIL_PROVIDER: z.enum(['log']).default('log'),
+    /**
+     * How email is sent (staff invites, password resets, receipts; D-100). `log`: written to
+     * the server log, development only. `smtp`: any mail server that takes a user name and
+     * password, such as Gmail (smtp.gmail.com with an app password) or a sending service.
+     */
+    EMAIL_PROVIDER: z.enum(['log', 'smtp']).default('log'),
+    /** The mail server, e.g. smtp.gmail.com (a host name, not a web address). */
+    SMTP_HOST: optionalText(200).pipe(
+      z
+        .string()
+        .regex(/^[a-z0-9.-]+$/i, 'is a host name such as smtp.gmail.com, without https://')
+        .optional(),
+    ),
+    /** 587: the connection is upgraded to TLS before signing in (required). 465: TLS at once. */
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    SMTP_USER: optionalText(200),
+    /** The password or app password. Only in the server's .env; never commit it. */
+    SMTP_PASSWORD: optionalText(200),
+    /** Who emails are from, e.g. "TON X <hello@example.com>". */
+    EMAIL_FROM: optionalText(200),
+    /** Where replies go, if not the From address. */
+    EMAIL_REPLY_TO: optionalText(200).pipe(z.email().optional()),
+    /**
+     * Outside production, real emails go only to these addresses (comma-separated); the rest
+     * are written to the log, as SMS_ALLOWED_TO does for texts.
+     */
+    EMAIL_ALLOWED_TO: z
+      .string()
+      .trim()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((x) => x.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.email('are email addresses'))),
 
     /**
      * Where drivers send TON X fees (DFees, D-055). Optional: until set, the app says to
@@ -414,6 +449,15 @@ export const envSchema = z
           message: '"twilio" needs TWILIO_FROM or TWILIO_MESSAGING_SERVICE_SID',
         });
     }
+    if (
+      env.EMAIL_PROVIDER === 'smtp' &&
+      (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASSWORD || !env.EMAIL_FROM)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message: '"smtp" needs SMTP_HOST, SMTP_USER, SMTP_PASSWORD and EMAIL_FROM',
+      });
     if (env.MAPS_PROVIDER === 'google' && !env.GOOGLE_MAPS_API_KEY)
       ctx.addIssue({
         code: 'custom',

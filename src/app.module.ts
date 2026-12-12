@@ -12,6 +12,7 @@ import { validateEnv } from './config/env.js';
 import { CryptoModule } from './crypto/crypto.service.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { DriversModule } from './drivers/drivers.module.js';
+import { EmailDeliveryModule } from './email/email-delivery.module.js';
 import { EmailModule } from './email/email.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -110,6 +111,8 @@ import { TrackingModule } from './tracking/tracking.module.js';
     // The receiver's public tracking link (D-053 follow-up).
     TrackingModule,
     ReceiptsModule,
+    // After ReceiptsModule, which it imports, so the API description keeps its order.
+    EmailDeliveryModule,
     RemindersModule,
     RetentionModule,
   ],

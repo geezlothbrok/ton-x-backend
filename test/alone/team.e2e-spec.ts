@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { PERMISSIONS, ROLE_TEMPLATES } from '../../src/access/permissions.js';
 import { counterAt, totpAt } from '../../src/auth/totp.js';
+import { EmailDeliveryService } from '../../src/email/email-delivery.service.js';
 import { LogEmailSender } from '../../src/email/email.module.js';
 import { createTestApp } from '../setup/app.js';
 import { caller, createStaff, STAFF_PASSWORD, staffSignIn } from '../setup/clients.js';
@@ -18,8 +19,12 @@ describe('admin team (e2e)', () => {
   let asOwner: Awaited<ReturnType<typeof staffSignIn>>;
   const anon = () => caller(ctx.http, IP);
   const newEmail = () => `new.${randomBytes(4).toString('hex')}@tonx.test`;
-  const linkToken = (to: string) =>
-    /#token=([\w-]+)/.exec(email.lastEmailTo(to)?.text ?? '')?.[1] ?? '';
+  /** Sends the email outbox (D-100); this file runs alone, so no other copy takes it. */
+  const sent = () => ctx.app.get(EmailDeliveryService).run();
+  const linkToken = async (to: string) => {
+    await sent();
+    return /#token=([\w-]+)/.exec(email.lastEmailTo(to)?.text ?? '')?.[1] ?? '';
+  };
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -67,8 +72,13 @@ describe('admin team (e2e)', () => {
       permissions: ROLE_TEMPLATES.dispatcher,
       lastSeenAt: null,
     });
-    const token = linkToken(to);
+    const token = await linkToken(to);
     expect(email.lastEmailTo(to)?.text).toContain(`http://localhost:5173/invite#token=${token}`);
+    // The outbox keeps no link once the email is sent.
+    const outbox = await ctx.prisma.emailOutbox.findFirstOrThrow({
+      where: { to, kind: 'staff_invite' },
+    });
+    expect(outbox).toMatchObject({ status: 'sent', textEnc: null });
 
     const check = await anon().post('/admin/auth/invite/check').send({ token }).expect(200);
     expect(check.body).toEqual({ fullName: 'Kojo Dispatcher', email: to });
@@ -184,7 +194,7 @@ describe('admin team (e2e)', () => {
       .post('/admin/team/invites')
       .send({ fullName: 'Late Joiner', email: to, role: 'support' })
       .expect(201);
-    const token = linkToken(to);
+    const token = await linkToken(to);
     await asOwner.post(`/admin/team/${inv.body.id}/turn-off`).expect(200);
     await asOwner.get(`/admin/team/${inv.body.id}`).expect(404);
     await anon().post('/admin/auth/invite/check').send({ token }).expect(410);
@@ -195,10 +205,11 @@ describe('admin team (e2e)', () => {
     const asS = await staffSignIn(ctx, IP, s);
     const nobody = newEmail();
     await anon().post('/admin/auth/forgot').send({ email: nobody }).expect(200);
+    await sent();
     expect(email.lastEmailTo(nobody)).toBeUndefined();
 
     await anon().post('/admin/auth/forgot').send({ email: s.email }).expect(200);
-    const token = linkToken(s.email);
+    const token = await linkToken(s.email);
     expect(email.lastEmailTo(s.email)?.text).toContain(`/reset#token=${token}`);
     const newPassword = 'a brand new password 7';
     await anon().post('/admin/auth/reset').send({ token, password: 'short' }).expect(422);

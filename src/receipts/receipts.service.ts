@@ -54,10 +54,19 @@ export class ReceiptsService {
       now,
     );
     if (!claim) throw apiError(410, 'LINK_ENDED');
-    const trip = await this.views.customerTrip(claim.u, claim.t);
+    const { file, fileName } = await this.make(claim.u, claim.t, now);
+    return { file, fileName };
+  }
+
+  /**
+   * The receipt PDF of one of the customer's finished trips, and the trip it is for (also
+   * for the receipt email, D-100).
+   */
+  async make(customerId: string, tripId: string, now = new Date()) {
+    const trip = await this.views.customerTrip(customerId, tripId);
     if (!RECEIPT_STATUSES.has(trip.status)) throw apiError(409, 'NOT_FINISHED');
     const profile = await this.prisma.customerProfile.findUnique({
-      where: { userId: claim.u },
+      where: { userId: customerId },
       select: { fullName: true, businessName: true },
     });
     const p = trip.price;
@@ -75,7 +84,7 @@ export class ReceiptsService {
         lat: s.coord.latitude,
         lng: s.coord.longitude,
       })),
-      path: await this.track(claim.u, trip.id),
+      path: await this.track(customerId, trip.id),
       distanceKm: trip.distanceKm,
       durationMin: trip.durationMin,
       goods: {
@@ -90,7 +99,7 @@ export class ReceiptsService {
       cancelFee: trip.cancelled?.fee ?? 0,
       lateFee: p.lateFee ?? 0,
     });
-    return { file, fileName: `TONX-receipt-${trip.id}.pdf` };
+    return { file, fileName: `TONX-receipt-${trip.id}.pdf`, trip };
   }
 
   /**

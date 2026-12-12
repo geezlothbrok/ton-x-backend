@@ -1,39 +1,31 @@
-import { Global, Injectable, Logger, Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.js';
+import { EmailOutbox } from './email-outbox.js';
+import { EmailSender, LogEmailSender } from './email.js';
+import { SmtpEmailSender } from './smtp.js';
 
-export interface Email {
-  to: string;
-  subject: string;
-  text: string;
-}
-
-/** Sends email. A real provider comes in Phase 5 (TODO: choose one). */
-export abstract class EmailSender {
-  abstract send(email: Email): Promise<void>;
-}
+export { EmailSender, LogEmailSender, type Email } from './email.js';
+export { EmailOutbox } from './email-outbox.js';
 
 /**
- * Development and test stand-in: writes the email to the server log and sends nothing.
- * The environment check refuses it in production. Tests read the last email.
+ * Email (D-100): the outbox staff onboarding and trips write to (global), and the mail
+ * server it is sent through (EMAIL_PROVIDER: the log stand-in, or SMTP).
  */
-@Injectable()
-export class LogEmailSender extends EmailSender {
-  private readonly logger = new Logger('Email');
-  private readonly last = new Map<string, Email>();
-
-  send(email: Email): Promise<void> {
-    this.last.set(email.to, email);
-    this.logger.log(`(not sent, development) to ${email.to}: ${email.subject}\n${email.text}`);
-    return Promise.resolve();
-  }
-
-  lastEmailTo(to: string): Email | undefined {
-    return this.last.get(to);
-  }
-}
-
 @Global()
 @Module({
-  providers: [LogEmailSender, { provide: EmailSender, useExisting: LogEmailSender }],
-  exports: [EmailSender, LogEmailSender],
+  providers: [
+    LogEmailSender,
+    EmailOutbox,
+    {
+      provide: EmailSender,
+      inject: [ConfigService, LogEmailSender],
+      useFactory: (config: ConfigService<Env, true>, log: LogEmailSender) =>
+        config.get('EMAIL_PROVIDER', { infer: true }) === 'smtp'
+          ? new SmtpEmailSender(config, log)
+          : log,
+    },
+  ],
+  exports: [EmailSender, LogEmailSender, EmailOutbox],
 })
 export class EmailModule {}

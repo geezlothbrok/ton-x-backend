@@ -29,6 +29,7 @@ const settingsOf = (p: CustomerProfile): CustomerSettings => ({
   general: p.general,
   sound: p.sound,
   vibration: p.vibration,
+  emailReceipts: p.emailReceipts,
   language: p.language as CustomerSettings['language'],
   birthdayGreetings: p.birthdayGreetings,
   dateOfBirth: p.dateOfBirth ? p.dateOfBirth.toISOString().slice(0, 10) : null,

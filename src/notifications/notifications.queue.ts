@@ -27,13 +27,13 @@ export class NotificationsQueue
   private queue?: Queue;
   private worker?: Worker;
   private connections: Redis[] = [];
-  private handler?: () => Promise<void>;
+  private readonly handlers: (() => Promise<void>)[] = [];
 
   constructor(private readonly config: ConfigService<Env, true>) {}
 
-  /** The delivery service registers what `send` does. */
+  /** What `send` does: the notification deliveries and the email outbox (D-100) register. */
   on(handler: () => Promise<void>) {
-    this.handler = handler;
+    this.handlers.push(handler);
   }
 
   async onModuleInit() {
@@ -53,7 +53,10 @@ export class NotificationsQueue
       this.worker = new Worker(
         'notifications',
         async () => {
-          await this.handler?.();
+          // Each outbox on its own: one failing does not hold the other back.
+          const runs = await Promise.allSettled(this.handlers.map((h) => h()));
+          const failed = runs.find((r) => r.status === 'rejected');
+          if (failed) throw failed.reason;
         },
         { connection: connect(), concurrency: 1 },
       );

@@ -59,6 +59,8 @@ export const customerSettings = z.object({
   general: z.boolean(),
   sound: z.boolean(),
   vibration: z.boolean(),
+  /** D-100: the receipt by email after each completed trip, to the profile's email. */
+  emailReceipts: z.boolean(),
   language: z.enum(LANGUAGES),
   /** Birthday greetings (D-062): needs a date of birth; off by default. */
   birthdayGreetings: z.boolean(),

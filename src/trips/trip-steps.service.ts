@@ -37,6 +37,7 @@ import {
 import { freshUntil, tripPeople } from '../notifications/trip-people.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { LateFeesService } from '../money/late-fees.service.js';
+import { EmailOutbox } from '../email/email-outbox.js';
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaService | Tx;
@@ -65,6 +66,7 @@ export class TripStepsService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly lateFees: LateFeesService,
+    private readonly emails: EmailOutbox,
   ) {}
 
   /** The trip a step is for: the one under way, or a finished one the driver has open. */
@@ -229,6 +231,8 @@ export class TripStepsService {
       await this.event(tx, b, 'completed', driverId, meta, at, {
         data: { cashP: b.totalP, customerSaidPaid: b.customerPaidAt !== null },
       });
+      // The receipt by email, if the customer asked for them (D-100).
+      await this.emails.receipt(tx, b);
       await this.audit.write(
         {
           actor: driverActor(driverId),

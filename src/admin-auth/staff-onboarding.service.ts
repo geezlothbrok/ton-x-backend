@@ -8,7 +8,7 @@ import type { ClientInfo } from '../common/client-info.js';
 import type { Env } from '../config/env.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { EmailSender } from '../email/email.module.js';
+import { EmailOutbox } from '../email/email-outbox.js';
 import type { Prisma, Staff } from '../generated/prisma/client.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { REDIS } from '../redis/redis.module.js';
@@ -40,7 +40,7 @@ export class StaffOnboardingService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly limits: RateLimitService,
-    private readonly email: EmailSender,
+    private readonly email: EmailOutbox,
     private readonly audit: AuditService,
     private readonly auth: StaffAuthService,
     @Inject(REDIS) private readonly redis: Redis,
@@ -48,11 +48,19 @@ export class StaffOnboardingService {
     this.adminUrl = config.get('ADMIN_APP_URL', { infer: true }).replace(/\/$/, '');
   }
 
-  /** Makes an invite link for a new staff member and emails it. Call inside the invite. */
+  /** Sends the outbox now (after an invite committed). */
+  kickEmail() {
+    this.email.kick();
+  }
+
+  /**
+   * Makes an invite link for a new staff member and puts the email in the outbox, in the
+   * invite's transaction (D-100). The caller kicks the outbox after the commit.
+   */
   async sendInvite(
     staff: Staff,
     invitedBy: Staff,
-    db: Pick<Prisma.TransactionClient, 'staffToken'> = this.prisma,
+    db: Pick<Prisma.TransactionClient, 'staffToken' | 'emailOutbox' | 'customerProfile'>,
   ): Promise<void> {
     const token = this.crypto.token();
     await db.staffToken.create({
@@ -63,7 +71,8 @@ export class StaffOnboardingService {
         expiresAt: new Date(Date.now() + INVITE_TTL_MS),
       },
     });
-    await this.email.send({
+    await this.email.staff(db, {
+      kind: 'staff_invite',
       to: staff.email,
       subject: `${invitedBy.fullName} invited you to TON X`,
       text: [
@@ -184,6 +193,19 @@ export class StaffOnboardingService {
         where: { staffId: staff.id, purpose: 'password_reset', usedAt: null },
         data: { usedAt: new Date() },
       });
+      await this.email.staff(tx, {
+        kind: 'staff_reset',
+        to: staff.email,
+        subject: 'Reset your TON X password',
+        text: [
+          `Hello ${staff.fullName},`,
+          '',
+          `Choose a new password within 1 hour: ${this.adminUrl}/reset#token=${token}`,
+          '',
+          'You will still need your authenticator app to sign in.',
+          'If you did not ask for this, ignore this email; your password stays the same.',
+        ].join('\n'),
+      });
       await tx.staffToken.create({
         data: {
           staffId: staff.id,
@@ -207,18 +229,7 @@ export class StaffOnboardingService {
         tx,
       );
     });
-    await this.email.send({
-      to: staff.email,
-      subject: 'Reset your TON X password',
-      text: [
-        `Hello ${staff.fullName},`,
-        '',
-        `Choose a new password within 1 hour: ${this.adminUrl}/reset#token=${token}`,
-        '',
-        'You will still need your authenticator app to sign in.',
-        'If you did not ask for this, ignore this email; your password stays the same.',
-      ].join('\n'),
-    });
+    this.email.kick();
     return { ok: true };
   }
 

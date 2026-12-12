@@ -4,7 +4,8 @@ import { TEST_ENV } from './test/setup/test-env.js';
 /**
  * Files that change values every other file depends on (Settings: the discount limit, the
  * search distances, the fee day; Pricing: our fee and the prices every quote checks) or
- * count everything in the database (Reports). They run
+ * count everything in the database (Reports), or read the texts and emails an outbox sent
+ * (any running copy of the app may send them: caller texts, Team invites). They run
  * after all the other files, one at a time, so nothing else sees their changes.
  */
 const ALONE = ['test/alone/**/*.e2e-spec.ts'];

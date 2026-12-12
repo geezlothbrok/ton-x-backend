@@ -67,6 +67,7 @@ describe('customer account (e2e)', () => {
       general: true,
       sound: true,
       vibration: true,
+      emailReceipts: true,
       language: 'en',
       birthdayGreetings: false,
       dateOfBirth: null,

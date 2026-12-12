@@ -23,6 +23,7 @@ import type {
   PaymentsQuery,
   paymentView,
 } from './money.schemas.js';
+import { EmailOutbox } from '../email/email-outbox.js';
 
 type Payment = z.infer<typeof paymentView>;
 type Tx = Prisma.TransactionClient;
@@ -92,6 +93,7 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
+    private readonly emails: EmailOutbox,
   ) {}
 
   async list(q: PaymentsQuery): Promise<z.infer<typeof paymentListView>> {
@@ -173,6 +175,8 @@ export class PaymentsService {
             data: { cashP: b.totalP, checkedByStaff: true },
           },
         });
+      // The receipt by email, if the customer asked for them (D-100).
+      if (completes) await this.emails.receipt(tx, b);
       await tx.bookingEvent.create({
         data: {
           bookingId: b.id,
@@ -350,6 +354,7 @@ export class PaymentsService {
         data: { cashP: b.totalP, checkedByStaff: true },
       },
     });
+    await this.emails.receipt(tx, b);
     await tx.bookingEvent.create({
       data: {
         bookingId: b.id,

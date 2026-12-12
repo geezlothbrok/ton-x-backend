@@ -94,6 +94,7 @@ export class TeamService {
         await this.onboarding.sendInvite(s, me, tx);
         return s;
       });
+      this.onboarding.kickEmail();
       return memberOf(created);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

@@ -43,6 +43,6 @@ import { StaffMessagesService } from './staff-messages.service.js';
           : log,
     },
   ],
-  exports: [NotificationsService, DeliveryService, LogPushSender, PushSender],
+  exports: [NotificationsService, NotificationsQueue, DeliveryService, LogPushSender, PushSender],
 })
 export class NotificationsModule {}
