@@ -300,7 +300,15 @@ describe('retention and legal hold (e2e)', () => {
     const old = new Date(Date.now() - 31 * DAY);
     const made = (status: 'sent' | 'failed' | 'skipped' | 'queued', createdAt: Date) =>
       ctx.prisma.emailOutbox.create({
-        data: { kind: 'staff_reset', to: 'retention@example.test', status, createdAt },
+        data: {
+          kind: 'staff_reset',
+          to: 'retention@example.test',
+          status,
+          createdAt,
+          // A retry an hour away: the app's sender (every 5 s) must not send the queued one
+          // before the sweep looks at it.
+          nextAttemptAt: new Date(Date.now() + 3_600_000),
+        },
         select: { id: true },
       });
     const oldSent = await made('sent', old);

@@ -18262,6 +18262,25 @@
                     "load": {
                       "type": "string"
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "helpers": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -18303,6 +18322,7 @@
                     "tripKm",
                     "tripMin",
                     "load",
+                    "loadPhotos",
                     "helpers",
                     "customer",
                     "truckImage"

@@ -114,6 +114,12 @@ export const offerView = z.object({
   tripKm: z.number().int(),
   tripMin: z.number().int(),
   load: z.string(),
+  /**
+   * The customer's photos of the goods (D-110, on the offer too by the owner's choice),
+   * oldest first: 5-minute links. They arrive just after the booking, so an offer read again
+   * may show more.
+   */
+  loadPhotos: z.array(z.object({ id: z.string(), url: z.string() })),
   helpers: z.number().int(),
   /** Rating 0: no ratings yet (ratings come with step 4). */
   customer: z.object({ firstName: z.string(), rating: z.number() }),

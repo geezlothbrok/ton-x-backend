@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { createTestApp } from '../setup/app.js';
-import { createStaff, phoneSignIn, staffSignIn } from '../setup/clients.js';
+import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 import { uniquePlate, fakeJpeg } from '../setup/drivers.js';
 
 const ABOSSEY = { latitude: 5.5568, longitude: -0.2253 };
@@ -112,7 +112,10 @@ describe('receipt PDF (e2e)', () => {
     return d;
   }
 
-  async function onTrip() {
+  /** A trip with a driver; `beforeAccept` runs while the driver still has the offer. */
+  async function onTrip(
+    beforeAccept?: (customer: SignedInUser, d: SignedInUser, id: string) => Promise<void>,
+  ) {
     const type = await truckType();
     const customer = await phoneSignIn(ctx, nextIp(), 'customer');
     const d = await driver(type, 'Driver Receipt');
@@ -141,6 +144,7 @@ describe('receipt PDF (e2e)', () => {
       .expect(201);
     const id = booked.body.bookingId as string;
     const offer = (await d.as.get('/drivers/me/offer').expect(200)).body as { id: string };
+    await beforeAccept?.(customer, d, id);
     await d.as.post(`/offers/${offer.id}/accept`).expect(200);
     return { customer, d, id };
   }
@@ -251,6 +255,21 @@ describe('receipt PDF (e2e)', () => {
     await add(customer, fakeJpeg(3000)).expect(409, { code: 'TOO_MANY_PHOTOS', most: 6 });
     expect(await driverSees()).toHaveLength(6);
     expect(await ctx.prisma.bookingPhoto.count({ where: { bookingId: booking.id } })).toBe(6);
+  });
+
+  it('shows the photos of the goods on the offer too, as they arrive (D-110)', async () => {
+    await onTrip(async (customer, d, id) => {
+      const offerPhotos = async () =>
+        ((await d.as.get('/drivers/me/offer').expect(200)).body as { loadPhotos: unknown[] })
+          .loadPhotos;
+      expect(await offerPhotos()).toEqual([]);
+      await customer.as
+        .post(`/trips/${id}/load-photos`)
+        .set('Content-Type', 'image/jpeg')
+        .send(fakeJpeg(2052))
+        .expect(200);
+      expect(await offerPhotos()).toEqual([{ id: expect.any(String), url: expect.any(String) }]);
+    });
   });
 
   it('refuses photos of the goods once the trip started, and deletes them with the account (D-110)', async () => {

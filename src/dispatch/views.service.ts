@@ -248,6 +248,7 @@ export class DispatchViews {
       tripKm: Math.round(b.distanceM / 1000),
       tripMin: Math.round(b.durationS / 60),
       load: loadWords(b),
+      loadPhotos: await loadPhotoLinks(this.prisma, this.storage, b.id),
       helpers: b.helpers,
       customer: {
         firstName: firstName(b.customer.customer?.fullName),
