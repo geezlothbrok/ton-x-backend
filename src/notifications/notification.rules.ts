@@ -359,10 +359,17 @@ export const noDriver = (t: { trip: string }): Draft => ({
   trip: t.trip,
 });
 
-export const customerCancelled = (t: { trip: string; customer: string }): Draft => ({
+/** `lateFee` (cedis): cancelled after the driver reached the pickup (D-096). */
+export const customerCancelled = (t: {
+  trip: string;
+  customer: string;
+  lateFee?: number;
+}): Draft => ({
   kind: 'customer_cancelled',
   title: `${t.customer} cancelled the trip`,
-  body: `Trip ${t.trip} is off. You can take new loads.`,
+  body: t.lateFee
+    ? `Trip ${t.trip} is off. ${money(t.lateFee)} comes off your TON X fees once the customer pays it with their next trip. You can take new loads.`
+    : `Trip ${t.trip} is off. You can take new loads.`,
   icon: 'truck',
   link: { pathname: '/' },
   trip: t.trip,

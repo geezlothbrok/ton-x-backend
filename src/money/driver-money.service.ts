@@ -83,6 +83,7 @@ export class DriverMoneyService {
           feeBasisPoints: true,
           discountP: true,
           waitingFeeP: true,
+          lateFeeP: true,
           feeReliefP: true,
           totalP: true,
         },
@@ -161,6 +162,7 @@ export class DriverMoneyService {
             subtotalP: true,
             feeBasisPoints: true,
             discountP: true,
+            lateFeeP: true,
             feeReliefP: true,
           },
           orderBy: { completedAt: 'asc' },
@@ -189,6 +191,17 @@ export class DriverMoneyService {
         const d = days.get(date) ?? { trips: 0, amountP: 0 };
         d.trips += 1;
         d.amountP += netOwedP(b);
+        days.set(date, d);
+      }
+      // Late cancel fees paid to this driver come off the day they were collected (D-096).
+      const credits = await tx.lateCancelFee.findMany({
+        where: { creditStatementId: { in: open.map((s) => s.id) } },
+        select: { amountP: true, chargedBooking: { select: { completedAt: true } } },
+      });
+      for (const c of credits) {
+        const date = ymd(c.chargedBooking?.completedAt ?? now);
+        const d = days.get(date) ?? { trips: 0, amountP: 0 };
+        d.amountP -= c.amountP;
         days.set(date, d);
       }
       const sent = waiting[0];

@@ -3245,6 +3245,35 @@
                         "additionalProperties": false
                       }
                     },
+                    "lateFees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "trip": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amount",
+                          "trip",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "rating": {
                       "type": "object",
                       "properties": {
@@ -3313,6 +3342,7 @@
                     "trips",
                     "spent",
                     "discounts",
+                    "lateFees",
                     "rating",
                     "maxDiscount"
                   ],
@@ -3504,6 +3534,35 @@
                         "additionalProperties": false
                       }
                     },
+                    "lateFees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "trip": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amount",
+                          "trip",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "rating": {
                       "type": "object",
                       "properties": {
@@ -3572,6 +3631,7 @@
                     "trips",
                     "spent",
                     "discounts",
+                    "lateFees",
                     "rating",
                     "maxDiscount"
                   ],
@@ -3736,6 +3796,35 @@
                         "additionalProperties": false
                       }
                     },
+                    "lateFees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "trip": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amount",
+                          "trip",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "rating": {
                       "type": "object",
                       "properties": {
@@ -3804,6 +3893,7 @@
                     "trips",
                     "spent",
                     "discounts",
+                    "lateFees",
                     "rating",
                     "maxDiscount"
                   ],
@@ -3988,6 +4078,35 @@
                         "additionalProperties": false
                       }
                     },
+                    "lateFees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "trip": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amount",
+                          "trip",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "rating": {
                       "type": "object",
                       "properties": {
@@ -4056,6 +4175,7 @@
                     "trips",
                     "spent",
                     "discounts",
+                    "lateFees",
                     "rating",
                     "maxDiscount"
                   ],
@@ -4083,6 +4203,298 @@
           }
         ],
         "summary": "Give money off the next trip (D-033)",
+        "tags": [
+          "admin customers"
+        ]
+      }
+    },
+    "/api/v1/admin/customers/{id}/late-fees/{feeId}/remove": {
+      "post": {
+        "description": "With a reason (2 to 300 letters), kept in the audit log. The customer no longer pays it and the driver who came gets no credit for it. A fee a trip already took, or one already removed, changes nothing; the answer shows what is left.",
+        "operationId": "AdminCustomers_removeLateFee",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "feeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "business"
+                      ]
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "trips": {
+                      "type": "object",
+                      "properties": {
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "route": {
+                                "type": "string"
+                              },
+                              "truck": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "fare": {
+                                "type": "number"
+                              },
+                              "cancelled": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "route",
+                              "truck",
+                              "createdAt",
+                              "fare",
+                              "cancelled"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cancelled": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "rows",
+                        "total",
+                        "cancelled",
+                        "completed"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "spent": {
+                      "type": "number"
+                    },
+                    "firstTripAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "discounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amount",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "lateFees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "trip": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amount",
+                          "trip",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "rating": {
+                      "type": "object",
+                      "properties": {
+                        "score": {
+                          "type": "number"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "score",
+                        "count"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxDiscount": {
+                      "type": "number"
+                    },
+                    "block": {
+                      "type": "object",
+                      "properties": {
+                        "length": {
+                          "type": "string",
+                          "enum": [
+                            "7d",
+                            "30d",
+                            "review"
+                          ]
+                        },
+                        "until": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "by": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "length",
+                        "until",
+                        "reason",
+                        "by",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "type",
+                    "phone",
+                    "trips",
+                    "spent",
+                    "discounts",
+                    "lateFees",
+                    "rating",
+                    "maxDiscount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "403": {
+            "description": "`NOT_ALLOWED` (needs customers.change)"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "422": {
+            "description": "`REASON_NEEDED`"
+          }
+        },
+        "security": [
+          {
+            "tonx_admin": []
+          }
+        ],
+        "summary": "Remove a late cancel fee the customer still owes (D-096)",
         "tags": [
           "admin customers"
         ]
@@ -4231,6 +4643,35 @@
                         "additionalProperties": false
                       }
                     },
+                    "lateFees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "trip": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "amount",
+                          "trip",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "rating": {
                       "type": "object",
                       "properties": {
@@ -4299,6 +4740,7 @@
                     "trips",
                     "spent",
                     "discounts",
+                    "lateFees",
                     "rating",
                     "maxDiscount"
                   ],
@@ -10196,6 +10638,9 @@
                         "label"
                       ],
                       "additionalProperties": false
+                    },
+                    "lateFee": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -12272,6 +12717,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "acceptFee": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
                   "reason": {
                     "type": "object",
                     "properties": {
@@ -12387,6 +12837,7 @@
     },
     "/api/v1/trips/{id}/cancel": {
       "post": {
+        "description": "At the pickup, send `acceptFee` with the fee the customer saw; without it, or with another amount, the answer is 409 `LATE_FEE` with the `fee` to show. The fee waits on the account and is paid with the next trip that starts.",
         "operationId": "Bookings_cancelTrip",
         "parameters": [
           {
@@ -12405,6 +12856,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "acceptFee": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
                   "reason": {
                     "type": "object",
                     "properties": {
@@ -12457,7 +12913,7 @@
             "description": "`NOT_SIGNED_IN`"
           },
           "409": {
-            "description": "`WRONG_STATE`"
+            "description": "`WRONG_STATE`, `LATE_FEE` with `fee`"
           }
         },
         "security": [
@@ -12465,7 +12921,7 @@
             "bearer": []
           }
         ],
-        "summary": "Cancel a trip before the driver arrives (no fee until step 4; the reason is optional)",
+        "summary": "Cancel a trip before the goods are loaded (the reason is optional). Free until the driver arrives; then the late cancel fee (D-096)",
         "tags": [
           "booking"
         ]
@@ -13203,6 +13659,30 @@
                         "waitingFee": {
                           "type": "number"
                         },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
+                        },
                         "adjustments": {
                           "type": "array",
                           "items": {
@@ -13923,6 +14403,30 @@
                         },
                         "waitingFee": {
                           "type": "number"
+                        },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
                         },
                         "adjustments": {
                           "type": "array",
@@ -14846,6 +15350,30 @@
                         "waitingFee": {
                           "type": "number"
                         },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
+                        },
                         "adjustments": {
                           "type": "array",
                           "items": {
@@ -15299,6 +15827,30 @@
                         },
                         "waitingFee": {
                           "type": "number"
+                        },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
                         },
                         "adjustments": {
                           "type": "array",
@@ -15783,6 +16335,30 @@
                         "waitingFee": {
                           "type": "number"
                         },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
+                        },
                         "adjustments": {
                           "type": "array",
                           "items": {
@@ -16265,6 +16841,30 @@
                         },
                         "waitingFee": {
                           "type": "number"
+                        },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
                         },
                         "adjustments": {
                           "type": "array",
@@ -17243,6 +17843,9 @@
                     "keep": {
                       "type": "number"
                     },
+                    "lateFee": {
+                      "type": "number"
+                    },
                     "pickup": {
                       "type": "object",
                       "properties": {
@@ -17595,6 +18198,9 @@
                           "type": "number"
                         },
                         "keep": {
+                          "type": "number"
+                        },
+                        "lateFee": {
                           "type": "number"
                         }
                       },
@@ -18129,6 +18735,9 @@
                           "type": "number"
                         },
                         "keep": {
+                          "type": "number"
+                        },
+                        "lateFee": {
                           "type": "number"
                         }
                       },
@@ -19382,6 +19991,9 @@
                         },
                         "waitingFee": {
                           "type": "number"
+                        },
+                        "lateFee": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -19933,6 +20545,9 @@
                           "type": "number"
                         },
                         "keep": {
+                          "type": "number"
+                        },
+                        "lateFee": {
                           "type": "number"
                         }
                       },
@@ -20515,6 +21130,9 @@
                           "type": "number"
                         },
                         "keep": {
+                          "type": "number"
+                        },
+                        "lateFee": {
                           "type": "number"
                         }
                       },
@@ -21104,6 +21722,9 @@
                         },
                         "keep": {
                           "type": "number"
+                        },
+                        "lateFee": {
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -21637,6 +22258,9 @@
                           "type": "number"
                         },
                         "keep": {
+                          "type": "number"
+                        },
+                        "lateFee": {
                           "type": "number"
                         }
                       },
@@ -22677,6 +23301,9 @@
                       "keep": {
                         "type": "number"
                       },
+                      "lateCancelCredit": {
+                        "type": "number"
+                      },
                       "deliveryPhotoUrl": {
                         "type": "string"
                       }
@@ -22804,6 +23431,9 @@
                       "type": "number"
                     },
                     "keep": {
+                      "type": "number"
+                    },
+                    "lateCancelCredit": {
                       "type": "number"
                     },
                     "deliveryPhotoUrl": {
@@ -43970,6 +44600,30 @@
                         "waitingFee": {
                           "type": "number"
                         },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
+                        },
                         "adjustments": {
                           "type": "array",
                           "items": {
@@ -44431,6 +45085,30 @@
                         },
                         "waitingFee": {
                           "type": "number"
+                        },
+                        "lateFee": {
+                          "type": "number"
+                        },
+                        "lateCancelFee": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "owed",
+                                "collecting",
+                                "removed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "state"
+                          ],
+                          "additionalProperties": false
                         },
                         "adjustments": {
                           "type": "array",

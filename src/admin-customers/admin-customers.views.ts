@@ -47,6 +47,13 @@ export const customerDetail = z.object({
   firstTripAt: z.iso.datetime().optional(),
   /** Open discounts: money off the next trip (D-033). */
   discounts: z.array(z.object({ id: z.string(), amount: z.number(), label: z.string() })),
+  /**
+   * D-096: late cancel fees still owed, oldest first. The customer's next trip that starts
+   * collects them all; staff can remove one.
+   */
+  lateFees: z.array(
+    z.object({ id: z.string(), amount: z.number(), trip: z.string(), at: z.iso.datetime() }),
+  ),
   rating: z.object({ score: z.number(), count: z.number().int() }),
   /** Most off one trip, all discounts together (cedis). */
   maxDiscount: z.number(),

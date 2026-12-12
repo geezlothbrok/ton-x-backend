@@ -99,9 +99,26 @@ export const envSchema = z
     /**
      * How texts are sent (sign-in codes, the caller's booking text). `log` writes them to the
      * server log and never sends: development and tests only. `twilio` sends through Twilio
-     * Programmable Messaging with the settings below.
+     * Programmable Messaging; `uellosend` through UelloSend, a Ghana gateway (D-097); each
+     * with its settings below.
      */
-    SMS_PROVIDER: z.enum(['log', 'twilio']).default('log'),
+    SMS_PROVIDER: z.enum(['log', 'twilio', 'uellosend']).default('log'),
+    /**
+     * D-097: the second gateway, used when SMS_PROVIDER refuses a text or does not answer.
+     * `none`, or the other of `twilio` and `uellosend` (with its settings).
+     */
+    SMS_FALLBACK: z.enum(['none', 'twilio', 'uellosend']).default('none'),
+    /** UelloSend API key (dashboard, API Keys). Sent in the request body: keep it secret. */
+    UELLOSEND_API_KEY: optionalText(200),
+    /** An approved UelloSend sender ID (Sender IDs page), up to 11 letters, digits, spaces. */
+    UELLOSEND_SENDER_ID: z
+      .string()
+      .trim()
+      .regex(/^(?=.*[A-Za-z])[A-Za-z0-9 ]{1,11}$/, 'is up to 11 letters, digits and spaces')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    /** UelloSend's API address. Only tests change it. */
+    UELLOSEND_API_BASE: z.url().default('https://uellosend.com'),
     /** Twilio account (Account Info on the console home page): starts with AC. */
     TWILIO_ACCOUNT_SID: z
       .string()
@@ -363,7 +380,26 @@ export const envSchema = z
         path: ['PUSH_PROVIDER'],
         message: '"native" needs Apple (APNS_*) or Firebase (FCM_SERVICE_ACCOUNT_FILE) settings',
       });
-    if (env.SMS_PROVIDER === 'twilio') {
+    const smsUses = new Set([env.SMS_PROVIDER, env.SMS_FALLBACK]);
+    if (env.SMS_FALLBACK !== 'none' && env.SMS_FALLBACK === env.SMS_PROVIDER)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_FALLBACK'],
+        message: 'is the other gateway, not SMS_PROVIDER again',
+      });
+    if (env.SMS_FALLBACK !== 'none' && env.SMS_PROVIDER === 'log')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_FALLBACK'],
+        message: 'needs a real SMS_PROVIDER ("twilio" or "uellosend")',
+      });
+    if (smsUses.has('uellosend') && (!env.UELLOSEND_API_KEY || !env.UELLOSEND_SENDER_ID))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_PROVIDER'],
+        message: '"uellosend" needs UELLOSEND_API_KEY and UELLOSEND_SENDER_ID',
+      });
+    if (smsUses.has('twilio')) {
       if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_API_KEY_SID || !env.TWILIO_API_KEY_SECRET)
         ctx.addIssue({
           code: 'custom',

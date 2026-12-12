@@ -30,6 +30,10 @@ const discountBody = z.object({
   /** What it is for; the customer sees it. */
   label: z.string().max(200),
 });
+const removeFeeBody = z.object({
+  /** Why the customer no longer owes it; kept in the audit log. */
+  reason: z.string().max(300),
+});
 const idParam = new ZodPipe(z.uuid());
 
 /** Admin Customers (ACustomers, ACustomer). */
@@ -123,6 +127,28 @@ export class AdminCustomersController {
     @Client() client: ClientInfo,
   ): Promise<z.infer<typeof customerDetail>> {
     return this.customers.giveDiscount(auth.staff, id, body, client);
+  }
+
+  @Post(':id/late-fees/:feeId/remove')
+  @HttpCode(200)
+  @RequirePermission('customers.change')
+  @ApiOperation({
+    summary: 'Remove a late cancel fee the customer still owes (D-096)',
+    description:
+      'With a reason (2 to 300 letters), kept in the audit log. The customer no longer pays it and the driver who came gets no credit for it. A fee a trip already took, or one already removed, changes nothing; the answer shows what is left.',
+  })
+  @ApiBody({ schema: apiSchema(removeFeeBody) })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({ status: 422, description: '`REASON_NEEDED`' })
+  @Returns(customerDetail)
+  removeLateFee(
+    @CurrentStaff() auth: StaffWithSession,
+    @Param('id', idParam) id: string,
+    @Param('feeId', idParam) feeId: string,
+    @Body(new ZodPipe(removeFeeBody)) body: z.infer<typeof removeFeeBody>,
+    @Client() client: ClientInfo,
+  ): Promise<z.infer<typeof customerDetail>> {
+    return this.customers.removeLateFee(auth.staff, id, feeId, body.reason, client);
   }
 
   @Delete(':id/discounts/:discountId')

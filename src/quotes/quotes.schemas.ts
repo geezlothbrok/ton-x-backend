@@ -62,4 +62,9 @@ export const quoteView = z.object({
    * waits for a later trip.
    */
   discount: z.object({ amount: z.number(), label: z.string() }).optional(),
+  /**
+   * Late cancel fees from the customer's earlier trips, in cedis (D-096): added to the
+   * total to send, and to the cash of the next trip that starts.
+   */
+  lateFee: z.number().optional(),
 });

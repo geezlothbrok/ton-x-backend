@@ -138,5 +138,9 @@ export const pastTripView = z.object({
   cash: z.number(),
   fee: z.number(),
   keep: z.number(),
+  /** D-096: a late cancel fee from the customer's earlier trip; part of `cash` and `fee`. */
+  lateFee: z.number().optional(),
+  /** D-096: the customer cancelled after this driver came; off their fees once paid. */
+  lateCancelCredit: z.number().optional(),
   deliveryPhotoUrl: z.string().optional(),
 });

@@ -67,7 +67,7 @@ import { TripProofService } from './trip-proof.service.js';
 const ok = z.object({ ok: z.literal(true) });
 const cancelledTrip = z.object({
   ok: z.literal(true),
-  /** Cedis charged for cancelling (always 0 until late-cancel fees, step 4). */
+  /** The late cancel fee in cedis (D-096): 0 before the driver arrived. */
   fee: z.number(),
 });
 
@@ -185,10 +185,12 @@ export class BookingsController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Cancel a trip before the driver arrives (no fee until step 4; the reason is optional)',
+      'Cancel a trip before the goods are loaded (the reason is optional). Free until the driver arrives; then the late cancel fee (D-096)',
+    description:
+      'At the pickup, send `acceptFee` with the fee the customer saw; without it, or with another amount, the answer is 409 `LATE_FEE` with the `fee` to show. The fee waits on the account and is paid with the next trip that starts.',
   })
   @ApiBody({ schema: apiSchema(cancelBody) })
-  @ApiResponse({ status: 409, description: '`WRONG_STATE`' })
+  @ApiResponse({ status: 409, description: '`WRONG_STATE`, `LATE_FEE` with `fee`' })
   @Returns(cancelledTrip)
   cancelTrip(
     @CurrentApp() auth: AppAuthContext,

@@ -42,12 +42,20 @@ export const createBookingBody = z.object({
   }),
   when: whenIn,
   promoCode: z.string().trim().max(20).optional(),
-  /** The total the customer saw, in cedis; a different server total answers PRICE_CHANGED. */
+  /**
+   * The total the customer saw, in cedis, with any late cancel fee from earlier trips
+   * (D-096); a different server total answers PRICE_CHANGED.
+   */
   quotedTotal: z.number().min(0),
 });
 export type CreateBookingBody = z.infer<typeof createBookingBody>;
 
 export const cancelBody = z.object({
+  /**
+   * After the driver reached the pickup: the late cancel fee the customer agreed to, in
+   * cedis (WCancel, D-096). A different fee answers `409 LATE_FEE {fee}`.
+   */
+  acceptFee: z.number().min(0).max(10_000).optional(),
   reason: z
     .object({
       code: z.string().regex(/^[a-z_]{2,40}$/),

@@ -91,6 +91,8 @@ export const offerView = z.object({
   expiresInSec: z.number().int(),
   cash: z.number(),
   keep: z.number(),
+  /** D-096: a late cancel fee from the customer's earlier trip, in the cash; it goes to TON X. */
+  lateFee: z.number().optional(),
   pickup: drivePlace,
   dropoff: drivePlace,
   /** To the pickup by road with Google (D-079), otherwise the estimate; one decimal. */
@@ -150,6 +152,8 @@ export const driverTripView = z.object({
     total: z.number(),
     fee: z.number(),
     keep: z.number(),
+    /** D-096: a late cancel fee from the customer's earlier trip, in the cash; it goes to TON X. */
+    lateFee: z.number().optional(),
   }),
   position: z.object({ coord, heading: z.number() }),
   route: z.array(coord),
@@ -289,6 +293,8 @@ export const customerTripView = z.object({
     /** The staff discount's label when the discount is one (D-033), or "2 discounts". */
     discountLabel: z.string().optional(),
     waitingFee: z.number(),
+    /** D-096: a late cancel fee from an earlier trip, taken when this trip starts. */
+    lateFee: z.number().optional(),
   }),
   loadingPhotos: z.array(z.object({ label: z.string(), url: z.string().optional() })),
   shareUrl: z.string(),

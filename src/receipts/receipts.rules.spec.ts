@@ -63,6 +63,7 @@ describe('receipt PDF', () => {
       discount: 0,
       discountLabel: 'Discount',
       cancelFee: 0,
+      lateFee: 0,
     });
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   });

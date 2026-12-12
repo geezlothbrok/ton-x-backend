@@ -17,6 +17,8 @@ type Tx = Prisma.TransactionClient;
  *   reaching the server later goes on the current week instead.
  * - A finished week at or below zero (promos came to more than our fee) carries its credit
  *   into the current week.
+ * - A late cancel fee (D-096) is owed by the driver who collected it with a later trip's
+ *   cash, and comes off the fees of the driver who came, on the week the cash was confirmed.
  * - A lower driver fee from staff (ARefund) is counted once its trip is on a statement: on
  *   that statement while it is open, else on the current week (the trip's week was paid).
  */
@@ -52,7 +54,13 @@ export class FeesLedger {
       select: { driverId: true },
       distinct: ['driverId'],
     });
+    const lateCredits = await this.prisma.lateCancelFee.findMany({
+      where: UNCOUNTED_LATE_CREDIT,
+      select: { driverId: true },
+      distinct: ['driverId'],
+    });
     const ids = new Set([
+      ...lateCredits.map((c) => c.driverId),
       ...unbilled.map((b) => b.driverId!),
       ...credits.map((s) => s.driverId),
       ...reliefs.map((b) => b.driverId!),
@@ -102,6 +110,22 @@ export class FeesLedger {
       await tx.bookingAdjustment.update({
         where: { id: r.id },
         data: { feeStatementId: target.id },
+      });
+      touched.add(target.id);
+    }
+
+    // Late cancel fees collected on a later trip come off the fees of the driver who came
+    // (D-096): on the week the cash was confirmed, or the current week if that one is closed.
+    const lateCredits = await tx.lateCancelFee.findMany({
+      where: { ...UNCOUNTED_LATE_CREDIT, driverId },
+      select: { id: true, chargedBooking: { select: { completedAt: true } } },
+    });
+    for (const c of lateCredits) {
+      const week = mondayOf(c.chargedBooking?.completedAt ?? now);
+      const target = await this.openFor(tx, driverId, week, monday);
+      await tx.lateCancelFee.update({
+        where: { id: c.id },
+        data: { creditStatementId: target.id },
       });
       touched.add(target.id);
     }
@@ -176,20 +200,32 @@ export class FeesLedger {
    * fees counted on it.
    */
   private async recount(tx: Tx, id: string): Promise<DriverFeeStatement> {
-    const [trips, carried, reliefs] = await Promise.all([
+    const [trips, carried, reliefs, lateCredits] = await Promise.all([
       tx.booking.findMany({
         where: { feeStatementId: id },
-        select: { subtotalP: true, feeBasisPoints: true, discountP: true, totalP: true },
+        select: {
+          subtotalP: true,
+          feeBasisPoints: true,
+          discountP: true,
+          lateFeeP: true,
+          totalP: true,
+        },
       }),
       tx.driverFeeStatement.aggregate({ where: { carriedIntoId: id }, _sum: { amountP: true } }),
       tx.bookingAdjustment.aggregate({ where: { feeStatementId: id }, _sum: { amountP: true } }),
+      tx.lateCancelFee.aggregate({ where: { creditStatementId: id }, _sum: { amountP: true } }),
     ]);
     return tx.driverFeeStatement.update({
       where: { id },
       data: {
         trips: trips.length,
         cashP: trips.reduce((sum, b) => sum + b.totalP, 0),
-        amountP: statementAmountP(trips, carried._sum.amountP ?? 0, reliefs._sum.amountP ?? 0),
+        amountP: statementAmountP(
+          trips,
+          carried._sum.amountP ?? 0,
+          reliefs._sum.amountP ?? 0,
+          lateCredits._sum.amountP ?? 0,
+        ),
       },
     });
   }
@@ -197,6 +233,13 @@ export class FeesLedger {
 
 /** Not received, reported or carried. */
 export const OPEN = { reportedAt: null, receivedAt: null, carriedIntoId: null } as const;
+
+/** A late cancel fee collected on a completed later trip, not yet off the driver's fees. */
+const UNCOUNTED_LATE_CREDIT = {
+  creditStatementId: null,
+  removedAt: null,
+  chargedBooking: { status: 'completed' },
+} satisfies Prisma.LateCancelFeeWhereInput;
 
 /** A lower driver fee that changed the money but is on no statement yet. */
 const UNCOUNTED_RELIEF = {

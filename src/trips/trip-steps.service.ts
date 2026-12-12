@@ -36,6 +36,7 @@ import {
 } from '../notifications/notification.rules.js';
 import { freshUntil, tripPeople } from '../notifications/trip-people.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { LateFeesService } from '../money/late-fees.service.js';
 
 type Tx = Prisma.TransactionClient;
 type Db = PrismaService | Tx;
@@ -63,6 +64,7 @@ export class TripStepsService {
     private readonly dispatch: DispatchService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly lateFees: LateFeesService,
   ) {}
 
   /** The trip a step is for: the one under way, or a finished one the driver has open. */
@@ -143,13 +145,16 @@ export class TripStepsService {
       const loadedAt = b.arrivedPickupAt && at < b.arrivedPickupAt ? b.arrivedPickupAt : at;
       const clock = loadingClock({ ...b, loadedAt }, seen, rules);
       const waitingP = clock?.waitingP ?? 0;
+      // Late cancel fees from the customer's earlier trips go on this trip's cash (D-096).
+      const lateP = await this.lateFees.takeForTrip(tx, b);
       await tx.booking.update({
         where: { id: b.id },
         data: {
           status: 'in_transit',
           loadedAt,
           waitingFeeP: waitingP,
-          totalP: b.subtotalP + waitingP - b.discountP,
+          lateFeeP: lateP,
+          totalP: b.subtotalP + waitingP + lateP - b.discountP,
         },
       });
       await this.event(tx, b, 'loaded', driverId, body, loadedAt, {

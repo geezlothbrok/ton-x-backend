@@ -83,7 +83,10 @@ export function limitsP(
       0,
       Math.min(b.subtotalP - kept('discount'), maxDiscountP - customerDiscountsP),
     ),
-    lower_fee: delivered ? Math.max(0, owedP(b) - b.feeReliefP - waiting('lower_fee')) : 0,
+    // Our fee only: late cancel fees in the cash are not ours to lower (D-096).
+    lower_fee: delivered
+      ? Math.max(0, owedP({ ...b, lateFeeP: 0 }) - b.feeReliefP - waiting('lower_fee'))
+      : 0,
     cash_refund: delivered ? Math.max(0, b.totalP - kept('cash_refund')) : 0,
   };
 }

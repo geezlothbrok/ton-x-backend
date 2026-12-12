@@ -150,6 +150,10 @@ describe('notification rules', () => {
       title: 'Ama cancelled the trip',
       link: { pathname: '/' },
     });
+    // Cancelled at the pickup: the late fee comes off the driver's fees once paid (D-096).
+    expect(customerCancelled({ trip: 'TX-1', customer: 'Ama', lateFee: 40 }).body).toBe(
+      'Trip TX-1 is off. GH₵ 40 comes off your TON X fees once the customer pays it with their next trip. You can take new loads.',
+    );
     expect(tripAssigned({ trip: 'TX-1', pickup: 'Kaneshie', dropoff: 'Tema' })).toMatchObject({
       body: 'Kaneshie to Tema, trip TX-1. Open TON X to start.',
       link: { pathname: '/trip' },

@@ -120,6 +120,19 @@ export const adminBooking = z.object({
     driverKeeps: z.number(),
     /** Loading time past the free minutes; the driver keeps it, no fee on it (D-053). */
     waitingFee: z.number(),
+    /**
+     * D-096: a late cancel fee from the customer's earlier trip, collected in this trip's
+     * cash for TON X (in the fee the driver owes).
+     */
+    lateFee: z.number().optional(),
+    /**
+     * D-096: this trip was cancelled after the driver arrived. Owed: the customer has not
+     * paid it yet; collecting: a later trip took it (credited to this driver once that trip
+     * is paid); removed: staff removed it.
+     */
+    lateCancelFee: z
+      .object({ amount: z.number(), state: z.enum(['owed', 'collecting', 'removed']) })
+      .optional(),
     /** Money changes by staff (ARefund), oldest first. */
     adjustments: z.array(adjustmentView),
     /**

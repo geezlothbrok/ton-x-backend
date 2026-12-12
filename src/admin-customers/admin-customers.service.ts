@@ -10,6 +10,8 @@ import { toCedis } from '../pricing/money.js';
 import { tripNumber } from '../bookings/trip-number.js';
 import type { AccountBlock, BlockLength, Prisma, Staff } from '../generated/prisma/client.js';
 import { COUNTED_RATING } from '../money/score.rules.js';
+import { PENDING as LATE_FEE_PENDING } from '../money/late-fees.service.js';
+import { cedisWords } from '../adjustments/adjustment.rules.js';
 import {
   CANCELLED_TRIP,
   COUNTED_TRIP,
@@ -179,7 +181,11 @@ export class AdminCustomersService {
         where: mine,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: tripLimit,
-        include: { stops: { orderBy: { seq: 'asc' } }, truckType: { select: { name: true } } },
+        include: {
+          stops: { orderBy: { seq: 'asc' } },
+          truckType: { select: { name: true } },
+          lateFee: { select: { amountP: true, removedAt: true } },
+        },
       }),
       this.prisma.booking.count({ where: mine }),
       this.prisma.booking.count({ where: { ...mine, status: { in: [...CANCELLED_TRIP] } } }),
@@ -210,7 +216,11 @@ export class AdminCustomersService {
             route: `${area(first)} to ${area(last)}`,
             truck: b.truckType.name,
             createdAt: b.createdAt.toISOString(),
-            fare: rowFare(b.status, b.totalP),
+            // D-096: a cancel after the driver arrived shows its late cancel fee.
+            fare:
+              b.lateFee && !b.lateFee.removedAt
+                ? toCedis(b.lateFee.amountP)
+                : rowFare(b.status, b.totalP),
             cancelled: isCancelledTrip(b.status),
           };
         }),
@@ -221,6 +231,7 @@ export class AdminCustomersService {
       spent: toCedis(done._sum.totalP ?? 0),
       ...(done._min.createdAt && { firstTripAt: done._min.createdAt.toISOString() }),
       discounts: await this.discounts.forCustomer(c.userId),
+      lateFees: await this.pendingLateFees(c.userId),
       rating: customerRating(rated._avg.stars, rated._count._all),
       // "Most discount on one trip" (D-033), from Settings.
       maxDiscount: toCedis((await this.settings.current()).maxDiscountP),
@@ -307,6 +318,86 @@ export class AdminCustomersService {
   /** "Remove" next to a discount; one already used or removed changes nothing. */
   async removeDiscount(staff: Staff, id: string, discountId: string, client: ClientInfo) {
     await this.discounts.remove(staff, id, discountId, client);
+    return this.detail(id);
+  }
+
+  /** D-096: late cancel fees the customer still owes, oldest first. */
+  private async pendingLateFees(customerId: string) {
+    const rows = await this.prisma.lateCancelFee.findMany({
+      where: { customerId, ...LATE_FEE_PENDING },
+      orderBy: { createdAt: 'asc' },
+      include: { booking: { select: { number: true } } },
+    });
+    return rows.map((f) => ({
+      id: f.id,
+      amount: toCedis(f.amountP),
+      trip: tripNumber(f.booking.number),
+      at: f.createdAt.toISOString(),
+    }));
+  }
+
+  /**
+   * "Remove" next to a late cancel fee (D-096): the customer no longer owes it and the
+   * driver gets no credit for it. Only while no trip has taken it; one already taken or
+   * removed changes nothing.
+   */
+  async removeLateFee(
+    staff: Staff,
+    id: string,
+    feeId: string,
+    reasonRaw: string,
+    client: ClientInfo,
+  ) {
+    const reason = reasonRaw.trim();
+    if (reason.length < 2) throw apiError(422, 'REASON_NEEDED');
+    const before = await this.detail(id);
+    await this.prisma.$transaction(async (tx) => {
+      // The same conditions a starting trip takes it under, so only one of the two wins.
+      const fee = await tx.lateCancelFee.findFirst({
+        where: { id: feeId, customerId: id, ...LATE_FEE_PENDING },
+        include: { booking: { select: { number: true } } },
+      });
+      if (!fee) return;
+      const owed = await tx.lateCancelFee.aggregate({
+        where: { customerId: id, ...LATE_FEE_PENDING },
+        _sum: { amountP: true },
+      });
+      const owedP = owed._sum.amountP ?? 0;
+      const done = await tx.lateCancelFee.updateMany({
+        where: { id: fee.id, ...LATE_FEE_PENDING },
+        data: { removedAt: new Date(), removedById: staff.id, removedReason: reason },
+      });
+      if (done.count === 0) return;
+      await this.audit.write(
+        {
+          actor: staffActor(staff),
+          action: 'customer.late_fee_removed',
+          category: 'payment',
+          resource: { type: 'customer', id, name: before.name },
+          outcome: 'success',
+          reason,
+          source: 'admin_dashboard',
+          changes: [
+            {
+              field: 'lateFees',
+              label: 'Late cancel fees owed',
+              before: cedisWords(owedP),
+              after: cedisWords(owedP - fee.amountP),
+            },
+            {
+              field: 'trip',
+              label: 'Cancelled trip',
+              before: tripNumber(fee.booking.number),
+              after: null,
+            },
+          ],
+          client,
+          related: { customerId: id, staffId: staff.id, bookingId: fee.bookingId },
+          correlationId: fee.id,
+        },
+        tx,
+      );
+    });
     return this.detail(id);
   }
 

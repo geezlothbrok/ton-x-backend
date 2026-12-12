@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { AdminFeesService } from './admin-fees.service.js';
 import { DriverMoneyService } from './driver-money.service.js';
 import { FeesLedger } from './fees-ledger.service.js';
+import { LateFeesService } from './late-fees.service.js';
 import {
   AdminFeesController,
   AdminPaymentsController,
@@ -20,7 +21,7 @@ import { PaymentsService } from './payments.service.js';
 @Module({
   imports: [AccessModule, AuthModule],
   controllers: [DriverMoneyController, AdminPaymentsController, AdminFeesController],
-  providers: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService],
-  exports: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService],
+  providers: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService, LateFeesService],
+  exports: [FeesLedger, DriverMoneyService, PaymentsService, AdminFeesService, LateFeesService],
 })
 export class MoneyModule {}

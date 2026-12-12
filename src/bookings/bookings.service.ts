@@ -18,6 +18,7 @@ import {
   limitsP,
 } from '../adjustments/adjustment.rules.js';
 import { netKeepP, netOwedP } from '../money/ledger.rules.js';
+import { LateFeesService } from '../money/late-fees.service.js';
 import { EligibilityService, journeyOf } from '../eligibility/eligibility.service.js';
 import {
   Prisma,
@@ -90,8 +91,11 @@ const WEIGHT_WORDS: Record<WeightBand, string> = {
 };
 
 const OPEN: BookingStatus[] = ['requested', 'offered', 'no_driver_found'];
-/** A customer can cancel until the driver arrives (fees for late cancels come with step 4). */
-const CANCELLABLE: BookingStatus[] = [...OPEN, 'accepted'];
+/**
+ * A customer can cancel until the goods are loaded; once the driver is at the pickup, with
+ * the late cancel fee (D-096).
+ */
+const CANCELLABLE: BookingStatus[] = [...OPEN, 'accepted', 'arrived_pickup'];
 const CANCELLED: BookingStatus[] = ['cancelled_by_customer', 'cancelled_by_driver'];
 
 export { tripNumber } from './trip-number.js';
@@ -147,6 +151,7 @@ export class BookingsService {
     private readonly discounts: DiscountsService,
     private readonly settings: SettingsService,
     private readonly roads: RoadLines,
+    private readonly lateFees: LateFeesService,
   ) {}
 
   // ——— Customer ———
@@ -232,8 +237,11 @@ export class BookingsService {
           discountP = staffDiscountP;
         }
         const totalP = subtotalP - discountP;
-        if (toPesewas(body.quotedTotal) !== totalP)
-          throw apiError(409, 'PRICE_CHANGED', { total: toCedis(totalP) });
+        // Late cancel fees wait on the account and go on the cash once a trip starts (D-096);
+        // the customer saw them in the total.
+        const seenP = totalP + (await this.lateFees.pendingP(userId, tx));
+        if (toPesewas(body.quotedTotal) !== seenP)
+          throw apiError(409, 'PRICE_CHANGED', { total: toCedis(seenP) });
 
         const places: { kind: 'pickup' | 'stop' | 'dropoff'; p: PlaceIn }[] = [
           { kind: 'pickup', p: body.pickup },
@@ -363,15 +371,29 @@ export class BookingsService {
   }
 
   async cancel(userId: string, id: string, body: CancelBody, client: ClientInfo) {
+    await this.cancelFor(userId, id, body, client);
+    return { ok: true as const };
+  }
+
+  /** Cancels the customer's booking; answers the late cancel fee charged (pesewas, D-096). */
+  private async cancelFor(userId: string, id: string, body: CancelBody, client: ClientInfo) {
     const number = numberOf(id);
-    await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const found = await tx.booking.findFirst({ where: { number, customerId: userId } });
       if (!found) throw apiError(404, 'NOT_FOUND');
       // The same lock dispatch takes, so a driver cannot accept while this cancels.
       await this.dispatch.lockBooking(tx, found.id);
       const b = await tx.booking.findUniqueOrThrow({ where: { id: found.id } });
-      if (CANCELLED.includes(b.status)) return; // already cancelled: nothing to do
+      if (CANCELLED.includes(b.status)) return { feeP: 0 }; // already cancelled: nothing to do
       const now = new Date();
+      // The driver is already at the pickup: the late cancel fee, as the customer agreed.
+      let feeP = 0;
+      if (b.status === 'arrived_pickup' && b.driverId) {
+        const rules = await tx.pricingRules.findUniqueOrThrow({ where: { id: 1 } });
+        feeP = rules.lateCancelP;
+        if (feeP > 0 && (body.acceptFee === undefined || toPesewas(body.acceptFee) !== feeP))
+          throw apiError(409, 'LATE_FEE', { fee: toCedis(feeP) });
+      }
       await this.dispatch.release(tx, b.id);
       const { count } = await tx.booking.updateMany({
         where: { id: b.id, status: { in: CANCELLABLE } },
@@ -387,6 +409,12 @@ export class BookingsService {
       // for the next trip (D-033).
       await tx.promoRedemption.deleteMany({ where: { bookingId: b.id } });
       await this.discounts.giveBack(tx, [b.id]);
+      if (feeP > 0 && b.driverId)
+        await this.lateFees.record(
+          tx,
+          { id: b.id, customerId: b.customerId, driverId: b.driverId },
+          feeP,
+        );
       await tx.bookingEvent.create({
         data: {
           bookingId: b.id,
@@ -396,6 +424,7 @@ export class BookingsService {
           data: {
             ...(body.reason && { reason: body.reason.code }),
             ...(b.driverId && { hadDriver: true }),
+            ...(feeP > 0 && { lateFeeP: feeP }),
           },
         },
       });
@@ -405,7 +434,7 @@ export class BookingsService {
         await this.notifications.notify(tx, {
           userId: b.driverId,
           app: 'driver',
-          draft: customerCancelled(p),
+          draft: customerCancelled({ ...p, ...(feeP > 0 && { lateFee: toCedis(feeP) }) }),
           dedupeKey: `customer_cancelled:${b.id}`,
         });
       }
@@ -418,6 +447,16 @@ export class BookingsService {
           outcome: 'success',
           source: 'customer_app',
           ...(body.reason && { reason: body.reason.code }),
+          ...(feeP > 0 && {
+            changes: [
+              {
+                field: 'lateFee',
+                label: 'Late cancel fee',
+                before: null,
+                after: cedisWords(feeP),
+              },
+            ],
+          }),
           client,
           related: {
             bookingId: b.id,
@@ -427,14 +466,15 @@ export class BookingsService {
         },
         tx,
       );
+      return { feeP };
     });
-    return { ok: true as const };
+    return result.feeP;
   }
 
-  /** COnWay "Cancel trip": the same as cancelling the booking; no fee before step 4. */
+  /** COnWay and CArrived "Cancel trip": with the late cancel fee at the pickup (D-096). */
   async cancelTrip(userId: string, id: string, body: CancelBody, client: ClientInfo) {
-    await this.cancel(userId, id, body, client);
-    return { ok: true as const, fee: 0 };
+    const feeP = await this.cancelFor(userId, id, body, client);
+    return { ok: true as const, fee: toCedis(feeP) };
   }
 
   /** "Try again" after no driver was found: a new search at the same price. */
@@ -549,10 +589,13 @@ export class BookingsService {
         stops: { orderBy: { seq: 'asc' } },
         truckType: true,
         driver: { select: { driver: { select: { fullName: true } } } },
+        lateFee: { select: { amountP: true, removedAt: true } },
       },
       take: 100,
     });
     const now = Date.now();
+    // D-096: a late cancel fee from an earlier trip, taken by the next trip that starts.
+    const pendingP = scope === 'active' ? await this.lateFees.pendingP(userId) : 0;
     // Where the trucks of moving trips are, for the minutes on the orange card.
     const moving = rows.filter(
       (b) => b.driverId && (b.status === 'accepted' || b.status === 'in_transit'),
@@ -603,8 +646,15 @@ export class BookingsService {
         dropoff: placeOut(dropoff),
         truckName: b.truckType.name,
         truckImage: b.truckType.art ?? '',
-        // Cancelling before the driver arrived is free.
-        total: scope === 'active' || done ? toCedis(b.totalP) : 0,
+        // Cancelling before the driver arrived is free; after, the late cancel fee (D-096).
+        total:
+          scope === 'active'
+            ? toCedis(b.totalP + (b.loadedAt ? 0 : pendingP))
+            : done
+              ? toCedis(b.totalP)
+              : b.lateFee && !b.lateFee.removedAt
+                ? toCedis(b.lateFee.amountP)
+                : 0,
         date: (scope === 'active' ? (b.pickupAt ?? b.createdAt) : b.createdAt).toISOString(),
         ...(onTheWay && stage && { tripStatus: stage }),
         ...(firstName && { driverFirstName: firstName }),
@@ -663,6 +713,7 @@ export class BookingsService {
         truckType: true,
         customer: { include: { customer: true } },
         events: { orderBy: { at: 'asc' } },
+        lateFee: { select: { amountP: true, removedAt: true, chargedBookingId: true } },
         driver: {
           select: {
             id: true,
@@ -761,6 +812,17 @@ export class BookingsService {
         feeDriverOwes: b.status === 'disputed' ? 0 : toCedis(netOwedP(b)),
         driverKeeps: b.status === 'disputed' ? 0 : toCedis(netKeepP(b)),
         waitingFee: toCedis(b.waitingFeeP),
+        ...(b.lateFeeP > 0 && { lateFee: toCedis(b.lateFeeP) }),
+        ...(b.lateFee && {
+          lateCancelFee: {
+            amount: toCedis(b.lateFee.amountP),
+            state: b.lateFee.removedAt
+              ? ('removed' as const)
+              : b.lateFee.chargedBookingId
+                ? ('collecting' as const)
+                : ('owed' as const),
+          },
+        }),
         adjustments: b.adjustments.map(adjustmentView),
         limits: {
           discount: toCedis(limits.discount),

@@ -34,10 +34,15 @@ export const feeP = (b: { subtotalP: number; feeBasisPoints: number }) =>
 /**
  * What the driver owes TON X for one trip (pesewas). The driver collected the total, which
  * the promo already lowered, and TON X pays the promo (D-050): so the discount comes off
- * the fee. Below zero when the discount is bigger than the fee.
+ * the fee. Below zero when the discount is bigger than the fee. Late cancel fees from the
+ * customer's earlier trips were in the cash too, and are TON X's (D-096).
  */
-export const owedP = (b: { subtotalP: number; feeBasisPoints: number; discountP: number }) =>
-  feeP(b) - b.discountP;
+export const owedP = (b: {
+  subtotalP: number;
+  feeBasisPoints: number;
+  discountP: number;
+  lateFeeP: number;
+}) => feeP(b) - b.discountP + b.lateFeeP;
 
 /** What the driver keeps from one trip (pesewas): the fare less our fee, plus waiting. */
 export const keepP = (b: { subtotalP: number; feeBasisPoints: number; waitingFeeP: number }) =>
@@ -52,6 +57,7 @@ export const netOwedP = (b: {
   subtotalP: number;
   feeBasisPoints: number;
   discountP: number;
+  lateFeeP: number;
   feeReliefP: number;
 }) => owedP(b) - b.feeReliefP;
 
@@ -68,10 +74,12 @@ export const netKeepP = (b: {
  * lower fees counted on it.
  */
 export const statementAmountP = (
-  trips: readonly { subtotalP: number; feeBasisPoints: number; discountP: number }[],
+  trips: readonly Parameters<typeof owedP>[0][],
   carriedP: number,
   reliefsP: number,
-) => trips.reduce((sum, b) => sum + owedP(b), 0) + carriedP - reliefsP;
+  /** Late cancel fees collected for this driver on other drivers' trips (D-096). */
+  lateCreditsP = 0,
+) => trips.reduce((sum, b) => sum + owedP(b), 0) + carriedP - reliefsP - lateCreditsP;
 
 export type FeeStatus = 'to_check' | 'owing' | 'late' | 'received';
 

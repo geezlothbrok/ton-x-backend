@@ -88,6 +88,7 @@ describe('admin customers (e2e)', () => {
       trips: { rows: [], total: 0, cancelled: 0, completed: 0 },
       spent: 0,
       discounts: [],
+      lateFees: [],
       rating: { score: 0, count: 0 },
       maxDiscount: 500,
     });

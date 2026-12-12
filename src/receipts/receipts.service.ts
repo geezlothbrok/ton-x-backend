@@ -88,6 +88,7 @@ export class ReceiptsService {
       discount: p.discount,
       discountLabel: p.promoCode ? `Promo ${p.promoCode}` : (p.discountLabel ?? 'Discount'),
       cancelFee: trip.cancelled?.fee ?? 0,
+      lateFee: p.lateFee ?? 0,
     });
     return { file, fileName: `TONX-receipt-${trip.id}.pdf` };
   }

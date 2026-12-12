@@ -25,6 +25,8 @@ export interface ReceiptData {
   discount: number;
   /** "Promo SAVE10", a staff discount's label, or "Discount". */
   discountLabel: string;
+  /** D-096: a late cancel fee from an earlier trip, paid with this one. */
+  lateFee: number;
   /** For a cancelled trip: the fee charged, 0 for none. */
   cancelFee: number;
 }
@@ -248,6 +250,9 @@ export function receiptPdf(r: ReceiptData): Promise<Buffer> {
     : [
         ...(r.waitingFee ? [['Waiting time', cedis(r.waitingFee)] as [string, string]] : []),
         ...(r.discount ? [[r.discountLabel, `− ${cedis(r.discount)}`] as [string, string]] : []),
+        ...(r.lateFee
+          ? [['Late cancel fee, earlier trip', cedis(r.lateFee)] as [string, string]]
+          : []),
       ];
   for (const [label, value] of lines) {
     doc.font('regular').fontSize(10.5).fillColor(C.muted).text(label, M, y);

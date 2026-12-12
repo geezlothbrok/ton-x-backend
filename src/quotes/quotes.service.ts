@@ -11,6 +11,7 @@ import { PricingService } from '../pricing/pricing.service.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { REDIS } from '../redis/redis.module.js';
 import type { QuoteBody } from './quotes.schemas.js';
+import { LateFeesService } from '../money/late-fees.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 
 /** A booking can use a quote's prices for this long (D-049). */
@@ -58,6 +59,7 @@ export class QuotesService {
     @Inject(REDIS) private readonly redis: Redis,
     private readonly discounts: DiscountsService,
     private readonly settings: SettingsService,
+    private readonly lateFees: LateFeesService,
   ) {}
 
   async quote(userId: string, body: QuoteBody) {
@@ -109,6 +111,7 @@ export class QuotesService {
     await this.redis.set(`quote:${quoteId}`, JSON.stringify(saved), 'EX', QUOTE_SECONDS);
     // Staff discounts waiting for the next trip (D-033); the booking checks them again.
     const discount = await this.discounts.summary(userId);
+    const lateFeeP = await this.lateFees.pendingP(userId);
 
     return {
       quoteId,
@@ -132,6 +135,7 @@ export class QuotesService {
         ]),
       ),
       ...(discount && { discount: { amount: toCedis(discount.amountP), label: discount.label } }),
+      ...(lateFeeP > 0 && { lateFee: toCedis(lateFeeP) }),
     };
   }
 

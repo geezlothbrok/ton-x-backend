@@ -22,6 +22,7 @@ import { toCedis } from '../pricing/money.js';
 import { acceptedShares } from '../money/driver-figures.js';
 import { dueOnFor, mondayOf, ymd } from '../money/ledger.rules.js';
 import { COUNTED_RATING } from '../money/score.rules.js';
+import { LateFeesService } from '../money/late-fees.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { loadingClock } from '../trips/loading.js';
@@ -87,16 +88,21 @@ const customerPlace = (s: BookingStop) => ({
 const loadWords = (b: Booking) => `${GOODS_WORDS[b.goodsKind]}, ${WEIGHT_WORDS[b.weight]}`;
 /**
  * What the driver collects, owes us and keeps (D-050: promos are paid by TON X). The
- * waiting fee is the driver's: no TON X fee on it (D-053).
+ * waiting fee is the driver's: no TON X fee on it (D-053). A late cancel fee from the
+ * customer's earlier trip (D-096) is collected for TON X: in the cash and the fee, never
+ * in what the driver keeps. `pendingP` is that fee before the trip starts and takes it.
  */
-const moneyOf = (b: Booking) => {
+const moneyOf = (b: Booking, pendingP = 0) => {
   const feeP = Math.round((b.subtotalP * b.feeBasisPoints) / 10_000);
   return {
-    cash: toCedis(b.totalP),
-    fee: toCedis(feeP - b.discountP),
+    cash: toCedis(b.totalP + pendingP),
+    fee: toCedis(feeP - b.discountP + b.lateFeeP + pendingP),
     keep: toCedis(b.subtotalP - feeP + b.waitingFeeP),
+    lateFee: toCedis(b.lateFeeP + pendingP),
   };
 };
+/** Before the trip starts (PIN entered), a late cancel fee still waits on the account. */
+const BEFORE_START = new Set<string>(['requested', 'offered', 'accepted', 'arrived_pickup']);
 const person = (name: string, phone: string) => ({
   name,
   firstName: firstName(name),
@@ -125,7 +131,17 @@ export class DispatchViews {
     private readonly settings: SettingsService,
     private readonly roads: RoadLines,
     private readonly offerRoads: OfferRoads,
+    private readonly lateFees: LateFeesService,
   ) {}
+
+  /**
+   * D-096: the late cancel fee waiting on the customer's account that this trip will
+   * collect when it starts; 0 once started (then it is in `lateFeeP`) or closed.
+   */
+  private async pendingFor(b: Booking) {
+    if (b.loadedAt || !BEFORE_START.has(b.status)) return 0;
+    return this.lateFees.pendingP(b.customerId);
+  }
 
   /**
    * The road lines of the leg a trip screen shows (D-076), or null (estimate provider, no
@@ -211,6 +227,7 @@ export class DispatchViews {
       include: { stops: true, truckType: true, customer: { include: { customer: true } } },
     });
     const s = sorted(b.stops);
+    const m = moneyOf(b, await this.pendingFor(b));
     const road = await this.offerRoad(o, driverId, s[0]);
     const onTrip = await this.dispatch.currentTrip(this.prisma, driverId);
     const toPickupKm = road ? road.distanceM / 1000 : o.distanceM / 1000;
@@ -219,8 +236,9 @@ export class DispatchViews {
       expiresAt: o.expiresAt.toISOString(),
       // Phone clocks are often off: the app counts down from this, not from expiresAt.
       expiresInSec: Math.max(0, Math.round((o.expiresAt.getTime() - Date.now()) / 1000)),
-      cash: moneyOf(b).cash,
-      keep: moneyOf(b).keep,
+      cash: m.cash,
+      keep: m.keep,
+      ...(m.lateFee > 0 && { lateFee: m.lateFee }),
       pickup: drivePlace(s[0]),
       dropoff: drivePlace(s[s.length - 1]),
       toPickupKm: Math.round(toPickupKm * 10) / 10,
@@ -300,7 +318,7 @@ export class DispatchViews {
     const leftKm = lines ? lines.remainingM / 1000 : moving ? roadKm(here, leg.target) : 0;
     const name = b.customer.customer?.fullName ?? 'Customer';
     const customer = person(name, b.customer.phone ?? '');
-    const m = moneyOf(b);
+    const m = moneyOf(b, await this.pendingFor(b));
     const rules = await this.rules();
     const clock = loadingClock(b, await this.seenArrived(b.id), rules);
     const target = status === 'to_pickup' ? s[0] : s[s.length - 1];
@@ -326,6 +344,7 @@ export class DispatchViews {
         total: m.cash,
         fee: m.fee,
         keep: m.keep,
+        ...(m.lateFee > 0 && { lateFee: m.lateFee }),
       },
       position: { coord: moving ? here : leg.rest, heading: p?.heading ?? 0 },
       route: moving ? leg.route(here) : [leg.rest],
@@ -361,7 +380,7 @@ export class DispatchViews {
       include: { stops: true, customer: { include: { customer: true } } },
     });
     const s = sorted(b.stops);
-    const m = moneyOf(b);
+    const m = moneyOf(b, await this.pendingFor(b));
     return {
       id: tripNumber(b.number),
       pickup: drivePlace(s[0]),
@@ -382,6 +401,7 @@ export class DispatchViews {
         stops: true,
         customer: { include: { customer: true } },
         events: { where: { kind: 'no_pay_reported' }, select: { id: true }, take: 1 },
+        lateFee: { select: { amountP: true, removedAt: true } },
       },
       orderBy: { updatedAt: 'desc' },
       take: 100,
@@ -401,6 +421,7 @@ export class DispatchViews {
         customer: { include: { customer: true } },
         events: { where: { kind: 'no_pay_reported' }, select: { id: true }, take: 1 },
         evidence: { where: { kind: 'delivery', storageKey: { not: null } }, take: 1 },
+        lateFee: { select: { amountP: true, removedAt: true } },
       },
     });
     const row = b && pastOf(b, b.events.length > 0);
@@ -480,6 +501,7 @@ export class DispatchViews {
         events: { where: { kind: 'driver_cancelled' }, orderBy: { at: 'desc' }, take: 1 },
         evidence: { orderBy: { takenAt: 'asc' } },
         ratings: { where: { direction: 'customer_to_driver' } },
+        lateFee: { select: { amountP: true, removedAt: true } },
       },
     });
     if (!b) throw apiError(404, 'NOT_FOUND');
@@ -513,6 +535,8 @@ export class DispatchViews {
     const clock = loadingClock(b, await this.seenArrived(b.id), rules);
     // Until the trip starts, the waiting fee is still running.
     const waitingP = b.loadedAt ? b.waitingFeeP : (clock?.waitingP ?? 0);
+    // D-096: a late cancel fee from an earlier trip, taken when this one starts.
+    const lateP = b.loadedAt ? b.lateFeeP : await this.pendingFor(b);
     const photo = async (key: string | null) => (key ? await this.storage.link(key) : undefined);
     // Always "on the truck" then "tied down" (CPhotos), whichever the phone sent first.
     const loading = b.evidence
@@ -596,7 +620,7 @@ export class DispatchViews {
       waitingPerMin: toCedis(rules.waitingPerMinP),
       lateCancelFee: toCedis(rules.lateCancelP),
       price: {
-        total: toCedis(b.totalP + (b.loadedAt ? 0 : waitingP)),
+        total: toCedis(b.totalP + (b.loadedAt ? 0 : waitingP + lateP)),
         baseFare: toCedis(b.baseFareP),
         distanceFare: toCedis(b.distanceFareP),
         helpersFare: toCedis(b.helpersFareP),
@@ -609,6 +633,7 @@ export class DispatchViews {
             discountLabel: discountsLabel(b.discountsUsed.map((d) => d.label)),
           }),
         waitingFee: toCedis(waitingP),
+        ...(lateP > 0 && { lateFee: toCedis(lateP) }),
       },
       // The two loading photos, once the driver started the trip (CPhotos).
       loadingPhotos: await Promise.all(
@@ -633,7 +658,13 @@ export class DispatchViews {
       shareUrl: '',
       createdAt: b.createdAt.toISOString(),
       goods: { kind: GOODS_NAME[b.goodsKind], weight: WEIGHT_NAME[b.weight], helpers: b.helpers },
-      ...(b.cancelledAt && { cancelled: { at: b.cancelledAt.toISOString(), fee: 0 } }),
+      // D-096: cancelled after the driver arrived; the fee unless staff removed it.
+      ...(b.cancelledAt && {
+        cancelled: {
+          at: b.cancelledAt.toISOString(),
+          fee: b.lateFee && !b.lateFee.removedAt ? toCedis(b.lateFee.amountP) : 0,
+        },
+      }),
     };
   }
 
@@ -905,7 +936,10 @@ const PAST_FOR_DRIVER = ['completed', 'delivered', 'disputed', 'cancelled_by_cus
 
 /** A past-trip row; null for a delivered trip still waiting for its cash. */
 function pastOf(
-  b: FullBooking & { customer: { customer: { fullName: string | null } | null } },
+  b: FullBooking & {
+    customer: { customer: { fullName: string | null } | null };
+    lateFee: { amountP: number; removedAt: Date | null } | null;
+  },
   noPay: boolean,
 ) {
   const s = sorted(b.stops);
@@ -936,6 +970,11 @@ function pastOf(
     cash: status === 'cancelled' ? 0 : m.cash,
     fee: paid ? m.fee : 0,
     keep: paid ? m.keep : 0,
+    // D-096: collected for TON X with this trip; part of `cash` and `fee`.
+    ...(paid && m.lateFee > 0 && { lateFee: m.lateFee }),
+    // D-096: the customer cancelled after this driver came; it comes off their fees once
+    // the customer pays it with a later trip.
+    ...(b.lateFee && !b.lateFee.removedAt && { lateCancelCredit: toCedis(b.lateFee.amountP) }),
   };
 }
 

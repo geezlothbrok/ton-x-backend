@@ -6,6 +6,7 @@ import { GoogleMapsClient, GoogleRoutingProvider, SHAPE_FIELDS } from '../maps/g
 import { EstimateRoutingProvider, type RoutingProvider } from '../maps/routing.js';
 import type { PricingService } from '../pricing/pricing.service.js';
 import type { RateLimitService } from '../rate-limit/rate-limit.service.js';
+import type { LateFeesService } from '../money/late-fees.service.js';
 import type { SettingsService } from '../settings/settings.service.js';
 import { QuotesService } from './quotes.service.js';
 
@@ -52,6 +53,7 @@ function service(routing: RoutingProvider) {
     redis,
     { summary: () => Promise.resolve(null) } as unknown as DiscountsService,
     { closedRegionAt: () => Promise.resolve(null) } as unknown as SettingsService,
+    { pendingP: () => Promise.resolve(0) } as unknown as LateFeesService,
   );
   return { quotes, data };
 }

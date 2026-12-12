@@ -37,7 +37,13 @@ describe('weeks (Ghana time = UTC)', () => {
 });
 
 describe('money per trip', () => {
-  const trip = { subtotalP: 45_000, feeBasisPoints: 1500, discountP: 0, waitingFeeP: 0 };
+  const trip = {
+    subtotalP: 45_000,
+    feeBasisPoints: 1500,
+    discountP: 0,
+    waitingFeeP: 0,
+    lateFeeP: 0,
+  };
 
   it('owes our fee and keeps the rest plus waiting', () => {
     expect(owedP(trip)).toBe(6750);
@@ -54,6 +60,23 @@ describe('money per trip', () => {
 
   it('rounds the fee to the pesewa', () => {
     expect(owedP({ ...trip, subtotalP: 33_333 })).toBe(5000);
+  });
+  it('passes on a late cancel fee in the cash to TON X, not to the driver (D-096)', () => {
+    const carrying = { ...trip, lateFeeP: 4000 };
+    expect(owedP(carrying)).toBe(6750 + 4000);
+    expect(keepP(carrying)).toBe(38_250);
+    // What the driver keeps and owes adds up to the cash collected.
+    expect(owedP(carrying) + keepP(carrying)).toBe(45_000 + 4000);
+  });
+});
+
+describe('late cancel fees on the weekly statements (D-096)', () => {
+  const t = { subtotalP: 45_000, feeBasisPoints: 1500, discountP: 0, lateFeeP: 0 };
+
+  it('comes off the fees of the driver who came, once collected', () => {
+    expect(statementAmountP([t], 0, 0, 4000)).toBe(6750 - 4000);
+    // A week with only the credit is a credit, carried like any other.
+    expect(statementAmountP([], 0, 0, 4000)).toBe(-4000);
   });
 });
 
@@ -123,7 +146,13 @@ describe('CSV', () => {
 });
 
 describe('lower driver fees from staff (ARefund)', () => {
-  const t = { subtotalP: 45_000, feeBasisPoints: 1500, discountP: 0, waitingFeeP: 500 };
+  const t = {
+    subtotalP: 45_000,
+    feeBasisPoints: 1500,
+    discountP: 0,
+    waitingFeeP: 500,
+    lateFeeP: 0,
+  };
 
   it('lowers what the driver owes for the trip, and the driver keeps it', () => {
     expect(netOwedP({ ...t, feeReliefP: 0 })).toBe(owedP(t));
