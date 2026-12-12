@@ -242,6 +242,17 @@ describe('texts to callers (e2e)', () => {
         where: { userId: later.customer.id, kind: 'pickup_reminder' },
       }),
     ).toBe(1);
+    // The driver is reminded too, in the driver app (opens the loads booked ahead).
+    const forDriver = await ctx.prisma.notification.findMany({
+      where: { userId: d.userId, kind: 'pickup_reminder' },
+    });
+    expect(forDriver).toHaveLength(1);
+    expect(forDriver[0]).toMatchObject({
+      app: 'driver',
+      title: 'Pickup at 10:00 AM',
+      link: { pathname: '/trips', params: { tab: 'ahead' } },
+      smsText: null,
+    });
     await d.as.post('/drivers/me/offline').expect(200);
   });
 });

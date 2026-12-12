@@ -26339,7 +26339,8 @@
                           "/trip/chat",
                           "/support/chat",
                           "/support/complaints/[id]",
-                          "/blocked"
+                          "/blocked",
+                          "/trips"
                         ]
                       },
                       "params": {

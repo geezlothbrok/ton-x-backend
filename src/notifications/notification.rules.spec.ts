@@ -24,6 +24,7 @@ import {
   paperChecked,
   paperEnding,
   pickupReminder,
+  driverPickupReminder,
   PIN_SLOT,
   tripCancelled,
 } from './notification.rules.js';
@@ -289,5 +290,13 @@ describe('texts to callers booked by phone (D-098)', () => {
       expect(t!.length).toBeLessThanOrEqual(306);
     }
     expect(tripCancelled({ trip: 'TX-1', to: 'driver' }).text).toBeUndefined();
+    // The driver's reminder is an app alert only, opening the loads booked ahead.
+    const forDriver = driverPickupReminder({ ...who, dropoff: 'Kaneshie', pickupAt });
+    expect(forDriver).toMatchObject({
+      body: 'Abossey Okai to Kaneshie, trip TX-20512. Head to the pickup in time.',
+      link: { pathname: '/trips', params: { tab: 'ahead' } },
+    });
+    expect(forDriver.text).toBeUndefined();
+    expect(driverLinkOf(forDriver.link)).toBe('/trips');
   });
 });

@@ -136,6 +136,8 @@ export const DRIVER_LINKS = [
   '/support/complaints/[id]',
   // "You cannot take loads now" (EDriverBlocked): the block, until when and why.
   '/blocked',
+  // Trips; `params.tab` "ahead" opens the loads booked for later (D-098).
+  '/trips',
 ] as const;
 export type DriverLink = (typeof DRIVER_LINKS)[number];
 
@@ -288,6 +290,21 @@ export const tripAccepted = (t: {
       : `is coming for trip ${t.trip}`) +
     `${t.pickup ? ` at ${t.pickup}` : ''}.` +
     (t.driverPhone ? ` Driver: ${phoneWords(t.driverPhone)}.` : ''),
+});
+
+/** D-098: the driver's later load is picked up within the hour. */
+export const driverPickupReminder = (t: {
+  trip: string;
+  pickup: string;
+  dropoff: string;
+  pickupAt: Date;
+}): Draft => ({
+  kind: 'pickup_reminder',
+  title: `Pickup at ${clockOf(t.pickupAt)}`,
+  body: `${t.pickup} to ${t.dropoff}, trip ${t.trip}. Head to the pickup in time.`,
+  icon: 'box',
+  link: { pathname: '/trips', params: { tab: 'ahead' } },
+  trip: t.trip,
 });
 
 /** D-098: a later trip is picked up within the hour. */

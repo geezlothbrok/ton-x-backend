@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
-import { pickupReminder } from '../notifications/notification.rules.js';
+import { driverPickupReminder, pickupReminder } from '../notifications/notification.rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { tripPeople } from '../notifications/trip-people.js';
 
@@ -10,7 +10,8 @@ export const PICKUP_REMINDER_MIN = 60;
 /**
  * D-098: reminds the customer of a later trip that a driver has, within the hour before the
  * pickup: by the app, and by text when they are not signed in to it (a caller booked by
- * phone). Once per trip and driver; run by the reminder sweep every 15 minutes.
+ * phone); and the driver, in the driver app. Once per trip and driver; run by the reminder
+ * sweep every 15 minutes. Answers how many customers were reminded.
  */
 @Injectable()
 export class PickupReminders {
@@ -40,6 +41,14 @@ export class PickupReminders {
         expiresAt: b.pickupAt!,
       });
       if (id) sent += 1;
+      // The driver too (owner, 2026-12-12).
+      await this.notifications.notify(this.prisma, {
+        userId: b.driverId!,
+        app: 'driver',
+        draft: driverPickupReminder({ ...p, pickupAt: b.pickupAt! }),
+        dedupeKey: `pickup_reminder:${b.id}:${b.driverId}`,
+        expiresAt: b.pickupAt!,
+      });
     }
     if (sent) this.notifications.kick();
     return sent;
