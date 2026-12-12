@@ -2,8 +2,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { AuditService } from '../../src/audit/audit.service.js';
 import { RetentionService } from '../../src/retention/retention.service.js';
+import { StorageService } from '../../src/storage/storage.service.js';
 import { createTestApp } from '../setup/app.js';
-import { fakeJpeg } from '../setup/drivers.js';
+import { fakeJpeg, registeredDriver } from '../setup/drivers.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 
 let ipCount = 0;
@@ -288,5 +289,39 @@ describe('retention and legal hold (e2e)', () => {
     const [{ n }] = await ctx.prisma.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit_chain_breaks(0, 100000)`;
     expect(n).toBe(0);
+  });
+  it('removes stored files no record points to, after a day, and only in its own folders', async () => {
+    const storage = ctx.app.get(StorageService);
+    // A driver's papers: stored files with rows.
+    const { driver } = await registeredDriver(ctx, nextIp());
+    const kept = await ctx.prisma.driverFile.findFirstOrThrow({
+      where: { driverId: driver.userId },
+    });
+    const tag = randomBytes(4).toString('hex');
+    const leftover = `trips/leftover-${tag}/photo.jpg`;
+    const outside = `elsewhere/leftover-${tag}.jpg`;
+    await storage.put(leftover, fakeJpeg(2048), 'image/jpeg');
+    await storage.put(outside, fakeJpeg(2048), 'image/jpeg');
+
+    // Only this test's folders (the test store keeps old files from earlier runs).
+    const mine = [`trips/leftover-${tag}/`, `drivers/${driver.userId}/`];
+    // Written just now: kept, even with no row.
+    expect(await retention.leftoverFiles(new Date(), mine)).toBe(0);
+    await expect(storage.read(leftover)).resolves.toBeDefined();
+
+    // A day on: the leftover goes; the driver's papers have rows and stay.
+    const dayOn = new Date(Date.now() + 25 * 3_600_000);
+    expect(await retention.leftoverFiles(dayOn, mine)).toBe(1);
+    await expect(storage.read(leftover)).rejects.toThrow();
+    // Folders outside the app's own are never looked at.
+    expect(await retention.leftoverFiles(dayOn, ['elsewhere/'])).toBe(0);
+    await expect(storage.read(kept.storageKey)).resolves.toBeDefined();
+    await expect(storage.read(outside)).resolves.toBeDefined();
+    const record = await ctx.prisma.auditEvent.findFirst({
+      where: { action: 'storage.leftovers_deleted' },
+      orderBy: { occurredAt: 'desc' },
+    });
+    expect(record?.actorRole).toBe('Retention');
+    await storage.removeQuietly([outside]);
   });
 });

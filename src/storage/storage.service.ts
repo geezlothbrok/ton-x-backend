@@ -3,6 +3,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -112,8 +113,25 @@ export class StorageService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
+   * The stored files under `prefix`, a page (up to 1,000) at a time, with when each was
+   * written (for the leftover clean-up, D-102).
+   */
+  async *list(prefix: string): AsyncGenerator<{ key: string; writtenAt: Date }[]> {
+    let token: string | undefined;
+    do {
+      const res = await this.s3.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      yield (res.Contents ?? []).flatMap((o) =>
+        o.Key && o.LastModified ? [{ key: o.Key, writtenAt: o.LastModified }] : [],
+      );
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
+  }
+
+  /**
    * Deletes files after the database change that dropped them has been saved. A failure is
-   * logged and never undoes that change (a clean-up job for leftovers comes in Phase 5).
+   * logged and never undoes that change; the daily clean-up removes what is left (D-102).
    */
   async removeQuietly(keys: string[]): Promise<void> {
     await Promise.all(

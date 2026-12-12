@@ -13,6 +13,18 @@ export const AUDIT_KEEP_DAYS = 90;
 export const COMPLAINTS_PER_SWEEP = 200;
 export const AUDIT_PER_SWEEP = 20_000;
 
+/**
+ * Stored files nothing in the database points to (an upload whose save failed, a delete
+ * that could not reach the store): removed once a day when at least this old, so a photo
+ * being uploaded right now is never taken (D-102).
+ */
+export const LEFTOVER_MIN_AGE_HOURS = 24;
+export const LEFTOVERS_PER_SWEEP = 500;
+/** Where the app writes files; nothing outside these is ever touched. */
+export const STORED_PREFIXES = ['drivers/', 'trips/', 'complaints/'] as const;
+/** The hour (Ghana time = UTC) of the day's sweep that also looks for leftover files. */
+export const LEFTOVER_HOUR = 2;
+
 const DAY = 86_400_000;
 
 export const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * DAY);
