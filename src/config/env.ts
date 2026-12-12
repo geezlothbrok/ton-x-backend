@@ -16,6 +16,19 @@ export const apnsSet = (e: {
   APNS_TEAM_ID?: string;
 }) => !!(e.APNS_KEY_FILE && e.APNS_KEY_ID && e.APNS_TEAM_ID);
 
+/** An app version such as 1.4.0, or empty for none. */
+const appVersion = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d+){0,2}$/, 'is a version such as 1.4.0')
+  .optional()
+  .or(z.literal('').transform(() => undefined));
+/** An https link, or empty for none. */
+const storeUrl = z
+  .url({ protocol: /^https$/ })
+  .optional()
+  .or(z.literal('').transform(() => undefined));
+
 /**
  * Environment variables, validated once at startup. If anything is missing or wrong the
  * API refuses to start, with a clear message, instead of failing later at runtime.
@@ -276,6 +289,25 @@ export const envSchema = z
      * records after 90 days. `off` in the e2e tests, which call the sweep themselves.
      */
     RETENTION: z.enum(['on', 'off']).default('on'),
+    /**
+     * Whole-app answers for the phone apps (D-094). `on`: every app request gets "TON X is
+     * resting" (503 MAINTENANCE), except what a running trip needs. MAINTENANCE_UNTIL (ISO
+     * time) is shown as the end, when known.
+     */
+    MAINTENANCE: z.enum(['on', 'off']).default('off'),
+    MAINTENANCE_UNTIL: z.iso
+      .datetime({ offset: true })
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    /**
+     * The oldest app version that still works (D-094): older apps get "Update TON X to
+     * continue" (426 UPDATE_REQUIRED). Empty: any version.
+     */
+    MIN_VERSION_CUSTOMER: appVersion,
+    MIN_VERSION_DRIVER: appVersion,
+    /** App Store pages for "Update now" once the apps are listed (Android uses Play). */
+    STORE_URL_CUSTOMER_IOS: storeUrl,
+    STORE_URL_DRIVER_IOS: storeUrl,
     /**
      * On shutdown, how long readiness reports "draining" before the copy stops taking
      * requests, so the load balancer moves traffic away first. 0 in development.

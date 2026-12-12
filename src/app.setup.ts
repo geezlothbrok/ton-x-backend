@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { appGateMiddleware } from './gate/app-gate.middleware.js';
 import { requestIdMiddleware } from './common/client-info.js';
 import type { Env } from './config/env.js';
 import { apiResponse } from './common/api-schema.js';
@@ -81,6 +82,8 @@ export function configureApp(app: INestApplication): void {
   );
   app.use(requestIdMiddleware);
   app.use(helmet());
+  // Maintenance and "update needed" for the phone apps (D-094); CORS is for the admin.
+  app.use(appGateMiddleware(config));
   app.enableCors({
     origin: config.get('CORS_ORIGINS', { infer: true }),
     credentials: true,
