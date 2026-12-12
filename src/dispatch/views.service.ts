@@ -560,6 +560,13 @@ export class DispatchViews {
       : 0;
     const name = former ? FORMER_DRIVER : (profile?.fullName ?? 'Your driver');
     const review = await this.shownReview(driverId);
+    // The driver's photo is the selfie staff checked against the Ghana Card (D-108).
+    const selfie = driverId
+      ? await this.prisma.driverFile.findUnique({
+          where: { driverId_kind: { driverId, kind: 'selfie' } },
+        })
+      : null;
+    const driverPhoto = await photo(selfie?.storageKey ?? null);
     return {
       id: tripNumber(b.number),
       status,
@@ -571,6 +578,7 @@ export class DispatchViews {
         rating: await this.ratingOf(driverId, 'customer_to_driver'),
         tripCount: completed,
         phone: (profile && b.driver?.phone) ?? '',
+        ...(driverPhoto && { photoUrl: driverPhoto }),
         // What TON X checked before approving the driver (D-045).
         checks: profile
           ? ['Ghana Card checked', 'Driving licence checked', 'Truck papers checked']

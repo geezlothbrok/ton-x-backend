@@ -2664,6 +2664,10 @@
                     "truckName": {
                       "type": "string",
                       "description": "The registered truck type; empty before registration"
+                    },
+                    "photoUrl": {
+                      "description": "The selfie checked at approval, as customers see it (D-108): a 5-minute link",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -2773,6 +2777,10 @@
                     "truckName": {
                       "type": "string",
                       "description": "The registered truck type; empty before registration"
+                    },
+                    "photoUrl": {
+                      "description": "The selfie checked at approval, as customers see it (D-108): a 5-minute link",
+                      "type": "string"
                     }
                   },
                   "required": [

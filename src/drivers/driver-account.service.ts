@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import type { DriverProfile } from '../generated/prisma/client.js';
 import type { DriverProfilePatch, DriverSettings } from './driver-account.schemas.js';
 
@@ -28,6 +29,7 @@ export class DriverAccountService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   private async load(userId: string) {
@@ -39,7 +41,16 @@ export class DriverAccountService {
     return { phone: user.phone, profile: user.driver };
   }
 
-  private view(phone: string, p: DriverProfile, truckName: string) {
+  /** The driver's photo is the selfie staff checked against the Ghana Card (D-108). */
+  private async photoOf(userId: string): Promise<string | undefined> {
+    const selfie = await this.prisma.driverFile.findUnique({
+      where: { driverId_kind: { driverId: userId, kind: 'selfie' } },
+    });
+    return selfie ? await this.storage.link(selfie.storageKey) : undefined;
+  }
+
+  private async view(phone: string, p: DriverProfile, truckName: string) {
+    const photoUrl = await this.photoOf(p.userId);
     return {
       fullName: p.fullName ?? '',
       phone,
@@ -50,6 +61,7 @@ export class DriverAccountService {
           : null,
       rating: 0,
       truckName,
+      ...(photoUrl && { photoUrl }),
     };
   }
 

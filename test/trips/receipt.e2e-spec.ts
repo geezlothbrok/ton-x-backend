@@ -188,6 +188,31 @@ describe('receipt PDF (e2e)', () => {
     expect((await trip()).customer.photoUrl).toEqual(expect.any(String));
   });
 
+  it("shows the driver's checked selfie as their photo to the customer and to them (D-108)", async () => {
+    const { customer, d, id } = await onTrip();
+    const driverOf = async () =>
+      (await customer.as.get(`/trips/${id}`).expect(200)).body.driver as { photoUrl?: string };
+    const profile = async () =>
+      (await d.as.get('/drivers/me/profile').expect(200)).body as { photoUrl?: string };
+    // No selfie on file: initials only.
+    expect(await driverOf()).not.toHaveProperty('photoUrl');
+    expect(await profile()).not.toHaveProperty('photoUrl');
+
+    const key = `drivers/${d.userId}/selfie/${randomBytes(8).toString('hex')}.jpg`;
+    await ctx.prisma.driverFile.create({
+      data: {
+        driverId: d.userId,
+        kind: 'selfie',
+        storageKey: key,
+        contentType: 'image/jpeg',
+        sizeBytes: 2052,
+        sha256: createHash('sha256').update(key).digest('hex'),
+      },
+    });
+    expect((await driverOf()).photoUrl).toContain(key);
+    expect((await profile()).photoUrl).toContain(key);
+  });
+
   it('makes a PDF for a paid trip, only for its customer, through a link that ends', async () => {
     const { customer, d, id } = await paid();
 

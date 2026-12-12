@@ -246,6 +246,7 @@ export const customerTripView = z.object({
     rating: z.number(),
     tripCount: z.number().int(),
     phone: z.string(),
+    /** The selfie checked at approval (D-108): a 5-minute link, absent without one. */
     photoUrl: z.string().optional(),
     checks: z.array(z.string()),
     /**

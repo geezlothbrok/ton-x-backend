@@ -9,6 +9,10 @@ export const driverProfile = z.object({
   emergency: z.object({ name: z.string(), phone: z.string() }).nullable(),
   rating: z.number().describe('0 until rated trips exist (Phase 4)'),
   truckName: z.string().describe('The registered truck type; empty before registration'),
+  photoUrl: z
+    .string()
+    .optional()
+    .describe('The selfie checked at approval, as customers see it (D-108): a 5-minute link'),
 });
 
 /** The driver may change the city and the emergency contact; the name only through support. */
