@@ -153,6 +153,72 @@ describe('campaigns (e2e)', () => {
     ).toEqual({ intended: 3, eligible: 1 });
   });
 
+  it('reaches only people in the chosen regions (Spec §24 E)', async () => {
+    const type = await ctx.prisma.truckType.findFirstOrThrow({ where: { hidden: false } });
+    /** A booking whose pickup was in this region (any status counts for regions). */
+    const pastTrip = (c: SignedInUser, region: string) =>
+      ctx.prisma.booking.create({
+        data: {
+          customerId: c.userId,
+          truckTypeId: type.id,
+          goodsKind: 'furniture',
+          weight: 'one_to_5t',
+          helpers: 0,
+          distanceM: 12_000,
+          durationS: 1_800,
+          estimate: true,
+          baseFareP: 10_000,
+          distanceFareP: 5_000,
+          helpersFareP: 0,
+          subtotalP: 15_000,
+          totalP: 15_000,
+          feeBasisPoints: 1_500,
+          idempotencyKey: `region-${tag()}`,
+          requestHash: tag(),
+          status: 'cancelled_by_customer',
+          cancelledAt: new Date(),
+          pickupRegion: region,
+        },
+      });
+    const kumasi = await customer({ offers: true });
+    const accra = await customer({ offers: true });
+    const both = await customer({ offers: true });
+    const none = await customer({ offers: true });
+    await pastTrip(kumasi, 'Ashanti');
+    await pastTrip(accra, 'Greater Accra');
+    await pastTrip(both, 'Greater Accra');
+    await pastTrip(both, 'Ashanti');
+    const body = {
+      audience: 'selected_customers',
+      channel: 'app',
+      picks: [kumasi, accra, both, none].map((p) => p.userId),
+    };
+    type Count = { intended: number; eligible: number };
+    const count = async (regions: string[]) => {
+      const res = await viewer
+        .post('/admin/campaigns/count')
+        .send({ ...body, regions })
+        .expect(200);
+      return res.body as Count;
+    };
+    expect(await count([])).toEqual({ intended: 4, eligible: 4 });
+    expect(await count(['Ashanti'])).toEqual({ intended: 2, eligible: 2 });
+    expect(await count(['Ashanti', 'Greater Accra'])).toEqual({ intended: 3, eligible: 3 });
+    expect(await count(['Volta'])).toEqual({ intended: 0, eligible: 0 });
+
+    // And the campaign goes only to them.
+    const c = (
+      await writer
+        .post('/admin/campaigns')
+        .send(draft([kumasi, accra, both, none], { regions: ['Ashanti'] }))
+        .expect(201)
+    ).body;
+    await writer.post(`/admin/campaigns/${c.id}/submit`).expect(200);
+    expect((await sendAll(c.id)).status).toBe('done');
+    const given = await ctx.prisma.notification.findMany({ where: { campaignId: c.id } });
+    expect(given.map((n) => n.userId).sort()).toEqual([kumasi.userId, both.userId].sort());
+  });
+
   it('sends once to each eligible person, in batches, and never twice on a retry', async () => {
     const a = await customer({ offers: true });
     const b = await customer({ offers: true });
