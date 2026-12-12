@@ -48,11 +48,14 @@ export const customerActor = (id: string, name?: string | null): AuditActor => (
   name: name ?? 'Customer',
 });
 
+/** The name an audit record keeps for a driver whose name was not known yet (photos sent before the form). */
+export const UNNAMED_DRIVER = 'Driver';
+
 export const driverActor = (id: string, name?: string | null): AuditActor => ({
   type: 'driver',
   id,
   role: 'Driver',
-  name: name ?? 'Driver',
+  name: name ?? UNNAMED_DRIVER,
 });
 
 /**

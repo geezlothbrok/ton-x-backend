@@ -105,9 +105,13 @@ export class DriverLoadsService {
       await tx.bookingEvent.create({
         data: { bookingId: b.id, kind: 'given_back', actorType: 'driver', actorId: driverId },
       });
+      const driver = await tx.driverProfile.findUnique({
+        where: { userId: driverId },
+        select: { fullName: true },
+      });
       await this.audit.write(
         {
-          actor: driverActor(driverId),
+          actor: driverActor(driverId, driver?.fullName),
           action: 'booking.given_back',
           category: 'booking',
           resource: { type: 'booking', id: b.id, name: tripNumber(b.number) },
@@ -180,7 +184,7 @@ export class DriverLoadsService {
       });
       await this.audit.write(
         {
-          actor: driverActor(driverId),
+          actor: driverActor(driverId, driver?.fullName),
           action: 'booking.driver_cancelled',
           category: 'booking',
           resource: { type: 'booking', id: b.id, name: tripNumber(b.number) },

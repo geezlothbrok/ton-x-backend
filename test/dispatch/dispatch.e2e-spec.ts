@@ -385,6 +385,12 @@ describe('dispatch (e2e)', () => {
       status: 'driver_cancelled',
       driverCancelReason: 'The truck has a problem',
     });
+    // The audit record names the driver.
+    const cancelled = await ctx.prisma.auditEvent.findFirstOrThrow({
+      where: { action: 'booking.driver_cancelled', actorId: a.userId },
+    });
+    const aName = await ctx.prisma.driverProfile.findUniqueOrThrow({ where: { userId: a.userId } });
+    expect(cancelled.actorName).toBe(aName.fullName);
     // The customer is told, also with the app closed (D-058).
     expect((await customer.as.get('/customers/me/notifications').expect(200)).body).toContainEqual(
       expect.objectContaining({

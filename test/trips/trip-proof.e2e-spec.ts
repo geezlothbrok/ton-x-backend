@@ -267,6 +267,13 @@ describe('trip proof of delivery (e2e)', () => {
     await sendPhoto(d, proofPhoto);
     await customer.as.post(`/trips/${id}/cash-paid`).expect(200);
     await d.as.post('/drivers/me/trip/cash').send(meta()).expect(200);
+    // The audit record names the driver.
+    const completed = await ctx.prisma.auditEvent.findFirstOrThrow({
+      where: { action: 'booking.completed', actorId: d.userId },
+      orderBy: { seq: 'desc' },
+    });
+    const dName = await ctx.prisma.driverProfile.findUniqueOrThrow({ where: { userId: d.userId } });
+    expect(completed.actorName).toBe(dName.fullName);
     await customer.as
       .post(`/trips/${id}/rating`)
       .send({ stars: 5, tags: ['On time'], comment: 'Careful driver' })

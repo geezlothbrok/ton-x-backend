@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { PERMISSIONS } from '../../src/access/permissions.js';
 import { createTestApp } from '../setup/app.js';
 import { caller, createStaff, phoneSignIn, staffSignIn } from '../setup/clients.js';
+import { fakeJpeg } from '../setup/drivers.js';
 import { uniquePhone } from '../setup/prisma.js';
 
 const IP = '10.4.9.1';
@@ -187,6 +188,50 @@ describe('admin audit log (e2e)', () => {
     await reader
       .get('/admin/audit/history?subject=customer&id=0198f000-0000-7000-8000-000000000000')
       .expect(404, { code: 'NOT_FOUND' });
+  });
+
+  it("shows a driver's current name on records written before the name was known", async () => {
+    const me = await phoneSignIn(ctx, IP, 'driver');
+    await me.as
+      .put('/drivers/me/documents/licence')
+      .set('Content-Type', 'image/jpeg')
+      .send(fakeJpeg())
+      .expect(200);
+    const sent = await ctx.prisma.auditEvent.findFirstOrThrow({
+      where: { action: 'driver.document_sent', actorId: me.userId },
+    });
+    expect(sent.actorName).toBe('Driver');
+    const name = `Kofi Later ${tag}`;
+    await ctx.prisma.driverProfile.update({
+      where: { userId: me.userId },
+      data: { fullName: name },
+    });
+
+    const found = await reader
+      .get(`/admin/audit/events?actor=driver&q=${encodeURIComponent(name)}`)
+      .expect(200);
+    const rows = found.body.rows as (Row & { actor: { name: string } })[];
+    expect(rows.map((r) => r.id)).toContain(sent.id);
+    expect(rows.find((r) => r.id === sent.id)?.actor.name).toBe(name);
+    const one = await reader.get(`/admin/audit/events/${sent.id}`).expect(200);
+    expect(one.body.actor).toMatchObject({ id: me.userId, name });
+    const history = await reader
+      .get(`/admin/audit/history?subject=driver&id=${me.userId}`)
+      .expect(200);
+    expect((history.body.rows as Row[]).find((r) => r.id === sent.id)?.actor).toMatchObject({
+      name,
+    });
+    const csv = await owner
+      .get(
+        `/admin/audit/events.csv?from=${today()}&to=${today()}&actor=driver&q=${encodeURIComponent(name)}`,
+      )
+      .expect(200);
+    expect(csv.text).toContain(`${sent.id},`);
+    expect(csv.text).toContain(name);
+
+    // The stored record, and so its hash, stays as written.
+    const after = await ctx.prisma.auditEvent.findUniqueOrThrow({ where: { id: sent.id } });
+    expect(after).toMatchObject({ actorName: 'Driver', hash: sent.hash });
   });
 
   it('lists staff changes for Team "Recent changes", not sign-ins or searches', async () => {

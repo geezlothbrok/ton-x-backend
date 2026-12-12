@@ -233,9 +233,13 @@ export class TripStepsService {
       });
       // The receipt by email, if the customer asked for them (D-100).
       await this.emails.receipt(tx, b);
+      const driver = await tx.driverProfile.findUnique({
+        where: { userId: driverId },
+        select: { fullName: true },
+      });
       await this.audit.write(
         {
-          actor: driverActor(driverId),
+          actor: driverActor(driverId, driver?.fullName),
           action: 'booking.completed',
           category: 'booking',
           resource: { type: 'booking', id: b.id, name: tripNumber(b.number) },

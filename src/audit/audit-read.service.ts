@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type { z } from 'zod';
+import { UNNAMED_DRIVER } from '../accounts/views.js';
 import { staffActor } from '../admin-auth/actor.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
@@ -82,7 +83,7 @@ export class AuditReadService {
     limit: number,
     client: ClientInfo,
   ): Promise<z.infer<typeof auditList>> {
-    const where = this.where(f, v);
+    const where = await this.where(f, v);
     const [rows, total, securityHidden] = await Promise.all([
       this.prisma.auditEvent.findMany({
         where: this.visible(where, v),
@@ -95,7 +96,8 @@ export class AuditReadService {
         : this.prisma.auditEvent.count({ where: { AND: [where, { security: true }] } }),
     ]);
     await this.noteSearch(v, JSON.stringify(f), `${this.words(f)} (${total} found)`, client);
-    return { rows: rows.map((r) => this.row(r)), total, securityHidden };
+    const named = await this.laterNames(rows);
+    return { rows: rows.map((r) => this.row(r, named)), total, securityHidden };
   }
 
   async event(v: Viewer, id: string, client: ClientInfo): Promise<z.infer<typeof auditEvent>> {
@@ -135,9 +137,10 @@ export class AuditReadService {
         : [],
       this.names(r),
     ]);
+    const named = await this.laterNames([r, ...linked]);
     const hideId = !v.sensitive && PHONE.test(r.resourceId);
     return {
-      ...this.row(r),
+      ...this.row(r, named),
       resource: {
         type: r.resourceType.replace(/_/g, '-'),
         id: hideId ? 'Hidden' : r.resourceId,
@@ -173,7 +176,7 @@ export class AuditReadService {
       hash: r.hash,
       prevHash: r.prevHash,
       chainOk: (breaks[0]?.n ?? 0) === 0,
-      linked: linked.map((x) => this.row(x)),
+      linked: linked.map((x) => this.row(x, named)),
     };
   }
 
@@ -205,6 +208,7 @@ export class AuditReadService {
       this.prisma.auditEvent.count({ where }),
     ]);
     const shown = await this.prisma.auditEvent.count({ where: this.visible(where, v) });
+    const named = await this.laterNames(rows);
     const name = (await this.subjectName(subject, id)) ?? (all ? 'Deleted account' : undefined);
     if (!name) throw apiError(404, 'NOT_FOUND');
     await this.noteSearch(
@@ -217,17 +221,18 @@ export class AuditReadService {
       subject,
       id,
       name,
-      rows: rows.reverse().map((r) => this.row(r)),
+      rows: rows.reverse().map((r) => this.row(r, named)),
       securityHidden: all - shown,
     };
   }
 
   async csv(v: Viewer, f: AuditFilters, client: ClientInfo): Promise<string> {
     const rows = await this.prisma.auditEvent.findMany({
-      where: this.visible(this.where(f, v), v),
+      where: this.visible(await this.where(f, v), v),
       orderBy: { seq: 'desc' },
       take: EXPORT_MAX,
     });
+    const named = await this.laterNames(rows);
     const head = [
       'Event',
       'Time (UTC)',
@@ -265,7 +270,7 @@ export class AuditReadService {
         r.id,
         r.occurredAt.toISOString(),
         r.actorType,
-        r.actorName,
+        this.actorName(r, named),
         r.actorId,
         r.actorRole,
         r.action,
@@ -334,7 +339,7 @@ export class AuditReadService {
 
   // ——— Helpers ———
 
-  private where(f: AuditFilters, v: Viewer): Prisma.AuditEventWhereInput {
+  private async where(f: AuditFilters, v: Viewer): Promise<Prisma.AuditEventWhereInput> {
     const q = f.q.trim();
     const and: Prisma.AuditEventWhereInput[] = [
       { occurredAt: { gte: dayStart(f.from), lt: nextDay(f.to) } },
@@ -359,6 +364,19 @@ export class AuditReadService {
       if (UUID.test(q)) {
         or.push({ id: q }, { actorId: q }, { customerId: q }, { driverId: q }, { staffId: q });
       }
+      // Records written before the driver's name was known are found by the name shown for them.
+      const drivers = await this.prisma.driverProfile.findMany({
+        where: { fullName: like },
+        select: { userId: true },
+        take: 50,
+      });
+      if (drivers.length) {
+        or.push({
+          actorType: 'driver',
+          actorName: UNNAMED_DRIVER,
+          actorId: { in: drivers.map((d) => d.userId) },
+        });
+      }
       and.push({ OR: or });
     }
     return { AND: and };
@@ -382,7 +400,36 @@ export class AuditReadService {
     });
   }
 
-  private row(r: Row): z.infer<typeof auditRow> {
+  /**
+   * A driver's records from before their name was known (paper photos sent before the form)
+   * keep the name "Driver". Staff see the driver's current name instead; the stored record,
+   * and its hash, stay as written. A deleted driver has no profile, so stays "Driver".
+   */
+  private async laterNames(rows: Row[]): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        rows.flatMap((r) =>
+          r.actorType === 'driver' && r.actorName === UNNAMED_DRIVER && r.actorId
+            ? [r.actorId]
+            : [],
+        ),
+      ),
+    ];
+    if (!ids.length) return new Map();
+    const found = await this.prisma.driverProfile.findMany({
+      where: { userId: { in: ids }, fullName: { not: null } },
+      select: { userId: true, fullName: true },
+    });
+    return new Map(found.flatMap((p) => (p.fullName ? [[p.userId, p.fullName] as const] : [])));
+  }
+
+  private actorName(r: Row, named: Map<string, string>): string {
+    return r.actorType === 'driver' && r.actorName === UNNAMED_DRIVER && r.actorId
+      ? (named.get(r.actorId) ?? r.actorName)
+      : r.actorName;
+  }
+
+  private row(r: Row, named: Map<string, string>): z.infer<typeof auditRow> {
     return {
       id: r.id,
       occurredAt: r.occurredAt.toISOString(),
@@ -390,7 +437,7 @@ export class AuditReadService {
         id: r.actorId ?? 'unknown',
         type: r.actorType,
         role: r.actorRole,
-        name: r.actorName,
+        name: this.actorName(r, named),
       },
       action: r.action,
       category: r.category,
