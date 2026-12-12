@@ -1,3 +1,5 @@
+import { ukDate } from '../common/dates.js';
+
 /**
  * Occasion dates (Spec §24 B, D-062). Each occasion has a date rule; this works out the
  * date it falls on in a given year, and how sure that date is:
@@ -183,7 +185,7 @@ export const needsConfirming = (rule: DateRule) =>
 
 /** "Fri 4 Dec" in Ghana time. */
 export const dayWords = (isoDay: string) =>
-  new Date(`${isoDay}T00:00:00Z`).toLocaleDateString('en-GB', {
+  ukDate(new Date(`${isoDay}T00:00:00Z`), {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

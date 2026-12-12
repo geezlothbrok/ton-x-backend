@@ -1,3 +1,5 @@
+import { ukDate } from '../common/dates.js';
+
 /**
  * Complaint, review and category rules (D-018, D-060), kept apart from the database so they
  * can be tested alone. The admin dashboard's development mock (complaintsMock.ts) follows
@@ -215,4 +217,4 @@ export const monthOf = (d: Date) =>
 
 /** "Abossey Okai to Tema, 8 Dec" (Ghana time = UTC). */
 export const tripLabelOf = (from: string, to: string, at: Date) =>
-  `${from} to ${to}, ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;
+  `${from} to ${to}, ${ukDate(at, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`;

@@ -8,6 +8,7 @@ import type { Prisma, Promo, Staff, TruckCategory } from '../generated/prisma/cl
 import { toCedis, wholeCedis } from '../pricing/money.js';
 import { QuotesService } from '../quotes/quotes.service.js';
 import type { CheckBody, PromoBody } from './promos.schemas.js';
+import { ukDate } from '../common/dates.js';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -36,7 +37,7 @@ export const promoGives = (p: Pick<Promo, 'kind' | 'amount' | 'worksOn' | 'first
 const describe = (p: Promo) => {
   const off = p.kind === 'cedis' ? `GH₵ ${p.amount} off` : `${p.amount}% off`;
   const what = p.firstTripOnly ? 'your first trip' : WORKS_WORDS[p.worksOn];
-  const ends = p.lastDay.toLocaleDateString('en-GB', {
+  const ends = ukDate(p.lastDay, {
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',

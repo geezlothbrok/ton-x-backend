@@ -25,6 +25,7 @@ import { paperChecked, paperEnding } from '../notifications/notification.rules.j
 import type { CheckedPhoto } from '../storage/photo.js';
 import { StorageService } from '../storage/storage.service.js';
 import { RENEWED_PAPERS, type RenewedPaper } from './renewals.views.js';
+import { ukDate } from '../common/dates.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -40,7 +41,7 @@ export const PAPER_REMIND_DAYS = [30, 12, 7, 3, 1, 0, -1];
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 
 const longDate = (d: Date) =>
-  d.toLocaleDateString('en-GB', {
+  ukDate(d, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

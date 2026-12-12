@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+import { ukDate } from '../common/dates.js';
 
 /** What a receipt shows (totals only, D-078). Amounts in cedis. */
 export interface ReceiptData {
@@ -71,7 +72,7 @@ export function cedis(n: number): string {
 
 /** "11 Dec 2026, 8:25 PM" in Ghana time. */
 export function when(d: Date): string {
-  const date = d.toLocaleDateString('en-GB', {
+  const date = ukDate(d, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

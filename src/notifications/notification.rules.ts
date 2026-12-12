@@ -2,6 +2,7 @@
  * Notification rules (D-056), kept apart from the database so they can be tested alone.
  */
 import type { NotificationKind, NotificationTopic } from '../generated/prisma/client.js';
+import { ukDate } from '../common/dates.js';
 
 export type PhoneApp = 'customer' | 'driver';
 
@@ -158,7 +159,7 @@ export const driverLinkOf = (link: unknown): DriverLink | null => {
 
 /** "Mon 14 Dec" (Ghana time = UTC). */
 export const shortDay = (d: Date) =>
-  d.toLocaleDateString('en-GB', {
+  ukDate(d, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

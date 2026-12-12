@@ -24,6 +24,7 @@ import {
   type StaffQuoteBody,
 } from './staff-bookings.schemas.js';
 import { tripNumber } from './trip-number.js';
+import { ukDate } from '../common/dates.js';
 
 /** Bookings one staff member can make per hour (a phone desk, not a script). */
 const BOOKINGS_PER_HOUR = 60;
@@ -37,7 +38,7 @@ const hashOf = (body: StaffBookingBody) =>
 
 /** "Mon 14 Dec, 9:30 AM" in Ghana time (UTC). */
 const whenWords = (d: Date) =>
-  d.toLocaleString('en-GB', {
+  ukDate(d, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

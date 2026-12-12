@@ -51,6 +51,7 @@ import type {
   CreateBookingBody,
   PlaceIn,
 } from './bookings.schemas.js';
+import { ukDate } from '../common/dates.js';
 
 /**
  * A later pickup: at least an hour ahead, at most 7 days on, between 6:00 and 20:00 on the
@@ -1107,7 +1108,7 @@ function eventWords(
   const staff = (e.actorId && names.staff.get(e.actorId)) || 'staff';
   const at = (iso?: string | null) =>
     iso
-      ? new Date(iso).toLocaleString('en-GB', {
+      ? ukDate(new Date(iso), {
           weekday: 'short',
           day: 'numeric',
           month: 'short',

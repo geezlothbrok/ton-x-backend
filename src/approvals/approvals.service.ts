@@ -21,6 +21,7 @@ import {
   type PaperName,
 } from '../registration/papers.js';
 import { StorageService } from '../storage/storage.service.js';
+import { ukDate } from '../common/dates.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -38,7 +39,7 @@ const VIEW_RECORD_SECONDS = 600;
 
 const longDate = (d: Date | null) =>
   d
-    ? d.toLocaleDateString('en-GB', {
+    ? ukDate(d, {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
