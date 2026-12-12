@@ -63,6 +63,14 @@ export class NotificationsService {
     const switches = await this.switches(db, list);
     const rows = list.filter((n) => switches.has(`${n.app}:${n.userId}`));
     if (!rows.length) return [];
+    // D-098: a customer not signed in to the app (a caller booked by phone) gets trip news
+    // by text instead, in the text's own words.
+    const callers = await this.notInApp(
+      db,
+      rows.filter((n) => n.app === 'customer' && n.draft.text && !n.sms && !n.smsOnly),
+    );
+    const textsCaller = (n: Notify) =>
+      n.app === 'customer' && Boolean(n.draft.text) && callers.has(n.userId);
     const saved = await db.notification.createManyAndReturn({
       data: rows.map((n) => ({
         userId: n.userId,
@@ -71,6 +79,7 @@ export class NotificationsService {
         topic: TOPIC_OF[n.draft.kind],
         title: n.draft.title,
         body: n.draft.body,
+        smsText: textsCaller(n) ? n.draft.text : null,
         icon: n.draft.icon,
         link: (n.draft.link ?? undefined) as Prisma.InputJsonValue | undefined,
         dedupeKey: n.dedupeKey ?? null,
@@ -95,7 +104,7 @@ export class NotificationsService {
           channel: 'push',
           ...(wants(app, s.topic, sw) ? {} : off),
         });
-      if (n?.sms || n?.smsOnly)
+      if (n?.sms || n?.smsOnly || (n && textsCaller(n)))
         deliveries.push({
           notificationId: s.id,
           channel: 'sms',
@@ -104,6 +113,24 @@ export class NotificationsService {
     }
     if (deliveries.length) await db.notificationDelivery.createMany({ data: deliveries });
     return saved.map((s) => s.id);
+  }
+
+  /** Of these customers, the ones with no live session in the customer app. */
+  private async notInApp(db: Db, list: Notify[]) {
+    const ids = [...new Set(list.map((n) => n.userId))];
+    if (!ids.length) return new Set<string>();
+    const signedIn = await db.session.findMany({
+      where: {
+        userId: { in: ids },
+        app: 'customer',
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { userId: true },
+      distinct: ['userId'],
+    });
+    const inApp = new Set(signedIn.map((x) => x.userId));
+    return new Set(ids.filter((id) => !inApp.has(id)));
   }
 
   /** Ask the queue to send soon (call after the transaction that saved them). */

@@ -23301,6 +23301,9 @@
                       "keep": {
                         "type": "number"
                       },
+                      "lateFee": {
+                        "type": "number"
+                      },
                       "lateCancelCredit": {
                         "type": "number"
                       },
@@ -23431,6 +23434,9 @@
                       "type": "number"
                     },
                     "keep": {
+                      "type": "number"
+                    },
+                    "lateFee": {
                       "type": "number"
                     },
                     "lateCancelCredit": {

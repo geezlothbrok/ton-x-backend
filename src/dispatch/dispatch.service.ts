@@ -707,22 +707,23 @@ export class DispatchService implements OnModuleInit {
     // Tell the customer (D-056); a changed driver tells them again. A next load (D-092)
     // says the driver comes after the trip they are finishing.
     const first = await this.currentTrip(tx, driverId);
-    const [driver, vehicle] = await Promise.all([
+    const [driver, p] = await Promise.all([
       tx.driverProfile.findUnique({ where: { userId: driverId }, select: { fullName: true } }),
-      tx.vehicle.findUnique({
-        where: { id: vehicleId },
-        select: { truckType: { select: { name: true } } },
-      }),
+      tripPeople(tx, b.id),
     ]);
     await this.notifications.notify(tx, {
       userId: b.customerId,
       app: 'customer',
       draft: tripAccepted({
-        trip: tripNumber(b.number),
+        trip: p.trip,
         driver: driver?.fullName ?? 'Your driver',
-        truck: vehicle?.truckType.name ?? 'your truck',
+        truck: p.truck,
         pickupAt: b.pickupAt,
         ...(first && first.id !== b.id && { finishing: finishingOf(first.status) }),
+        // D-098: for a caller's text.
+        pickup: p.pickup,
+        plate: p.plate,
+        driverPhone: p.driverPhone,
       }),
       dedupeKey: `trip_accepted:${b.id}:${driverId}`,
     });

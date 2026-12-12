@@ -439,7 +439,7 @@ describe('money (e2e)', () => {
     const runner = ctx.app.get(RemindersRunner);
 
     // Before 9:00 nothing goes; the day before at 10:00 it does, once.
-    expect(await runner.sweep(at(-1, 8))).toEqual({ fees: 0, papers: 0 });
+    expect(await runner.sweep(at(-1, 8))).toMatchObject({ fees: 0, papers: 0 });
     expect(await auto.autoRemind(at(-1), [d.userId])).toEqual({ reminded: 1 });
     expect(await auto.autoRemind(at(-1, 15), [d.userId])).toEqual({ reminded: 0 });
     // Not two days late; one day late it says "late".

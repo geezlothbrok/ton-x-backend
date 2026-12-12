@@ -1433,6 +1433,8 @@ enum NotificationKind {
   fee_received
   /// Staff could not find the fee payment the driver reported (D-090).
   fee_not_found
+  /// D-098: a trip booked for later is picked up within the hour.
+  pickup_reminder
   staff_message
   /// A load offered to the driver (D-057): push only, never in the list, gone when the offer ends.
   new_load
@@ -1534,6 +1536,9 @@ model Notification {
   topic      NotificationTopic
   title      String
   body       String
+  /// D-098: the text message, when it says more than the app alert (a caller booked by
+  /// phone who does not use the app). "{PIN}" is filled in when sent, never stored.
+  smsText    String?           @map("sms_text")
   /// Icon name from the design system.
   icon       String
   /// The screen it opens: `{ pathname, params? }`.

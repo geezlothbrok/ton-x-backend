@@ -12,15 +12,17 @@ import type { Env } from '../config/env.js';
 import { AdminFeesService } from '../money/admin-fees.service.js';
 import { AUTO_REMIND_HOUR } from '../money/ledger.rules.js';
 import { RenewalsService } from '../renewals/renewals.service.js';
+import { PickupReminders } from './pickup-reminders.js';
 
 /** How often the reminder sweep looks for fees and papers whose day it is. */
 const SWEEP_MS = 15 * 60_000;
 
 /**
- * Automatic reminders to drivers: a BullMQ sweep every 15 minutes (one run at a time
+ * Automatic reminders: a BullMQ sweep every 15 minutes (one run at a time
  * across copies) that, from 9:00 Ghana time, reminds drivers whose fees are due tomorrow,
  * today or are late (D-086), and whose licence, roadworthy or insurance ends soon or has
- * ended (D-087). Off with REMINDERS=off and on API-only copies.
+ * ended (D-087), and customers whose later trip is picked up within the hour (D-098). Off
+ * with REMINDERS=off and on API-only copies.
  */
 @Injectable()
 export class RemindersRunner
@@ -35,6 +37,7 @@ export class RemindersRunner
     private readonly config: ConfigService<Env, true>,
     private readonly fees: AdminFeesService,
     private readonly papers: RenewalsService,
+    private readonly pickups: PickupReminders,
   ) {}
 
   async onModuleInit() {
@@ -67,11 +70,14 @@ export class RemindersRunner
 
   /** Ghana time is UTC all year. */
   async sweep(now = new Date()) {
-    if (now.getUTCHours() < AUTO_REMIND_HOUR) return { fees: 0, papers: 0 };
+    // Later pickups start at 6:00 (D-098), before the drivers' reminders begin.
+    const pickups = await this.pickups.remind(now);
+    if (pickups) this.logger.log(`Reminded ${pickups} pickup(s)`);
+    if (now.getUTCHours() < AUTO_REMIND_HOUR) return { fees: 0, papers: 0, pickups };
     const fees = (await this.fees.autoRemind(now)).reminded;
     const papers = (await this.papers.autoRemind(now)).reminded;
     if (fees || papers) this.logger.log(`Reminded ${fees} fee(s) and ${papers} paper(s)`);
-    return { fees, papers };
+    return { fees, papers, pickups };
   }
 
   async beforeApplicationShutdown() {

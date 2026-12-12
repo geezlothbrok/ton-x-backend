@@ -98,6 +98,8 @@ export const TOPIC_OF: Record<NotificationKind, NotificationTopic> = {
   paper_checked: 'essential',
   // Fees decide whether the driver can go online (D-090), like fee reminders.
   fee_not_found: 'essential',
+  // D-098: a later trip is picked up within the hour.
+  pickup_reminder: 'trip',
 };
 
 /**
@@ -197,7 +199,22 @@ export interface Draft {
   link: Link | null;
   /** The trip it is about ("TX-20512"), for one notification slot per trip on the phone. */
   trip?: string;
+  /**
+   * D-098: the text message for a customer who is not signed in to the app (a caller booked
+   * by phone): says everything on its own. "{PIN}" is filled in when it is sent.
+   */
+  text?: string;
 }
+
+/** Marks where the loading PIN goes in a text; filled in when sent, never saved (D-098). */
+export const PIN_SLOT = '{PIN}';
+
+/** "+233245550142" → "024 555 0142", for a number in a text. */
+const phoneWords = (e164: string | null) => (e164 ? localPhone(e164) : null);
+
+/** "Kwame, Kia Bongo GR 1234-24": who is coming (first name), as a caller can check it. */
+const whoComes = (t: { driver: string; truck: string; plate: string | null }) =>
+  `${t.driver.trim().split(/\s+/)[0]}, ${t.truck}${t.plate ? ` ${t.plate}` : ''}`;
 
 // Wording for approval (D-056).
 
@@ -243,6 +260,10 @@ export const tripAccepted = (t: {
   pickupAt: Date | null;
   /** D-092: the driver took the load while finishing a trip nearby, or offloading there. */
   finishing?: 'trip' | 'offloading';
+  /** D-098: for the caller's text. */
+  pickup?: string;
+  plate?: string | null;
+  driverPhone?: string | null;
 }): Draft => ({
   kind: 'trip_accepted',
   title: t.pickupAt
@@ -260,6 +281,34 @@ export const tripAccepted = (t: {
     ? { pathname: '/scheduled/[id]', params: { id: t.trip } }
     : { pathname: '/trip/[id]', params: { id: t.trip } },
   trip: t.trip,
+  text:
+    `TON X: ${whoComes({ ...t, plate: t.plate ?? null })} ` +
+    (t.pickupAt
+      ? `will pick up trip ${t.trip} on ${shortDay(t.pickupAt)} at ${clockOf(t.pickupAt)}`
+      : `is coming for trip ${t.trip}`) +
+    `${t.pickup ? ` at ${t.pickup}` : ''}.` +
+    (t.driverPhone ? ` Driver: ${phoneWords(t.driverPhone)}.` : ''),
+});
+
+/** D-098: a later trip is picked up within the hour. */
+export const pickupReminder = (t: {
+  trip: string;
+  driver: string;
+  truck: string;
+  plate: string | null;
+  pickup: string;
+  pickupAt: Date;
+  driverPhone: string | null;
+}): Draft => ({
+  kind: 'pickup_reminder',
+  title: `Pickup at ${clockOf(t.pickupAt)}`,
+  body: `${t.driver} picks up trip ${t.trip} at ${t.pickup}.`,
+  icon: 'box',
+  link: { pathname: '/scheduled/[id]', params: { id: t.trip } },
+  trip: t.trip,
+  text:
+    `TON X: ${whoComes(t)} picks up trip ${t.trip} at ${t.pickup} at ${clockOf(t.pickupAt)}.` +
+    (t.driverPhone ? ` Driver: ${phoneWords(t.driverPhone)}.` : ''),
 });
 
 export const tripDelivered = (t: { trip: string; place: string }): Draft => ({
@@ -297,6 +346,8 @@ export const driverArrived = (t: {
   driver: string;
   plate: string | null;
   at: 'pickup' | 'dropoff';
+  /** D-098: where, for the caller's text. */
+  pickup?: string;
 }): Draft => ({
   kind: 'driver_arrived',
   title: t.at === 'pickup' ? `${t.driver} is at your pickup` : `${t.driver} is at the drop-off`,
@@ -307,6 +358,10 @@ export const driverArrived = (t: {
   icon: 'truck',
   link: liveTrip(t.trip),
   trip: t.trip,
+  // D-098: at the pickup the caller needs the PIN, which is only in the app otherwise.
+  ...(t.at === 'pickup' && {
+    text: `TON X: ${t.driver} is at ${t.pickup || 'your pickup'} for trip ${t.trip}. ${t.plate ? `Check the plate ${t.plate}, then give` : 'Give'} ${t.driver} the loading PIN ${PIN_SLOT}.`,
+  }),
 });
 
 export const tripStarted = (t: {
@@ -348,6 +403,7 @@ export const driverCancelled = (t: { trip: string; driver: string }): Draft => (
   icon: 'truck',
   link: liveTrip(t.trip),
   trip: t.trip,
+  text: `TON X: ${t.driver} cannot do trip ${t.trip}. We are finding you another driver at the same price.`,
 });
 
 export const noDriver = (t: { trip: string }): Draft => ({
@@ -357,6 +413,7 @@ export const noDriver = (t: { trip: string }): Draft => ({
   icon: 'truck',
   link: { pathname: '/no-driver', params: { id: t.trip } },
   trip: t.trip,
+  text: `TON X: No driver was free for trip ${t.trip}. You have not been charged. Call us to book again.`,
 });
 
 /** `lateFee` (cedis): cancelled after the driver reached the pickup (D-096). */
@@ -408,6 +465,7 @@ export const tripCancelled = (t: { trip: string; to: PhoneApp }): Draft =>
         icon: 'truck',
         link: liveTrip(t.trip),
         trip: t.trip,
+        text: `TON X: Our team cancelled trip ${t.trip}. You have not been charged.`,
       }
     : {
         kind: 'trip_cancelled',
@@ -670,6 +728,7 @@ const PUSH_STYLE: Record<NotificationKind, { sound: string; channel: string; urg
   paper_checked: { sound: 'general_notification.wav', channel: 'account' },
   fee_not_found: { sound: 'general_notification.wav', channel: 'account' },
   trip_unpaid: { sound: 'general_notification.wav', channel: 'trip_updates' },
+  pickup_reminder: { sound: 'general_notification.wav', channel: 'trip_updates' },
 };
 
 /** Channels every app makes: no sound (Sound off), and neither sound nor vibration. */

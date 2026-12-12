@@ -23,6 +23,9 @@ import {
   wantsTexts,
   paperChecked,
   paperEnding,
+  pickupReminder,
+  PIN_SLOT,
+  tripCancelled,
 } from './notification.rules.js';
 
 const customer = { tripAlerts: true, textMessages: false, offers: false, general: true };
@@ -238,5 +241,53 @@ describe('paper notifications (D-087)', () => {
     expect(
       paperChecked({ paper: 'Insurance', ok: false, message: 'x'.repeat(200) }).body,
     ).toHaveLength(140);
+  });
+});
+
+describe('texts to callers booked by phone (D-098)', () => {
+  const pickupAt = new Date('2026-12-18T10:00:00Z');
+  const who = {
+    trip: 'TX-20512',
+    driver: 'Kwame Mensah',
+    truck: 'Kia Bongo',
+    plate: 'GR 1234-24',
+    pickup: 'Abossey Okai',
+    driverPhone: '+233245550142',
+  };
+
+  it('says who is coming, with the plate and the driver’s number', () => {
+    expect(tripAccepted({ ...who, pickupAt: null }).text).toBe(
+      'TON X: Kwame, Kia Bongo GR 1234-24 is coming for trip TX-20512 at Abossey Okai. Driver: 024 555 0142.',
+    );
+    expect(tripAccepted({ ...who, pickupAt }).text).toBe(
+      'TON X: Kwame, Kia Bongo GR 1234-24 will pick up trip TX-20512 on Fri 18 Dec at 10:00 AM at Abossey Okai. Driver: 024 555 0142.',
+    );
+    expect(pickupReminder({ ...who, pickupAt }).text).toBe(
+      'TON X: Kwame, Kia Bongo GR 1234-24 picks up trip TX-20512 at Abossey Okai at 10:00 AM. Driver: 024 555 0142.',
+    );
+  });
+
+  it('leaves a place for the PIN at the pickup only, filled in when sent', () => {
+    const at = driverArrived({ ...who, driver: 'Kwame', at: 'pickup' });
+    expect(at.text).toBe(
+      `TON X: Kwame is at Abossey Okai for trip TX-20512. Check the plate GR 1234-24, then give Kwame the loading PIN ${PIN_SLOT}.`,
+    );
+    expect(driverArrived({ ...who, driver: 'Kwame', at: 'dropoff' }).text).toBeUndefined();
+  });
+
+  it('every text starts with TON X and fits in two text messages', () => {
+    const texts = [
+      tripAccepted({ ...who, pickupAt }).text,
+      pickupReminder({ ...who, pickupAt }).text,
+      driverArrived({ ...who, at: 'pickup' }).text,
+      driverCancelled({ trip: 'TX-20512', driver: 'Kwame' }).text,
+      noDriver({ trip: 'TX-20512' }).text,
+      tripCancelled({ trip: 'TX-20512', to: 'customer' }).text,
+    ];
+    for (const t of texts) {
+      expect(t).toMatch(/^TON X: /);
+      expect(t!.length).toBeLessThanOrEqual(306);
+    }
+    expect(tripCancelled({ trip: 'TX-1', to: 'driver' }).text).toBeUndefined();
   });
 });

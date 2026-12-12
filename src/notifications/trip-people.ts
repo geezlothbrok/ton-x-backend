@@ -20,6 +20,10 @@ export interface TripPeople {
   plate: string | null;
   pickup: string;
   dropoff: string;
+  /** D-098: for a caller's texts: the driver's number, the truck and a later pickup. */
+  driverPhone: string | null;
+  truck: string;
+  pickupAt: Date | null;
 }
 
 export async function tripPeople(db: Db, bookingId: string): Promise<TripPeople> {
@@ -30,8 +34,10 @@ export async function tripPeople(db: Db, bookingId: string): Promise<TripPeople>
       customerId: true,
       driverId: true,
       customer: { select: { customer: { select: { fullName: true } } } },
-      driver: { select: { driver: { select: { fullName: true } } } },
-      vehicle: { select: { plate: true } },
+      pickupAt: true,
+      driver: { select: { phone: true, driver: { select: { fullName: true } } } },
+      vehicle: { select: { plate: true, truckType: { select: { name: true } } } },
+      truckType: { select: { name: true } },
       stops: { orderBy: { seq: 'asc' }, select: { title: true } },
     },
   });
@@ -46,6 +52,9 @@ export async function tripPeople(db: Db, bookingId: string): Promise<TripPeople>
     plate: b.vehicle?.plate ?? null,
     pickup: place(b.stops[0]),
     dropoff: place(b.stops[b.stops.length - 1]),
+    driverPhone: b.driver?.driver ? (b.driver.phone ?? null) : null,
+    truck: b.vehicle?.truckType.name ?? b.truckType.name,
+    pickupAt: b.pickupAt,
   };
 }
 

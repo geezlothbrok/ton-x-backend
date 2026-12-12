@@ -1,8 +1,17 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { numberOf } from '../bookings/trip-number.js';
+import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { SmsSender } from '../sms/sms.module.js';
 import type { Notification } from '../generated/prisma/client.js';
-import { eventIdOf, MAX_ATTEMPTS, nextTry, pushSlotOf, pushStyleOf } from './notification.rules.js';
+import {
+  eventIdOf,
+  MAX_ATTEMPTS,
+  nextTry,
+  PIN_SLOT,
+  pushSlotOf,
+  pushStyleOf,
+} from './notification.rules.js';
 import { NotificationsQueue } from './notifications.queue.js';
 import { PushSender, type PushMessage } from './push.js';
 
@@ -29,6 +38,7 @@ export class DeliveryService implements OnModuleInit {
     private readonly queue: NotificationsQueue,
     private readonly push: PushSender,
     private readonly sms: SmsSender,
+    private readonly crypto: CryptoService,
   ) {}
 
   onModuleInit() {
@@ -87,7 +97,7 @@ export class DeliveryService implements OnModuleInit {
       out =
         d.channel === 'push'
           ? await this.sendPush(d.notification, now)
-          : await this.sendSms(d.notification);
+          : await this.sendSms(d.notification, now);
     } catch (e) {
       out = { status: 'retry', why: (e as Error).message.slice(0, 200) };
     }
@@ -168,12 +178,32 @@ export class DeliveryService implements OnModuleInit {
     return p ?? { sound: true, vibration: true };
   }
 
-  private async sendSms(n: {
-    body: string;
-    user: { phone: string | null; deletedAt: Date | null };
-  }): Promise<Outcome> {
+  private async sendSms(
+    n: Notification & { user: { phone: string | null; deletedAt: Date | null } },
+    now: Date,
+  ): Promise<Outcome> {
     if (!n.user.phone || n.user.deletedAt) return { status: 'skipped', why: 'no_phone' };
-    await this.sms.send(n.user.phone, n.body);
+    if (n.expiresAt && n.expiresAt <= now) return { status: 'skipped', why: 'expired' };
+    let text = n.smsText ?? n.body;
+    if (text.includes(PIN_SLOT)) {
+      const pin = await this.pinWhileAtPickup(n);
+      if (!pin) return { status: 'skipped', why: 'trip_moved_on' };
+      text = text.replace(PIN_SLOT, pin);
+    }
+    await this.sms.send(n.user.phone, text);
     return { status: 'sent' };
+  }
+
+  /**
+   * D-098: the loading PIN for a caller's "driver is at your pickup" text, read when the
+   * text is sent (it is never saved in the text). Null once the trip has moved on.
+   */
+  private async pinWhileAtPickup(n: Notification) {
+    if (!n.tripRef) return null;
+    const b = await this.prisma.booking.findFirst({
+      where: { number: numberOf(n.tripRef), customerId: n.userId, status: 'arrived_pickup' },
+      select: { pinEnc: true },
+    });
+    return b?.pinEnc ? this.crypto.decrypt(b.pinEnc).toString() : null;
   }
 }
