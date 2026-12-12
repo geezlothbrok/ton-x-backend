@@ -3,6 +3,7 @@ import request from 'supertest';
 import { AuditService } from '../../src/audit/audit.service.js';
 import { RetentionService } from '../../src/retention/retention.service.js';
 import { createTestApp } from '../setup/app.js';
+import { fakeJpeg } from '../setup/drivers.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 
 let ipCount = 0;
@@ -51,7 +52,7 @@ describe('retention and legal hold (e2e)', () => {
 
   /** A complaint from the app with one uploaded photo; returns its id and the file's key. */
   async function complaint(who: SignedInUser) {
-    const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2048)]);
+    const bytes = fakeJpeg(2052);
     const info = {
       id: `ph-ret-${randomBytes(4).toString('hex')}`,
       sha256: createHash('sha256').update(bytes).digest('hex'),

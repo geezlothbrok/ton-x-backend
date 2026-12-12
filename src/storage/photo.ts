@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Request } from 'express';
 import { apiError } from '../common/api-error.js';
+import { withoutMetadata } from './photo-metadata.js';
 
 /** Largest photo accepted. The apps shrink photos to about 200–400 KB before sending. */
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -20,14 +21,17 @@ export function photoTypeOf(bytes: Uint8Array): PhotoType | null {
 }
 
 export interface CheckedPhoto {
+  /** What is stored: the photo without its location, time and phone details (D-101). */
   bytes: Uint8Array;
   type: PhotoType;
+  /** Of the photo as the phone sent it, to match what the app announced. */
   sha256: string;
 }
 
 /**
  * Reads a photo sent as the raw request body (`Content-Type: image/jpeg` or `image/png`)
- * and checks it: size, and that the bytes are the type claimed. Stops reading as soon as
+ * and checks it: size, that the bytes are the type claimed and well formed, and removes
+ * the photo's location, time and phone details before it is stored (D-101). Stops reading as soon as
  * the photo is too big, so a huge upload never sits in memory.
  */
 export async function readPhoto(req: Request): Promise<CheckedPhoto> {
@@ -54,5 +58,8 @@ export async function readPhoto(req: Request): Promise<CheckedPhoto> {
   if (bytes.length < MIN_PHOTO_BYTES || photoTypeOf(bytes) !== claimed) {
     throw apiError(422, 'NOT_A_PHOTO');
   }
-  return { bytes, type: claimed, sha256: createHash('sha256').update(bytes).digest('hex') };
+  // Not well formed: refused, as no one can say what else it carries.
+  const clean = withoutMetadata(bytes, claimed);
+  if (!clean) throw apiError(422, 'NOT_A_PHOTO');
+  return { bytes: clean, type: claimed, sha256: createHash('sha256').update(bytes).digest('hex') };
 }

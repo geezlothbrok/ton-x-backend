@@ -3,7 +3,7 @@ import { EmailDeliveryService } from '../../src/email/email-delivery.service.js'
 import { LogEmailSender } from '../../src/email/email.module.js';
 import { createTestApp } from '../setup/app.js';
 import { phoneSignIn } from '../setup/clients.js';
-import { uniquePlate } from '../setup/drivers.js';
+import { uniquePlate, fakeJpeg } from '../setup/drivers.js';
 
 const ABOSSEY = { latitude: 5.5568, longitude: -0.2253 };
 const COMMUNITY_1 = { latitude: 5.6698, longitude: -0.0166 };
@@ -33,7 +33,7 @@ const op = () => `st-receipt-email-${Date.now().toString(36)}-${opCount++}`;
 const meta = (extra: object = {}) => ({ opId: op(), at: new Date().toISOString(), ...extra });
 
 function photo(kind: 'loading_on_truck' | 'loading_tied_down' | 'delivery') {
-  const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2048)]);
+  const bytes = fakeJpeg(2052);
   return {
     bytes,
     info: {

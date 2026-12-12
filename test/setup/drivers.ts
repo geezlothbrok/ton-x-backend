@@ -6,19 +6,37 @@ import { uniquePhone } from './prisma.js';
 
 type Ctx = Awaited<ReturnType<typeof createTestApp>>;
 
-/** Bytes that start like a JPEG photo (enough for the server's checks; not a real image). */
+/**
+ * A photo the server accepts: a well-formed JPEG (start, JFIF header, one scan, end) with
+ * random picture data. Not a viewable image, but the server only checks the structure.
+ */
 export function fakeJpeg(size = 4096): Buffer {
-  return Buffer.concat([
-    Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
-    randomBytes(size - 6),
-    Buffer.from([0xff, 0xd9]),
+  const head = Buffer.from([
+    ...[0xff, 0xd8],
+    ...[0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0],
+    ...[0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0],
   ]);
+  // Picture data never holds a bare 0xFF (it would start a marker).
+  const data = randomBytes(Math.max(size - head.length - 2, 16)).map((x) =>
+    x === 0xff ? 0xfe : x,
+  );
+  return Buffer.concat([head, data, Buffer.from([0xff, 0xd9])]);
 }
 
+/** A well-formed PNG (signature, header, data, end) with random picture data. */
 export function fakePng(size = 4096): Buffer {
+  const chunk = (name: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    return Buffer.concat([len, Buffer.from(name, 'latin1'), data, Buffer.alloc(4)]);
+  };
+  const header = Buffer.from([0, 0, 0, 16, 0, 0, 0, 16, 8, 2, 0, 0, 0]);
+  const fixed = 8 + 25 + 12 + 12;
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    randomBytes(size - 8),
+    chunk('IHDR', header),
+    chunk('IDAT', randomBytes(Math.max(size - fixed, 16))),
+    chunk('IEND', Buffer.alloc(0)),
   ]);
 }
 

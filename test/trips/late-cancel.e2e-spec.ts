@@ -3,7 +3,7 @@ import request from 'supertest';
 import { FeesLedger } from '../../src/money/fees-ledger.service.js';
 import { createTestApp } from '../setup/app.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
-import { uniquePlate } from '../setup/drivers.js';
+import { uniquePlate, fakeJpeg } from '../setup/drivers.js';
 
 const ABOSSEY = { latitude: 5.5568, longitude: -0.2253 };
 const COMMUNITY_1 = { latitude: 5.6698, longitude: -0.0166 };
@@ -37,7 +37,7 @@ const meta = (extra: object = {}) => ({
   ...extra,
 });
 function photo(kind: 'loading_on_truck' | 'loading_tied_down' | 'delivery') {
-  const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2048)]);
+  const bytes = fakeJpeg(2052);
   return {
     bytes,
     info: {
