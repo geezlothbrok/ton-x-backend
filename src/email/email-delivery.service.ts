@@ -1,24 +1,28 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { fewAtOnce } from '../common/few-at-once.js';
+import { leaseEnd, tooLateToStart } from '../common/lease.js';
 import { oneRunAtATime } from '../common/one-run.js';
 import { tripNumber } from '../bookings/trip-number.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { EmailOutbox as Row } from '../generated/prisma/client.js';
+import type { Prisma, EmailOutbox as Row } from '../generated/prisma/client.js';
 import { MAX_ATTEMPTS, nextTry } from '../notifications/notification.rules.js';
 import { NotificationsQueue } from '../notifications/notifications.queue.js';
 import { ReceiptsService } from '../receipts/receipts.service.js';
 import { EmailSender, type Email } from './email.js';
 import { receiptEmail } from './email.rules.js';
 
-const LEASE_S = 60;
-const BATCH = 20;
+/** Two at a time (a receipt draws its PDF), in batches small enough to end within the lease. */
+const BATCH = 4;
+const AT_ONCE = 2;
 
 type Outcome =
   { status: 'sent' } | { status: 'skipped'; why: string } | { status: 'retry'; why: string };
 
 /**
  * Sends the email outbox (D-100) on the notifications worker: claims a batch with
- * `FOR UPDATE SKIP LOCKED`, sends each, and tries a failure again after 30 s, 2 min,
+ * `FOR UPDATE SKIP LOCKED`, sends two at a time (D-116; see `common/lease.ts` for how an
+ * email is never sent twice), and tries a failure again after 30 s, 2 min,
  * 10 min and 1 hour, as texts and pushes. A staff email's text is wiped once it is done.
  */
 @Injectable()
@@ -51,28 +55,30 @@ export class EmailDeliveryService implements OnModuleInit {
   private async drain() {
     let handled = 0;
     for (;;) {
-      const ids = await this.claim();
+      const lease = leaseEnd();
+      const ids = await this.claim(lease);
       if (!ids.length) return handled;
-      for (const id of ids) {
-        await this.deliver(id).catch((e: Error) =>
+      await fewAtOnce(ids, AT_ONCE, (id) =>
+        this.deliver(id, lease).catch((e: Error) =>
           this.logger.warn(`Email ${id} could not be saved: ${e.message}`),
-        );
-        handled += 1;
-      }
+        ),
+      );
+      handled += ids.length;
     }
   }
 
-  private async claim(): Promise<string[]> {
+  private async claim(lease: Date): Promise<string[]> {
+    // The app's clock throughout, which wrote next_attempt_at and the leases: the database's
+    // may be a little behind and would leave a row made just now for the next sweep.
+    const now = new Date();
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE email_outbox
-         SET status = 'sending', locked_until = now() + make_interval(secs => ${LEASE_S}),
-             attempts = attempts + 1, updated_at = now()
+         SET status = 'sending', locked_until = ${lease}, attempts = attempts + 1,
+             updated_at = now()
        WHERE id IN (
          SELECT id FROM email_outbox
-          -- The app's clock, which wrote next_attempt_at: the database's may be a little
-          -- behind and would leave a row made just now for the next sweep.
-          WHERE (status = 'queued' AND next_attempt_at <= ${new Date()})
-             OR (status = 'sending' AND locked_until < now())
+          WHERE (status = 'queued' AND next_attempt_at <= ${now})
+             OR (status = 'sending' AND locked_until < ${now})
           ORDER BY next_attempt_at
           LIMIT ${BATCH}
           FOR UPDATE SKIP LOCKED)
@@ -80,9 +86,27 @@ export class EmailDeliveryService implements OnModuleInit {
     return rows.map((r) => r.id);
   }
 
-  private async deliver(id: string) {
+  /** Writes a result only while the row is still this worker's (same lease end). */
+  private async settle(id: string, lease: Date, data: Prisma.EmailOutboxUpdateManyMutationInput) {
+    const { count } = await this.prisma.emailOutbox.updateMany({
+      where: { id, status: 'sending', lockedUntil: lease },
+      data,
+    });
+    if (!count) this.logger.warn(`Email ${id} was taken over before its result was saved`);
+  }
+
+  private async deliver(id: string, lease: Date) {
     const row = await this.prisma.emailOutbox.findUnique({ where: { id } });
-    if (!row || row.status !== 'sending') return;
+    if (!row || row.status !== 'sending' || row.lockedUntil?.getTime() !== lease.getTime()) return;
+    if (tooLateToStart(lease)) {
+      // Not started in time: give it back untouched for the next run.
+      await this.settle(id, lease, {
+        status: 'queued',
+        lockedUntil: null,
+        attempts: { decrement: 1 },
+      });
+      return;
+    }
     const now = new Date();
     let out: Outcome;
     try {
@@ -99,17 +123,17 @@ export class EmailDeliveryService implements OnModuleInit {
       out.status === 'retry' && row.attempts < MAX_ATTEMPTS ? nextTry(row.attempts, now) : null;
     // Done for good: the text with its one-time link is not kept.
     const done = { lockedUntil: null, textEnc: null };
-    await this.prisma.emailOutbox.update({
-      where: { id },
-      data:
-        out.status === 'sent'
-          ? { ...done, status: 'sent', sentAt: now, lastError: null }
-          : out.status === 'skipped'
-            ? { ...done, status: 'skipped', lastError: out.why }
-            : next
-              ? { status: 'queued', nextAttemptAt: next, lockedUntil: null, lastError: out.why }
-              : { ...done, status: 'failed', lastError: out.why },
-    });
+    await this.settle(
+      id,
+      lease,
+      out.status === 'sent'
+        ? { ...done, status: 'sent', sentAt: now, lastError: null }
+        : out.status === 'skipped'
+          ? { ...done, status: 'skipped', lastError: out.why }
+          : next
+            ? { status: 'queued', nextAttemptAt: next, lockedUntil: null, lastError: out.why }
+            : { ...done, status: 'failed', lastError: out.why },
+    );
   }
 
   private async compose(row: Row, now: Date): Promise<Email | { skip: string }> {
