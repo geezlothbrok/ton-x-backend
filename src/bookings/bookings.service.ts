@@ -9,6 +9,8 @@ import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
 import type { ClientInfo } from '../common/client-info.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
+import { loadPhotoLinks } from '../trips/load-photos.service.js';
 import { DiscountsService } from '../discounts/discounts.service.js';
 import { adjustmentView } from '../adjustments/adjustments.service.js';
 import {
@@ -153,6 +155,7 @@ export class BookingsService {
     private readonly settings: SettingsService,
     private readonly roads: RoadLines,
     private readonly lateFees: LateFeesService,
+    private readonly storage: StorageService,
   ) {}
 
   // ——— Customer ———
@@ -805,6 +808,7 @@ export class BookingsService {
       pickup: adminPlace(pickup),
       dropoff: adminPlace(dropoff),
       load: { goods: GOODS_WORDS[b.goodsKind], weight: WEIGHT_WORDS[b.weight], helpers: b.helpers },
+      loadPhotos: await loadPhotoLinks(this.prisma, this.storage, b.id),
       money: {
         fare: toCedis(b.subtotalP),
         cashToCollect: toCedis(b.totalP),

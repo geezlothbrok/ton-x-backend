@@ -19,6 +19,7 @@ import { driverTripView } from '../dispatch/dispatch.schemas.js';
 import { DispatchViews } from '../dispatch/views.service.js';
 import { MAX_PHOTO_BYTES, readPhoto } from '../storage/photo.js';
 import { CustomerTripService } from './customer-trip.service.js';
+import { LoadPhotosService, MAX_LOAD_PHOTOS } from './load-photos.service.js';
 import { TripEvidenceService } from './trip-evidence.service.js';
 import { TripStepsService } from './trip-steps.service.js';
 import {
@@ -310,12 +311,45 @@ export class TripPhotoController {
   }
 }
 
-/** The customer's side of the trip (CArrived, CShare, CDelivered, CRate, CChat). */
+/** One photo of the goods saved; `count`: how many the booking has now. */
+const loadPhotoAdded = z.object({ id: z.string(), count: z.number().int() });
+
+/** The customer's side of the trip (CArrived, CShare, CDelivered, CRate, CChat, CGoods). */
 @ApiTags('trips')
 @AppAuth('customer')
 @Controller({ path: 'trips/:id', version: '1' })
 export class CustomerTripController {
-  constructor(private readonly trips: CustomerTripService) {}
+  constructor(
+    private readonly trips: CustomerTripService,
+    private readonly loadPhotos: LoadPhotosService,
+  ) {}
+
+  @Post('load-photos')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Add a photo of the goods (CGoods, D-110), after the booking is saved',
+    description: `The body is the photo itself (JPEG or PNG, at most ${MAX_PHOTO_BYTES / 1024 / 1024} MB), checked by its bytes; its location and phone details are removed (D-101). Up to ${MAX_LOAD_PHOTOS} per booking, until the trip starts. The driver sees them once the trip is theirs, staff on the booking page.`,
+  })
+  @ApiConsumes('image/jpeg', 'image/png')
+  @ApiBody({ schema: { type: 'string', format: 'binary' } })
+  @ApiResponse({ status: 404, description: '`NOT_FOUND`' })
+  @ApiResponse({
+    status: 409,
+    description: '`WRONG_STATE` (the trip has started or ended), `TOO_MANY_PHOTOS`',
+  })
+  @ApiResponse({ status: 413, description: '`PHOTO_TOO_LARGE`' })
+  @ApiResponse({ status: 415, description: '`PHOTO_TYPE`' })
+  @ApiResponse({ status: 422, description: '`NOT_A_PHOTO`' })
+  @ApiResponse({ status: 429, description: '`TOO_MANY_UPLOADS`: 30 an hour' })
+  @Returns(loadPhotoAdded)
+  async addLoadPhoto(
+    @CurrentApp() auth: AppAuthContext,
+    @Param('id') id: string,
+    @Req() req: Request,
+  ): Promise<z.infer<typeof loadPhotoAdded>> {
+    await this.loadPhotos.before(auth.userId, id);
+    return this.loadPhotos.add(auth.userId, id, await readPhoto(req));
+  }
 
   @Post('loading-done')
   @HttpCode(200)

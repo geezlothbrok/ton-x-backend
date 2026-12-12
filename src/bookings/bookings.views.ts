@@ -112,6 +112,8 @@ export const adminBooking = z.object({
   pickup: adminPlace,
   dropoff: adminPlace,
   load: z.object({ goods: z.string(), weight: z.string(), helpers: z.number().int() }),
+  /** The customer's photos of the goods (CGoods, D-110), oldest first: 5-minute links. */
+  loadPhotos: z.array(z.object({ id: z.string(), url: z.string() })),
   money: z.object({
     fare: z.number(),
     cashToCollect: z.number(),

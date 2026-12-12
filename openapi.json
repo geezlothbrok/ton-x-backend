@@ -13819,6 +13819,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -14099,6 +14118,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"
@@ -14564,6 +14584,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -14844,6 +14883,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"
@@ -15510,6 +15550,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -15790,6 +15849,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"
@@ -15988,6 +16048,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -16268,6 +16347,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"
@@ -16495,6 +16575,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -16775,6 +16874,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"
@@ -17002,6 +17102,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -17282,6 +17401,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"
@@ -18373,6 +18493,25 @@
                     "load": {
                       "type": "string"
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "helpers": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -18662,6 +18801,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "helpers",
                     "price",
                     "position",
@@ -18913,6 +19053,25 @@
                     "load": {
                       "type": "string"
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "helpers": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -19202,6 +19361,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "helpers",
                     "price",
                     "position",
@@ -20726,6 +20886,25 @@
                     "load": {
                       "type": "string"
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "helpers": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -21015,6 +21194,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "helpers",
                     "price",
                     "position",
@@ -21314,6 +21494,25 @@
                     "load": {
                       "type": "string"
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "helpers": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -21603,6 +21802,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "helpers",
                     "price",
                     "position",
@@ -21908,6 +22108,25 @@
                     "load": {
                       "type": "string"
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "helpers": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -22197,6 +22416,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "helpers",
                     "price",
                     "position",
@@ -22448,6 +22668,25 @@
                     "load": {
                       "type": "string"
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "helpers": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -22737,6 +22976,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "helpers",
                     "price",
                     "position",
@@ -23777,6 +24017,96 @@
         "summary": "A trip photo, by its upload link (no session: the link is signed)",
         "tags": [
           "driving"
+        ]
+      }
+    },
+    "/api/v1/trips/{id}/load-photos": {
+      "post": {
+        "description": "The body is the photo itself (JPEG or PNG, at most 10 MB), checked by its bytes; its location and phone details are removed (D-101). Up to 6 per booking, until the trip starts. The driver sees them once the trip is theirs, staff on the booking page.",
+        "operationId": "CustomerTrip_addLoadPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NOT_SIGNED_IN`"
+          },
+          "404": {
+            "description": "`NOT_FOUND`"
+          },
+          "409": {
+            "description": "`WRONG_STATE` (the trip has started or ended), `TOO_MANY_PHOTOS`"
+          },
+          "413": {
+            "description": "`PHOTO_TOO_LARGE`"
+          },
+          "415": {
+            "description": "`PHOTO_TYPE`"
+          },
+          "422": {
+            "description": "`NOT_A_PHOTO`"
+          },
+          "429": {
+            "description": "`TOO_MANY_UPLOADS`: 30 an hour"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a photo of the goods (CGoods, D-110), after the booking is saved",
+        "tags": [
+          "trips"
         ]
       }
     },
@@ -44828,6 +45158,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -45108,6 +45457,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"
@@ -45314,6 +45664,25 @@
                       ],
                       "additionalProperties": false
                     },
+                    "loadPhotos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "money": {
                       "type": "object",
                       "properties": {
@@ -45594,6 +45963,7 @@
                     "pickup",
                     "dropoff",
                     "load",
+                    "loadPhotos",
                     "money",
                     "events",
                     "route"

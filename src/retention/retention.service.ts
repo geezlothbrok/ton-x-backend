@@ -138,18 +138,19 @@ export class RetentionService {
   private async knownKeys(keys: string[]): Promise<Set<string>> {
     const where = { storageKey: { in: keys } };
     const select = { storageKey: true } as const;
-    const [papers, renewals, evidence, complaints, faces] = await Promise.all([
+    const [papers, renewals, evidence, complaints, loads, faces] = await Promise.all([
       this.prisma.driverFile.findMany({ where, select }),
       this.prisma.paperRenewal.findMany({ where, select }),
       this.prisma.tripEvidence.findMany({ where, select }),
       this.prisma.complaintPhoto.findMany({ where, select }),
+      this.prisma.bookingPhoto.findMany({ where, select }),
       this.prisma.customerProfile.findMany({
         where: { photoKey: { in: keys } },
         select: { photoKey: true },
       }),
     ]);
     return new Set(
-      [...papers, ...renewals, ...evidence, ...complaints]
+      [...papers, ...renewals, ...evidence, ...complaints, ...loads]
         .map((r) => r.storageKey)
         .concat(faces.map((f) => f.photoKey))
         .filter((k): k is string => !!k),

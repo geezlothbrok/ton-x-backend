@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { createTestApp } from '../setup/app.js';
-import { phoneSignIn } from '../setup/clients.js';
+import { createStaff, phoneSignIn, staffSignIn } from '../setup/clients.js';
 import { uniquePlate, fakeJpeg } from '../setup/drivers.js';
 
 const ABOSSEY = { latitude: 5.5568, longitude: -0.2253 };
@@ -211,6 +211,73 @@ describe('receipt PDF (e2e)', () => {
     });
     expect((await driverOf()).photoUrl).toContain(key);
     expect((await profile()).photoUrl).toContain(key);
+  });
+
+  it('takes photos of the goods for the driver and staff, up to 6, until the trip starts (D-110)', async () => {
+    const { customer, d, id } = await onTrip();
+    const add = (who: typeof customer, body: Buffer, type = 'image/jpeg') =>
+      who.as.post(`/trips/${id}/load-photos`).set('Content-Type', type).send(body);
+
+    // Only the trip's customer, and only photos.
+    const other = await phoneSignIn(ctx, nextIp(), 'customer');
+    await add(other, fakeJpeg(2052)).expect(404, { code: 'NOT_FOUND' });
+    await add(customer, Buffer.from('not a photo at all')).expect(422);
+
+    const first = (await add(customer, fakeJpeg(2052)).expect(200)).body as { count: number };
+    expect(first.count).toBe(1);
+
+    // The driver who has the trip sees it, and so does staff on the booking page.
+    const driverSees = async () =>
+      ((await d.as.get('/drivers/me/trip').expect(200)).body as { loadPhotos: { url: string }[] })
+        .loadPhotos;
+    const booking = await ctx.prisma.booking.findFirstOrThrow({
+      where: { number: Number(id.replace('TX-', '')) },
+    });
+    expect(await driverSees()).toEqual([
+      { id: expect.any(String), url: expect.stringContaining(`trips/${booking.id}/load/`) },
+    ]);
+    const staff = await staffSignIn(
+      ctx,
+      nextIp(),
+      await createStaff(ctx, { permissions: ['bookings.view'] }),
+    );
+    const page = (await staff.get(`/admin/bookings/${id}`).expect(200)).body as {
+      loadPhotos: { url: string }[];
+    };
+    expect(page.loadPhotos).toHaveLength(1);
+
+    // At most 6.
+    for (let n = 2; n <= 6; n++) await add(customer, fakeJpeg(2052 + n)).expect(200);
+    await add(customer, fakeJpeg(3000)).expect(409, { code: 'TOO_MANY_PHOTOS', most: 6 });
+    expect(await driverSees()).toHaveLength(6);
+    expect(await ctx.prisma.bookingPhoto.count({ where: { bookingId: booking.id } })).toBe(6);
+  });
+
+  it('refuses photos of the goods once the trip started, and deletes them with the account (D-110)', async () => {
+    const { customer, id } = await paid();
+    const booking = await ctx.prisma.booking.findFirstOrThrow({
+      where: { number: Number(id.replace('TX-', '')) },
+    });
+    await customer.as
+      .post(`/trips/${id}/load-photos`)
+      .set('Content-Type', 'image/jpeg')
+      .send(fakeJpeg(2052))
+      .expect(409, { code: 'WRONG_STATE' });
+
+    // One added earlier (made here directly), then the account is deleted.
+    await ctx.prisma.bookingPhoto.create({
+      data: {
+        bookingId: booking.id,
+        storageKey: `trips/${booking.id}/load/${randomBytes(6).toString('hex')}.jpg`,
+        contentType: 'image/jpeg',
+        sizeBytes: 2052,
+        sha256: createHash('sha256').update(id).digest('hex'),
+      },
+    });
+    await customer.as.delete('/customers/me').expect((r) => expect(r.status).toBeLessThan(300));
+    expect(await ctx.prisma.bookingPhoto.count({ where: { bookingId: booking.id } })).toBe(0);
+    // The trip itself stays for the records.
+    expect(await ctx.prisma.booking.count({ where: { id: booking.id } })).toBe(1);
   });
 
   it('makes a PDF for a paid trip, only for its customer, through a link that ends', async () => {

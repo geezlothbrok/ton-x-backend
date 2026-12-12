@@ -7,6 +7,7 @@ import { tripNumber, numberOf } from '../bookings/trip-number.js';
 import { discountsLabel } from '../adjustments/adjustment.rules.js';
 import { apiError } from '../common/api-error.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { loadPhotoLinks } from '../trips/load-photos.service.js';
 import type {
   Booking,
   BookingStatus,
@@ -339,6 +340,7 @@ export class DispatchViews {
       pickup: drivePlace(s[0]),
       dropoff: drivePlace(s[s.length - 1]),
       load: loadWords(b),
+      loadPhotos: await loadPhotoLinks(this.prisma, this.storage, b.id),
       helpers: b.helpers,
       price: {
         baseFare: toCedis(b.baseFareP),

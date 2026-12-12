@@ -1056,6 +1056,7 @@ model Booking {
   offers          BookingOffer[]
   points          DriverLocationPoint[]
   evidence        TripEvidence[]
+  loadPhotos      BookingPhoto[]
   ratings         Rating[]
   messages        TripMessage[]
   complaints      Complaint[]
@@ -1314,6 +1315,25 @@ model TripEvidence {
 
   @@unique([bookingId, phoneId])
   @@map("trip_evidence")
+}
+
+/// Photos of the goods the customer added when booking (CGoods, D-110). The driver sees
+/// them once the trip is theirs, staff on the booking page. At most 6 per booking.
+model BookingPhoto {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  bookingId   String   @map("booking_id") @db.Uuid
+  /// Where it is in private storage (`trips/<booking>/load/<uuid>.jpg`); shown through
+  /// 5-minute links only.
+  storageKey  String   @unique @map("storage_key")
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  sha256      String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_photos")
 }
 
 enum RatingDirection {

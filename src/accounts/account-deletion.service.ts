@@ -82,8 +82,15 @@ export class AccountDeletionService {
           userId,
           open.map((b) => b.id),
         );
-        // The profile photo goes with the profile (D-107); the file after the commit.
+        // The profile photo goes with the profile (D-107), and the photos of their goods
+        // with the account (D-110); the files after the commit. The trips themselves stay.
         if (user.customer?.photoKey) photos.push(user.customer.photoKey);
+        const loads = await tx.bookingPhoto.findMany({
+          where: { booking: { customerId: userId } },
+          select: { storageKey: true },
+        });
+        photos.push(...loads.map((l) => l.storageKey));
+        await tx.bookingPhoto.deleteMany({ where: { booking: { customerId: userId } } });
         await tx.customerProfile.deleteMany({ where: { userId } });
       } else {
         // TON X fees must be paid first (D-055); the ones reported paid can wait for staff.

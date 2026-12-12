@@ -3,6 +3,7 @@ import { AccessModule } from '../access/access.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { DispatchModule } from '../dispatch/dispatch.module.js';
 import { TrackingModule } from '../tracking/tracking.module.js';
+import { LoadPhotosService } from './load-photos.service.js';
 import { CustomerTripService } from './customer-trip.service.js';
 import { TripEvidenceService } from './trip-evidence.service.js';
 import { TripStepsService } from './trip-steps.service.js';
@@ -20,7 +21,7 @@ import {
 @Module({
   imports: [AccessModule, AuthModule, DispatchModule, TrackingModule],
   controllers: [DriverTripController, TripPhotoController, CustomerTripController],
-  providers: [TripStepsService, TripEvidenceService, CustomerTripService],
+  providers: [TripStepsService, TripEvidenceService, CustomerTripService, LoadPhotosService],
   exports: [TripStepsService],
 })
 export class TripsModule {}

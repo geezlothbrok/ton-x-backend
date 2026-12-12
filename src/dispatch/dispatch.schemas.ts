@@ -153,6 +153,8 @@ export const driverTripView = z.object({
   pickup: drivePlace,
   dropoff: drivePlace,
   load: z.string(),
+  /** The customer's photos of the goods (CGoods, D-110), oldest first: 5-minute links. */
+  loadPhotos: z.array(z.object({ id: z.string(), url: z.string() })),
   helpers: z.number().int(),
   price: z.object({
     baseFare: z.number(),

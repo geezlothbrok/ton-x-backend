@@ -4,7 +4,7 @@ import { AuditService } from '../../src/audit/audit.service.js';
 import { RetentionService } from '../../src/retention/retention.service.js';
 import { StorageService } from '../../src/storage/storage.service.js';
 import { createTestApp } from '../setup/app.js';
-import { fakeJpeg, registeredDriver } from '../setup/drivers.js';
+import { fakeJpeg, registeredDriver, truckTypeId } from '../setup/drivers.js';
 import { testPrisma } from '../setup/prisma.js';
 import { createStaff, phoneSignIn, staffSignIn, type SignedInUser } from '../setup/clients.js';
 
@@ -334,13 +334,46 @@ describe('retention and legal hold (e2e)', () => {
       where: { driverId: driver.userId },
     });
     const tag = randomBytes(4).toString('hex');
+    // A customer's photo of the goods (D-110): stored with a row, so it stays too.
+    const customer = await phoneSignIn(ctx, nextIp(), 'customer');
+    const booking = await ctx.prisma.booking.create({
+      data: {
+        customerId: customer.userId,
+        truckTypeId: await truckTypeId(ctx),
+        goodsKind: 'food',
+        weight: 'under_1t',
+        helpers: 0,
+        distanceM: 12_000,
+        durationS: 1800,
+        estimate: true,
+        baseFareP: 10_000,
+        distanceFareP: 12_000,
+        helpersFareP: 0,
+        subtotalP: 22_000,
+        totalP: 22_000,
+        feeBasisPoints: 1500,
+        idempotencyKey: `leftover-${tag}`,
+        requestHash: 'test',
+      },
+    });
+    const loadKey = `trips/${booking.id}/load/${tag}.jpg`;
+    await storage.put(loadKey, fakeJpeg(2048), 'image/jpeg');
+    await ctx.prisma.bookingPhoto.create({
+      data: {
+        bookingId: booking.id,
+        storageKey: loadKey,
+        contentType: 'image/jpeg',
+        sizeBytes: 2048,
+        sha256: createHash('sha256').update(loadKey).digest('hex'),
+      },
+    });
     const leftover = `trips/leftover-${tag}/photo.jpg`;
     const outside = `elsewhere/leftover-${tag}.jpg`;
     await storage.put(leftover, fakeJpeg(2048), 'image/jpeg');
     await storage.put(outside, fakeJpeg(2048), 'image/jpeg');
 
     // Only this test's folders (the test store keeps old files from earlier runs).
-    const mine = [`trips/leftover-${tag}/`, `drivers/${driver.userId}/`];
+    const mine = [`trips/leftover-${tag}/`, `drivers/${driver.userId}/`, `trips/${booking.id}/`];
     // Written just now: kept, even with no row.
     expect(await retention.leftoverFiles(new Date(), mine)).toBe(0);
     await expect(storage.read(leftover)).resolves.toBeDefined();
@@ -352,6 +385,7 @@ describe('retention and legal hold (e2e)', () => {
     // Folders outside the app's own are never looked at.
     expect(await retention.leftoverFiles(dayOn, ['elsewhere/'])).toBe(0);
     await expect(storage.read(kept.storageKey)).resolves.toBeDefined();
+    await expect(storage.read(loadKey)).resolves.toBeDefined();
     await expect(storage.read(outside)).resolves.toBeDefined();
     const record = await ctx.prisma.auditEvent.findFirst({
       where: { action: 'storage.leftovers_deleted' },
