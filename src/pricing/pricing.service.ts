@@ -49,10 +49,15 @@ export class PricingService {
   ) {}
 
   async view(db: Db = this.prisma) {
-    const [rules, types] = await Promise.all([
-      db.pricingRules.findUniqueOrThrow({ where: { id: 1 }, include: { updatedBy: true } }),
-      db.truckType.findMany({ orderBy: { sortOrder: 'asc' }, include: { price: true } }),
-    ]);
+    // One query at a time: `db` may be a transaction, which runs one query at once.
+    const rules = await db.pricingRules.findUniqueOrThrow({
+      where: { id: 1 },
+      include: { updatedBy: true },
+    });
+    const types = await db.truckType.findMany({
+      orderBy: { sortOrder: 'asc' },
+      include: { price: true },
+    });
     return {
       rules: rulesOf(rules),
       trucks: types.map((t) => ({

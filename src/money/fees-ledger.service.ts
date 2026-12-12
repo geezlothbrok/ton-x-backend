@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { inTurn } from '../common/in-turn.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import type { DriverFeeStatement, Prisma } from '../generated/prisma/client.js';
@@ -200,20 +201,24 @@ export class FeesLedger {
    * fees counted on it.
    */
   private async recount(tx: Tx, id: string): Promise<DriverFeeStatement> {
-    const [trips, carried, reliefs, lateCredits] = await Promise.all([
-      tx.booking.findMany({
-        where: { feeStatementId: id },
-        select: {
-          subtotalP: true,
-          feeBasisPoints: true,
-          discountP: true,
-          lateFeeP: true,
-          totalP: true,
-        },
-      }),
-      tx.driverFeeStatement.aggregate({ where: { carriedIntoId: id }, _sum: { amountP: true } }),
-      tx.bookingAdjustment.aggregate({ where: { feeStatementId: id }, _sum: { amountP: true } }),
-      tx.lateCancelFee.aggregate({ where: { creditStatementId: id }, _sum: { amountP: true } }),
+    const [trips, carried, reliefs, lateCredits] = await inTurn([
+      () =>
+        tx.booking.findMany({
+          where: { feeStatementId: id },
+          select: {
+            subtotalP: true,
+            feeBasisPoints: true,
+            discountP: true,
+            lateFeeP: true,
+            totalP: true,
+          },
+        }),
+      () =>
+        tx.driverFeeStatement.aggregate({ where: { carriedIntoId: id }, _sum: { amountP: true } }),
+      () =>
+        tx.bookingAdjustment.aggregate({ where: { feeStatementId: id }, _sum: { amountP: true } }),
+      () =>
+        tx.lateCancelFee.aggregate({ where: { creditStatementId: id }, _sum: { amountP: true } }),
     ]);
     return tx.driverFeeStatement.update({
       where: { id },

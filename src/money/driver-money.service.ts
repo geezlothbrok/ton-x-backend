@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import { driverActor } from '../accounts/views.js';
 import { AuditService } from '../audit/audit.service.js';
 import { apiError } from '../common/api-error.js';
+import { inTurn } from '../common/in-turn.js';
 import type { ClientInfo } from '../common/client-info.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -154,29 +155,32 @@ export class DriverMoneyService {
   async fees(driverId: string, now = new Date()): Promise<z.infer<typeof feesDueView>> {
     return this.prisma.$transaction(async (tx) => {
       const open = await this.ledger.open(tx, driverId, now);
-      const [trips, waiting, last] = await Promise.all([
-        tx.booking.findMany({
-          where: { feeStatementId: { in: open.map((s) => s.id) } },
-          select: {
-            completedAt: true,
-            subtotalP: true,
-            feeBasisPoints: true,
-            discountP: true,
-            lateFeeP: true,
-            feeReliefP: true,
-          },
-          orderBy: { completedAt: 'asc' },
-        }),
-        tx.driverFeeStatement.findMany({
-          where: { driverId, reportedAt: { not: null }, receivedAt: null },
-          orderBy: { reportedAt: 'desc' },
-          take: 1,
-        }),
-        tx.driverFeeStatement.findFirst({
-          where: { driverId },
-          orderBy: { number: 'desc' },
-          select: { number: true },
-        }),
+      const [trips, waiting, last] = await inTurn([
+        () =>
+          tx.booking.findMany({
+            where: { feeStatementId: { in: open.map((s) => s.id) } },
+            select: {
+              completedAt: true,
+              subtotalP: true,
+              feeBasisPoints: true,
+              discountP: true,
+              lateFeeP: true,
+              feeReliefP: true,
+            },
+            orderBy: { completedAt: 'asc' },
+          }),
+        () =>
+          tx.driverFeeStatement.findMany({
+            where: { driverId, reportedAt: { not: null }, receivedAt: null },
+            orderBy: { reportedAt: 'desc' },
+            take: 1,
+          }),
+        () =>
+          tx.driverFeeStatement.findFirst({
+            where: { driverId },
+            orderBy: { number: 'desc' },
+            select: { number: true },
+          }),
       ]);
       // The last payment staff could not find, until the driver sends one again.
       const notFound = await tx.driverFeeStatement.findFirst({

@@ -97,16 +97,13 @@ export function driverWhere(
 export async function countAudience(db: Db, s: AudienceSpec) {
   const now = new Date();
   if (appOf(s.audience) === 'driver') {
-    const [intended, eligible] = await Promise.all([
-      db.driverProfile.count({ where: driverWhere(s, false, now) }),
-      db.driverProfile.count({ where: driverWhere(s, true, now) }),
-    ]);
+    // One query at a time: `db` may be a transaction, which runs one query at once.
+    const intended = await db.driverProfile.count({ where: driverWhere(s, false, now) });
+    const eligible = await db.driverProfile.count({ where: driverWhere(s, true, now) });
     return { intended, eligible };
   }
-  const [intended, eligible] = await Promise.all([
-    db.customerProfile.count({ where: customerWhere(s, false, now) }),
-    db.customerProfile.count({ where: customerWhere(s, true, now) }),
-  ]);
+  const intended = await db.customerProfile.count({ where: customerWhere(s, false, now) });
+  const eligible = await db.customerProfile.count({ where: customerWhere(s, true, now) });
   return { intended, eligible };
 }
 

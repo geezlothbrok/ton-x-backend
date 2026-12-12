@@ -87,13 +87,12 @@ export class AdjustmentsService {
 
   /** The most each kind can be now (pesewas), for the trip page and the checks. */
   async limits(db: Db, b: Booking, leaveOut?: string) {
-    const [held, customerP] = await Promise.all([
-      db.bookingAdjustment.findMany({
-        where: { bookingId: b.id, ...(leaveOut && { id: { not: leaveOut } }) },
-        select: { kind: true, amountP: true, status: true },
-      }),
-      this.discounts.heldP(db, b.customerId),
-    ]);
+    // One query at a time: `db` may be a transaction, which runs one query at once.
+    const held = await db.bookingAdjustment.findMany({
+      where: { bookingId: b.id, ...(leaveOut && { id: { not: leaveOut } }) },
+      select: { kind: true, amountP: true, status: true },
+    });
+    const customerP = await this.discounts.heldP(db, b.customerId);
     // A waiting trip discount left out of the trip's list is left out of the customer's too.
     const own = leaveOut
       ? await db.bookingAdjustment.findUnique({ where: { id: leaveOut } })

@@ -50,13 +50,15 @@ export class DiscountsService {
    * for a second admin (pesewas).
    */
   async heldP(db: Db, customerId: string): Promise<number> {
-    const [open, waiting] = await Promise.all([
-      db.customerDiscount.aggregate({ where: { customerId, ...OPEN }, _sum: { amountP: true } }),
-      db.bookingAdjustment.aggregate({
-        where: { kind: 'discount', status: 'waiting_approval', booking: { customerId } },
-        _sum: { amountP: true },
-      }),
-    ]);
+    // One query at a time: `db` may be a transaction, which runs one query at once.
+    const open = await db.customerDiscount.aggregate({
+      where: { customerId, ...OPEN },
+      _sum: { amountP: true },
+    });
+    const waiting = await db.bookingAdjustment.aggregate({
+      where: { kind: 'discount', status: 'waiting_approval', booking: { customerId } },
+      _sum: { amountP: true },
+    });
     return (open._sum.amountP ?? 0) + (waiting._sum.amountP ?? 0);
   }
 

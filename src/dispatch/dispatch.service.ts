@@ -707,10 +707,11 @@ export class DispatchService implements OnModuleInit {
     // Tell the customer (D-056); a changed driver tells them again. A next load (D-092)
     // says the driver comes after the trip they are finishing.
     const first = await this.currentTrip(tx, driverId);
-    const [driver, p] = await Promise.all([
-      tx.driverProfile.findUnique({ where: { userId: driverId }, select: { fullName: true } }),
-      tripPeople(tx, b.id),
-    ]);
+    const driver = await tx.driverProfile.findUnique({
+      where: { userId: driverId },
+      select: { fullName: true },
+    });
+    const p = await tripPeople(tx, b.id);
     await this.notifications.notify(tx, {
       userId: b.customerId,
       app: 'customer',
